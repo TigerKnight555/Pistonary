@@ -42,27 +42,26 @@ function powerToPs(v, unit, oldPs) {
 }
 
 // car: geladenes Fahrzeug beim Bearbeiten. Felder, die das Formular nicht
-// zeigt (z. B. Steuer), werden unverändert mitgeschickt.
+// zeigt (Steuer, Versicherung, Kaufpreis), werden unverändert mitgeschickt.
+// Das Backend lehnt unbekannte Felder ab, daher nur eine feste Whitelist
+// (entspricht den JSON-Schlüsseln von cars.Input).
 export function toInput(form, car = null) {
-  let base = {};
-  if (car) {
-    const { id, ownerId, createdAt, ...rest } = car;
-    base = rest;
-  }
   return {
-    ...base,
     manufacturer: String(form.manufacturer).trim(),
     model: String(form.model).trim(),
     year: int(form.year),
-    plate: String(form.plate).trim(),
     powerPs: powerToPs(parseDecimal(form.power), form.powerUnit, car?.powerPs ?? null),
     powerUnit: form.powerUnit,
-    engineCcm: int(form.engineCcm),
     fuel: form.fuel,
     transmission: form.transmission,
-    purchaseDate: form.purchaseDate || null,
-    odoUnit: form.odoUnit,
+    engineCcm: int(form.engineCcm),
     mileageKm: odoToKm(parseDecimal(form.mileage), form.odoUnit, car?.mileageKm ?? null),
+    odoUnit: form.odoUnit,
+    plate: String(form.plate).trim(),
     notes: form.notes,
+    taxCents: car?.taxCents ?? null,
+    insuranceCents: car?.insuranceCents ?? null,
+    purchaseDate: form.purchaseDate || null,
+    purchasePriceCents: car?.purchasePriceCents ?? null,
   };
 }

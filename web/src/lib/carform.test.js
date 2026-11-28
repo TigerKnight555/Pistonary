@@ -61,3 +61,13 @@ test('toInput behält powerPs, wenn die Einheit auf PS gewechselt wurde und der 
   const f = { ...toForm(kwCar), powerUnit: 'PS', power: 100 };
   assert.equal(toInput(f, kwCar).powerPs, 100);
 });
+
+test('toInput schickt nur die Input-Felder der API (Whitelist)', () => {
+  const extra = { ...car, hasImage: true, role: 'owner' };
+  const i = toInput(toForm(extra), extra);
+  assert.deepEqual(Object.keys(i).sort(), [
+    'engineCcm', 'fuel', 'insuranceCents', 'manufacturer', 'mileageKm', 'model', 'notes', 'odoUnit',
+    'plate', 'powerPs', 'powerUnit', 'purchaseDate', 'purchasePriceCents', 'taxCents', 'transmission', 'year',
+  ]);
+  assert.deepEqual(Object.keys(toInput(emptyForm(2020))).sort(), Object.keys(i).sort());
+});
