@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -22,13 +23,22 @@ import (
 var version = "dev"
 
 func main() {
+	if err := run(); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+// run enthält die gesamte Programmlogik. Fehler werden zurückgegeben, damit
+// die deferred Aufrufe (db.Close, stop) auch im Fehlerfall ausgeführt werden.
+func run() error {
 	cfg := config.FromEnv(os.Getenv)
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
-		log.Fatalf("Datenverzeichnis %s: %v", cfg.DataDir, err)
+		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
 	}
 	db, err := storage.Open(filepath.Join(cfg.DataDir, "pistonary.db"))
 	if err != nil {
-		log.Fatalf("Datenbank: %v", err)
+		return fmt.Errorf("Datenbank: %w", err)
 	}
 	defer db.Close()
 
@@ -43,8 +53,16 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist()}),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
+
+	// done wird geschlossen, sobald srv.Shutdown abgeschlossen ist (laufende
+	// Requests sind dann abgearbeitet oder die Frist ist abgelaufen).
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -53,6 +71,10 @@ func main() {
 
 	log.Printf("Pistonary %s läuft auf %s (Daten: %s)", version, cfg.Addr, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		return err
 	}
+	// ListenAndServe kehrt mit ErrServerClosed sofort zurück, während Shutdown
+	// noch Requests abwartet. Erst danach darf die DB geschlossen werden.
+	<-done
+	return nil
 }
