@@ -1,0 +1,49 @@
+// Package server verdrahtet alle Fachpakete zu einem HTTP-Handler.
+package server
+
+import (
+	"io/fs"
+	"net/http"
+
+	"github.com/TigerKnight555/Pistonary/internal/auth"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
+	"github.com/TigerKnight555/Pistonary/internal/config"
+	"github.com/TigerKnight555/Pistonary/internal/httpx"
+	"github.com/TigerKnight555/Pistonary/internal/storage"
+)
+
+type Deps struct {
+	DB       *storage.DB
+	Config   config.Config
+	Frontend fs.FS // gebaute SPA; nil in Tests
+}
+
+// New baut den kompletten Handler. Neue Fachbereiche registrieren hier ihre Routen.
+func New(d Deps) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.DB.PingContext(r.Context()); err != nil {
+			httpx.WriteError(w, http.StatusServiceUnavailable, "Datenbank nicht erreichbar.")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	authH := &auth.Handler{
+		Store:         auth.NewStore(d.DB.DB),
+		AllowSignup:   d.Config.AllowSignup,
+		SecureCookies: d.Config.SecureCookies,
+	}
+	authH.Routes(mux)
+	(&cars.Handler{Store: cars.NewStore(d.DB.DB)}).Routes(mux, authH.Require)
+
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteError(w, http.StatusNotFound, "Unbekannter Endpunkt.")
+	})
+	if d.Frontend != nil {
+		// Die SPA nutzt Hash-Routing (#/garage), daher reicht ein Dateiserver.
+		mux.Handle("/", http.FileServerFS(d.Frontend))
+	}
+	return httpx.JSONOnly(mux)
+}
