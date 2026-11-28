@@ -28,14 +28,16 @@ exit "${DOCKER_EXIT:-0}"
 EOT
 chmod +x "$T/docker"
 
-: >"$T/log"
 # Watcher mit vorbereiteter Signaldatei starten; $1 = Exit-Code des Docker-Ersatzes
+# Log und Aufrufliste werden vor jedem Lauf geleert (keine veralteten Treffer)
 exec_watcher() {
+  : >"$T/log"
   : >"$T/calls"
-  PISTONARY_SIGNAL_FILE="$SIG" PISTONARY_REPO_DIR="$T/repo" \
+  PISTONARY_SIGNAL_FILE="$SIG" PISTONARY_REPO_DIR="$T/repo" PISTONARY_WORK_DIR="$T/work" \
     PISTONARY_UPDATE_LOG="$T/log" PISTONARY_DOCKER="$T/docker" DOCKER_CALLS="$T/calls" \
-    DOCKER_EXIT="$1" sh "$WATCHER" || true
+    DOCKER_EXIT="$1" timeout 10 sh "$WATCHER" || true
 }
+work_clean() { [ -d "$T/work" ] && [ -z "$(ls -A "$T/work")" ]; }
 run() { # $1 = Inhalt der Signaldatei, $2 = Docker-Exit-Code
   printf '%s\n' "$1" >"$SIG"
   exec_watcher "$2"
@@ -80,10 +82,33 @@ SHOWN=$(sed -n "s/.*ungültiger Tag '\([^']*\)'.*/\1/p" "$T/log" | tail -n1)
 no_docker && sig_gone && [ -n "$SHOWN" ] && [ "$(printf '%s' "$SHOWN" | wc -c)" -le 32 ] \
   && ok "überlange Zeile abgelehnt, Log gekürzt" || fail "überlange Zeile abgelehnt, Log gekürzt"
 
+# FIFO als Signaldatei: darf nicht hängen, muss entfernt werden
+mkfifo "$SIG"
+exec_watcher 0
+no_docker && sig_gone && work_clean && logged 'keine reguläre Datei' \
+  && ok "FIFO als Signaldatei entfernt, kein Hänger" || fail "FIFO als Signaldatei entfernt, kein Hänger"
+
+# Große Datei (5 MB, eine Zeile): schnell abgelehnt, Anfrage entfernt
+head -c 5000000 /dev/zero | tr '\0' a >"$SIG"
+START=$(date +%s)
+exec_watcher 0
+ELAPSED=$(( $(date +%s) - START ))
+no_docker && sig_gone && work_clean && [ "$ELAPSED" -le 5 ] && logged 'Abgelehnt' \
+  && ok "große Datei schnell abgelehnt und entfernt" || fail "große Datei schnell abgelehnt und entfernt"
+
 run 'v2.0.1' 1
-[ "$(head_tag)" = v2.0.0 ] && sig_gone && grep -q '^v2.0.1 compose up -d --build pistonary$' "$T/calls" \
-  && logged 'Build oder Start von v2.0.1 fehlgeschlagen' && logged 'Rollback auf' \
+[ "$(head_tag)" = v2.0.0 ] && sig_gone && work_clean && grep -q '^v2.0.1 compose up -d --build pistonary$' "$T/calls" \
+  && logged 'Build oder Start von v2.0.1 fehlgeschlagen, Repo zurück auf vorherigen Stand' \
+  && ! logged 'Container läuft' && logged 'Rollback auf' \
   && ok "fehlgeschlagener Build setzt Repo zurück" || fail "fehlgeschlagener Build setzt Repo zurück"
+
+# Rollback stellt den vorherigen Branch wieder her
+git -C "$T/repo" checkout -q -B work v2.0.0
+run 'v2.0.1' 1
+[ "$(git -C "$T/repo" symbolic-ref -q --short HEAD || echo none)" = work ] \
+  && [ "$(git -C "$T/repo" rev-parse HEAD)" = "$(git -C "$T/repo" rev-parse v2.0.0)" ] \
+  && ok "Rollback stellt Branch wieder her" || fail "Rollback stellt Branch wieder her"
+git -C "$T/repo" checkout -q v2.0.0
 
 run 'v2.0.1' 0
 [ "$(head_tag)" = v2.0.1 ] && sig_gone && grep -q '^v2.0.1 compose up -d --build pistonary$' "$T/calls" \
@@ -92,7 +117,24 @@ run 'v2.0.1' 0
 
 # Downgrade (Repo steht jetzt auf v2.0.1)
 run 'v2.0.0' 0
-no_docker && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'Downgrade' \
+no_docker && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
   && ok "Downgrade abgelehnt" || fail "Downgrade abgelehnt"
+
+# Gleicher Stand wie ausgecheckter Tag
+run 'v2.0.1' 0
+no_docker && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
+  && ok "gleicher Stand abgelehnt" || fail "gleicher Stand abgelehnt"
+
+# HEAD auf keinem Tag: zusätzlicher Commit auf v2.0.1, per SHA ausgecheckt
+git -C "$T/origin" -c user.email=t@example.org -c user.name=T commit -q --allow-empty -m drei
+git -C "$T/repo" fetch -q origin
+git -C "$T/repo" checkout -q "$(git -C "$T/origin" rev-parse HEAD)"
+EXTRA=$(git -C "$T/repo" rev-parse HEAD)
+run 'v2.0.0' 0
+no_docker && [ "$(git -C "$T/repo" rev-parse HEAD)" = "$EXTRA" ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
+  && ok "HEAD ohne Tag: älterer Tag abgelehnt" || fail "HEAD ohne Tag: älterer Tag abgelehnt"
+run 'v2.0.1' 0
+no_docker && [ "$(git -C "$T/repo" rev-parse HEAD)" = "$EXTRA" ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
+  && ok "HEAD ohne Tag: Vorfahren-Tag abgelehnt" || fail "HEAD ohne Tag: Vorfahren-Tag abgelehnt"
 
 [ "$FAILS" -eq 0 ] && echo "Alle Tests bestanden." || { echo "$FAILS Test(s) fehlgeschlagen"; cat "$T/log"; exit 1; }

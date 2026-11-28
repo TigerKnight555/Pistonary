@@ -9,6 +9,9 @@ SIGNAL_FILE="${PISTONARY_SIGNAL_FILE:?nicht gesetzt – kommt aus dem systemd-Un
 REPO_DIR="${PISTONARY_REPO_DIR:?nicht gesetzt – kommt aus dem systemd-Unit}"
 LOG="${PISTONARY_UPDATE_LOG:-/var/log/pistonary-selfupdate.log}"
 DOCKER="${PISTONARY_DOCKER:-docker}"
+# Privater Arbeitsordner auf demselben Dateisystem wie der Signal-Ordner, damit
+# mv ein atomares rename ist und nie Daten kopiert (kein RAM-/Platzverbrauch)
+WORK_BASE="${PISTONARY_WORK_DIR:-$REPO_DIR/.host-signal-work}"
 
 log() {
   logger -t pistonary-selfupdate "$*" 2>/dev/null
@@ -17,29 +20,44 @@ log() {
 
 [ -e "$SIGNAL_FILE" ] || [ -L "$SIGNAL_FILE" ] || exit 0
 
+# Schlägt etwas vor oder beim Übernehmen fehl, wird die Anfrage an Ort und Stelle
+# gelöscht (rm folgt keinen Symlinks), damit der Path-Unit nicht endlos neu startet
+drop_request() {
+  log "$1 – Anfrage gelöscht"
+  rm -rf -- "$SIGNAL_FILE"
+  exit 1
+}
+
 # TOCTOU-Schutz: Der Signal-Ordner ist für den Container beschreibbar. Die
 # Signaldatei wird deshalb zuerst atomar in einen privaten root-Ordner
 # verschoben (mv bewegt einen Symlink selbst, nie sein Ziel); alle Prüfungen
 # laufen danach auf der Kopie, die der Container nicht mehr beeinflussen kann.
-WORK=$(mktemp -d /run/pistonary-selfupdate.XXXXXX 2>/dev/null) || WORK=$(mktemp -d) || exit 0
-trap 'rm -rf "$WORK"' EXIT
-chmod 700 "$WORK" 2>/dev/null
+if [ ! -d "$WORK_BASE" ]; then
+  mkdir -p -- "$WORK_BASE" 2>/dev/null || drop_request "Arbeitsordner nicht anlegbar"
+  chmod 700 "$WORK_BASE" 2>/dev/null
+  [ "$(id -u)" -eq 0 ] && chown root:root "$WORK_BASE" 2>/dev/null
+fi
+WORK=$(mktemp -d "$WORK_BASE/req.XXXXXX" 2>/dev/null) || drop_request "Arbeitsordner nicht nutzbar"
+trap 'rm -rf -- "$WORK"' EXIT
 if ! mv -f -- "$SIGNAL_FILE" "$WORK/request" 2>/dev/null; then
-  log "Signaldatei konnte nicht verschoben werden – abgebrochen"
-  exit 0
+  drop_request "Signaldatei konnte nicht verschoben werden"
 fi
 
-# Symlink, Verzeichnis o. Ä.: verwerfen (Aufräumen über den trap), nie lesen
+# Symlink, Verzeichnis, FIFO o. Ä.: verwerfen (Aufräumen über den trap), nie lesen
 if [ -L "$WORK/request" ] || [ ! -f "$WORK/request" ]; then
   log "Signaldatei ist keine reguläre Datei – verworfen"
   exit 0
+fi
+
+if [ "$(stat -c '%s' "$WORK/request" 2>/dev/null || echo 0)" -gt 1024 ]; then
+  log "Abgelehnt: Signaldatei zu groß"
+  exit 1
 fi
 
 if [ -z "$(find "$WORK/request" -mmin -10 2>/dev/null)" ]; then
   log "Veraltete Signaldatei verworfen"
   exit 0
 fi
-
 # Höchstens 64 Bytes, nur die erste Zeile
 RAW=$(head -c 64 "$WORK/request" | head -n1 | tr -d '[:space:]')
 TAG="$RAW"
@@ -68,20 +86,20 @@ if ! as_owner git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   exit 1
 fi
 
-# Kein Downgrade: der Ziel-Tag muss strikt neuer sein als der aktuelle Release-Tag
-CUR=$(as_owner git describe --tags --exact-match HEAD 2>/dev/null || true)
-if printf '%s' "$CUR" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-  if [ "$TAG" = "$CUR" ] || [ "$(printf '%s\n%s\n' "$CUR" "$TAG" | sort -V | tail -n1)" != "$TAG" ]; then
-    log "Abgelehnt: Downgrade oder gleicher Stand ($CUR -> $TAG)"
-    exit 1
-  fi
-fi
-
+# Kein Downgrade: der aktuelle Stand muss ein echter Vorfahre des Ziel-Tags sein
 PREV=$(as_owner git rev-parse HEAD)
 if [ -z "$PREV" ]; then
   log "Aktueller Stand nicht lesbar – abgebrochen"
   exit 1
 fi
+TAG_SHA=$(as_owner git rev-parse "refs/tags/$TAG^{commit}" 2>/dev/null)
+if [ -z "$TAG_SHA" ] || [ "$TAG_SHA" = "$PREV" ] \
+  || ! as_owner git merge-base --is-ancestor "$PREV" "refs/tags/$TAG"; then
+  log "Abgelehnt: $TAG ist nicht neuer als der aktuelle Stand"
+  exit 1
+fi
+
+BRANCH=$(as_owner git symbolic-ref -q --short HEAD || true)
 if ! as_owner git checkout -q -f "refs/tags/$TAG" >>"$LOG" 2>&1; then
   log "git checkout $TAG fehlgeschlagen"
   exit 1
@@ -91,11 +109,11 @@ log "Stand $TAG ausgecheckt (vorher $PREV), baue neu"
 if PISTONARY_VERSION="$TAG" timeout 1800 $DOCKER compose up -d --build pistonary >>"$LOG" 2>&1; then
   log "Update auf $TAG abgeschlossen"
 else
-  log "Build oder Start von $TAG fehlgeschlagen – alter Container läuft weiter"
-  if as_owner git checkout -q -f "$PREV" >>"$LOG" 2>&1; then
-    log "Rollback auf $PREV erfolgreich"
+  log "Build oder Start von $TAG fehlgeschlagen, Repo zurück auf vorherigen Stand"
+  if as_owner git checkout -q -f "${BRANCH:-$PREV}" >>"$LOG" 2>&1; then
+    log "Rollback auf ${BRANCH:-$PREV} erfolgreich"
   else
-    log "Rollback auf $PREV FEHLGESCHLAGEN – Repo manuell prüfen"
+    log "Rollback auf ${BRANCH:-$PREV} FEHLGESCHLAGEN – Repo manuell prüfen"
   fi
   exit 1
 fi

@@ -24,3 +24,4 @@ web/dist/*
 
 # Selbst-Update Signal-Ordner
 /host-signal/
+/.host-signal-work/

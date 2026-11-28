@@ -7,15 +7,21 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO_DIR=$(cd "$HERE/../.." && pwd)
 SIGNAL_DIR="$REPO_DIR/host-signal"
+WORK_DIR="$REPO_DIR/.host-signal-work"
 
-# PathExists= verträgt weder Leerzeichen noch % im Pfad
+# PathExists= verträgt weder Leerzeichen noch %; Environment="…" kein Anführungszeichen oder Backslash
 case "$REPO_DIR" in
-  *[[:space:]%]*) echo "Repo-Pfad enthält Leerzeichen oder %: $REPO_DIR – bitte an einen anderen Ort verschieben." >&2; exit 1 ;;
+  *[[:space:]%]* | *'"'* | *'\'*) echo "Repo-Pfad enthält Leerzeichen, %, Anführungszeichen oder Backslash: $REPO_DIR – bitte an einen anderen Ort verschieben." >&2; exit 1 ;;
 esac
 
 mkdir -p "$SIGNAL_DIR"
 chown 10001:10001 "$SIGNAL_DIR" # Container-Benutzer aus dem Dockerfile darf schreiben
 chmod 755 "$SIGNAL_DIR"
+
+# Privater Arbeitsordner (nur root), selbes Dateisystem wie der Signal-Ordner
+mkdir -p "$WORK_DIR"
+chown root:root "$WORK_DIR"
+chmod 700 "$WORK_DIR"
 
 install -m 755 "$HERE/pistonary-selfupdate-watcher.sh" /usr/local/bin/pistonary-selfupdate-watcher.sh
 
@@ -41,6 +47,7 @@ StartLimitIntervalSec=0
 Type=oneshot
 Environment="PISTONARY_SIGNAL_FILE=$SIGNAL_DIR/selfupdate.request"
 Environment="PISTONARY_REPO_DIR=$REPO_DIR"
+Environment="PISTONARY_WORK_DIR=$WORK_DIR"
 ExecStart=/usr/local/bin/pistonary-selfupdate-watcher.sh
 TimeoutStartSec=45min
 EOF
