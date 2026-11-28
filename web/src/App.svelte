@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { api } from './lib/api.js';
+  import { api, onUnauthorized } from './lib/api.js';
   import { go, route } from './lib/router.svelte.js';
   import Layout from './components/Layout.svelte';
   import Login from './views/Login.svelte';
@@ -10,6 +10,10 @@
   let user = $state(null);
   let loading = $state(true);
   const carMatch = $derived(route.path.match(/^\/cars\/(new|\d+)$/));
+
+  onUnauthorized(() => {
+    user = null;
+  });
 
   onMount(async () => {
     try {
@@ -26,8 +30,11 @@
   }
 
   async function logout() {
-    await api.post('/api/auth/logout');
-    user = null;
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      user = null;
+    }
   }
 </script>
 

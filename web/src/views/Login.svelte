@@ -43,8 +43,8 @@
     <div class="brandmark" style="padding:0">{@html LOGO}<span>Pistonary</span></div>
     {#if allowSignup}
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'in'} onclick={() => (tab = 'in')}>Anmelden</button>
-        <button role="tab" aria-selected={tab === 'reg'} onclick={() => (tab = 'reg')}>Registrieren</button>
+        <button role="tab" aria-selected={tab === 'in'} onclick={() => { tab = 'in'; error = ''; }}>Anmelden</button>
+        <button role="tab" aria-selected={tab === 'reg'} onclick={() => { tab = 'reg'; error = ''; }}>Registrieren</button>
       </div>
     {/if}
     <form class="fgrid" style="grid-template-columns:1fr" novalidate onsubmit={submit}>

@@ -7,7 +7,7 @@
   // Weitere Bereiche (Dashboard, Wartung, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
   const nav = [{ path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] }];
 
-  const section = $derived('/' + (route.path.split('/')[1] || ''));
+  const section = $derived('/' + (route.path.split('/')[1] || 'garage'));
   const isCurrent = item => section === item.path || item.also.includes(section);
 </script>
 
