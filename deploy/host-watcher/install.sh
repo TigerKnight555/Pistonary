@@ -52,6 +52,17 @@ ExecStart=/usr/local/bin/pistonary-selfupdate-watcher.sh
 TimeoutStartSec=45min
 EOF
 
+# Log-Rotation für das Update-Protokoll
+cat >/etc/logrotate.d/pistonary-selfupdate <<EOF
+/var/log/pistonary-selfupdate.log {
+  weekly
+  rotate 8
+  compress
+  missingok
+  notifempty
+}
+EOF
+
 systemctl daemon-reload
 systemctl enable --now pistonary-selfupdate.path
 systemctl restart pistonary-selfupdate.path # greift Änderungen bei erneutem Aufruf auf

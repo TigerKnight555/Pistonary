@@ -93,27 +93,60 @@ if [ -z "$PREV" ]; then
   exit 1
 fi
 TAG_SHA=$(as_owner git rev-parse "refs/tags/$TAG^{commit}" 2>/dev/null)
-if [ -z "$TAG_SHA" ] || [ "$TAG_SHA" = "$PREV" ] \
-  || ! as_owner git merge-base --is-ancestor "$PREV" "refs/tags/$TAG"; then
+# Zeigt der Tag auf denselben Commit, wird nur mit der richtigen Versionsnummer
+# neu gebaut (Relabel, kein Checkout); sonst muss er ein echter Nachfolger sein
+RELABEL=0
+if [ -z "$TAG_SHA" ]; then
+  log "Abgelehnt: $TAG ist nicht neuer als der aktuelle Stand"
+  exit 1
+elif [ "$TAG_SHA" = "$PREV" ]; then
+  RELABEL=1
+elif ! as_owner git merge-base --is-ancestor "$PREV" "refs/tags/$TAG"; then
   log "Abgelehnt: $TAG ist nicht neuer als der aktuelle Stand"
   exit 1
 fi
 
-BRANCH=$(as_owner git symbolic-ref -q --short HEAD || true)
-if ! as_owner git checkout -q -f "refs/tags/$TAG" >>"$LOG" 2>&1; then
-  log "git checkout $TAG fehlgeschlagen"
-  exit 1
-fi
-log "Stand $TAG ausgecheckt (vorher $PREV), baue neu"
+# Bisherige Versionsnummer, falls das Update fehlschlägt und neu gestartet werden muss
+OLD=$(as_owner git describe --tags --exact-match "$PREV" 2>/dev/null | head -n1)
+[ -n "$OLD" ] || OLD=$(as_owner git rev-parse --short "$PREV" 2>/dev/null)
+[ -n "$OLD" ] || OLD=dev
 
-if PISTONARY_VERSION="$TAG" timeout 1800 $DOCKER compose up -d --build pistonary >>"$LOG" 2>&1; then
+BRANCH=$(as_owner git symbolic-ref -q --short HEAD || true)
+if [ "$RELABEL" -eq 1 ]; then
+  log "Stand $TAG ist bereits ausgecheckt, baue nur mit richtiger Versionsnummer neu"
+else
+  if [ -n "$(as_owner git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    log "Lokale Änderungen an versionierten Dateien – Update abgebrochen (Anpassungen gehören in .env oder docker-compose.override.yml)"
+    exit 1
+  fi
+  if ! as_owner git checkout -q -f "refs/tags/$TAG" >>"$LOG" 2>&1; then
+    log "git checkout $TAG fehlgeschlagen"
+    exit 1
+  fi
+  log "Stand $TAG ausgecheckt (vorher $PREV), baue neu"
+fi
+
+compose_up() { # $1 = Versionsnummer; wartet bis der Container gesund ist
+  PISTONARY_VERSION="$1" timeout 1800 $DOCKER compose up -d --build --wait --wait-timeout 180 pistonary >>"$LOG" 2>&1
+}
+
+if compose_up "$TAG"; then
   log "Update auf $TAG abgeschlossen"
 else
   log "Build oder Start von $TAG fehlgeschlagen, Repo zurück auf vorherigen Stand"
-  if as_owner git checkout -q -f "${BRANCH:-$PREV}" >>"$LOG" 2>&1; then
-    log "Rollback auf ${BRANCH:-$PREV} erfolgreich"
+  ROLLED=1
+  if [ "$RELABEL" -eq 0 ]; then
+    if as_owner git checkout -q -f "${BRANCH:-$PREV}" >>"$LOG" 2>&1; then
+      log "Rollback auf ${BRANCH:-$PREV} erfolgreich"
+    else
+      log "Rollback auf ${BRANCH:-$PREV} FEHLGESCHLAGEN – Repo manuell prüfen"
+      ROLLED=0
+    fi
+  fi
+  if [ "$ROLLED" -eq 1 ] && compose_up "$OLD"; then
+    log "Vorherige Version $OLD wieder gestartet"
   else
-    log "Rollback auf ${BRANCH:-$PREV} FEHLGESCHLAGEN – Repo manuell prüfen"
+    log "Vorherige Version $OLD konnte nicht wieder gestartet werden – manuell prüfen"
   fi
   exit 1
 fi

@@ -13,7 +13,9 @@ ok()   { echo "ok   $1"; }
 fail() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }
 
 git init -q "$T/origin"
-git -C "$T/origin" -c user.email=t@example.org -c user.name=T commit -q --allow-empty -m eins
+echo original >"$T/origin/app.txt"
+git -C "$T/origin" add app.txt
+git -C "$T/origin" -c user.email=t@example.org -c user.name=T commit -q -m eins
 git -C "$T/origin" tag v2.0.0
 git -C "$T/origin" -c user.email=t@example.org -c user.name=T commit -q --allow-empty -m zwei
 git -C "$T/origin" tag v2.0.1
@@ -24,6 +26,8 @@ git -C "$T/repo" checkout -q v2.0.0
 cat >"$T/docker" <<'EOT'
 #!/bin/sh
 echo "$PISTONARY_VERSION $*" >>"$DOCKER_CALLS"
+# DOCKER_FAIL_FIRST=1: nur der erste Aufruf schlägt fehl
+if [ -n "${DOCKER_FAIL_FIRST:-}" ] && [ "$(wc -l <"$DOCKER_CALLS")" -le 1 ]; then exit 1; fi
 exit "${DOCKER_EXIT:-0}"
 EOT
 chmod +x "$T/docker"
@@ -97,10 +101,32 @@ no_docker && sig_gone && work_clean && [ "$ELAPSED" -le 5 ] && logged 'Abgelehnt
   && ok "große Datei schnell abgelehnt und entfernt" || fail "große Datei schnell abgelehnt und entfernt"
 
 run 'v2.0.1' 1
-[ "$(head_tag)" = v2.0.0 ] && sig_gone && work_clean && grep -q '^v2.0.1 compose up -d --build pistonary$' "$T/calls" \
+[ "$(head_tag)" = v2.0.0 ] && sig_gone && work_clean && grep -q '^v2.0.1 compose up -d --build --wait --wait-timeout 180 pistonary$' "$T/calls" \
   && logged 'Build oder Start von v2.0.1 fehlgeschlagen, Repo zurück auf vorherigen Stand' \
   && ! logged 'Container läuft' && logged 'Rollback auf' \
+  && logged 'Vorherige Version v2.0.0 konnte nicht wieder gestartet werden' \
   && ok "fehlgeschlagener Build setzt Repo zurück" || fail "fehlgeschlagener Build setzt Repo zurück"
+
+# Erster Aufruf scheitert, zweiter (Wiederherstellung) klappt
+: >"$T/log"; : >"$T/calls"
+printf 'v2.0.1\n' >"$SIG"
+PISTONARY_SIGNAL_FILE="$SIG" PISTONARY_REPO_DIR="$T/repo" PISTONARY_WORK_DIR="$T/work" \
+  PISTONARY_UPDATE_LOG="$T/log" PISTONARY_DOCKER="$T/docker" DOCKER_CALLS="$T/calls" \
+  DOCKER_FAIL_FIRST=1 timeout 10 sh "$WATCHER" || true
+[ "$(head_tag)" = v2.0.0 ] && sig_gone && [ "$(wc -l <"$T/calls")" -eq 2 ] \
+  && [ "$(sed -n 1p "$T/calls")" = 'v2.0.1 compose up -d --build --wait --wait-timeout 180 pistonary' ] \
+  && [ "$(sed -n 2p "$T/calls")" = 'v2.0.0 compose up -d --build --wait --wait-timeout 180 pistonary' ] \
+  && logged 'Vorherige Version v2.0.0 wieder gestartet' \
+  && ok "fehlgeschlagenes Update startet vorherige Version neu" || fail "fehlgeschlagenes Update startet vorherige Version neu"
+
+# Lokale Änderung an einer versionierten Datei: Update wird abgelehnt
+echo lokal >"$T/repo/app.txt"
+run 'v2.0.1' 0
+no_docker && [ "$(head_tag)" = v2.0.0 ] && [ "$(cat "$T/repo/app.txt")" = lokal ] && sig_gone \
+  && logged 'Lokale Änderungen an versionierten Dateien' \
+  && ok "lokale Änderung verhindert Update" || fail "lokale Änderung verhindert Update"
+git -C "$T/repo" checkout -q -- app.txt
+
 
 # Rollback stellt den vorherigen Branch wieder her
 git -C "$T/repo" checkout -q -B work v2.0.0
@@ -111,7 +137,7 @@ run 'v2.0.1' 1
 git -C "$T/repo" checkout -q v2.0.0
 
 run 'v2.0.1' 0
-[ "$(head_tag)" = v2.0.1 ] && sig_gone && grep -q '^v2.0.1 compose up -d --build pistonary$' "$T/calls" \
+[ "$(head_tag)" = v2.0.1 ] && sig_gone && grep -q '^v2.0.1 compose up -d --build --wait --wait-timeout 180 pistonary$' "$T/calls" \
   && logged 'Update auf v2.0.1 abgeschlossen' \
   && ok "gültiges Update ausgecheckt und gebaut" || fail "gültiges Update ausgecheckt und gebaut"
 
@@ -120,10 +146,11 @@ run 'v2.0.0' 0
 no_docker && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
   && ok "Downgrade abgelehnt" || fail "Downgrade abgelehnt"
 
-# Gleicher Stand wie ausgecheckter Tag
+# Gleicher Stand wie ausgecheckter Tag: nur neu bauen (Relabel), kein Checkout
 run 'v2.0.1' 0
-no_docker && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'nicht neuer als der aktuelle Stand' \
-  && ok "gleicher Stand abgelehnt" || fail "gleicher Stand abgelehnt"
+[ "$(wc -l <"$T/calls")" -eq 1 ] && grep -q '^v2.0.1 compose up -d --build --wait --wait-timeout 180 pistonary$' "$T/calls" \
+  && [ "$(head_tag)" = v2.0.1 ] && sig_gone && logged 'bereits ausgecheckt, baue nur mit richtiger Versionsnummer neu' \
+  && ok "gleicher Stand: nur Neubau mit Tag" || fail "gleicher Stand: nur Neubau mit Tag"
 
 # HEAD auf keinem Tag: zusätzlicher Commit auf v2.0.1, per SHA ausgecheckt
 git -C "$T/origin" -c user.email=t@example.org -c user.name=T commit -q --allow-empty -m drei
