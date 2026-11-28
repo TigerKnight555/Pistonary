@@ -22,7 +22,15 @@ Danach `http://<server>:3001` öffnen und ein Konto registrieren.
 
 Die Daten (SQLite-Datenbank) liegen im Docker-Volume `pistonary-data`.
 
-Daten der alten Version 1 (React/Express) werden nicht übernommen. Sie bleiben im alten `./data`-Ordner liegen.
+Daten der alten Version 1 (React/Express) werden noch nicht übernommen; ein Import ist geplant (Phase 9).
+Version 1 speichert ihre Datenbank im Container, nicht im `./data`-Ordner. Vor dem Umstieg sichern:
+
+```bash
+docker exec pistonary find / -name "*.sqlite" -not -path "*/node_modules/*"
+docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite
+```
+
+Den Pfad im zweiten Befehl an die Ausgabe des ersten anpassen.
 
 ### Sicherung
 

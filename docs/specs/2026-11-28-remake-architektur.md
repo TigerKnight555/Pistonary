@@ -98,10 +98,61 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 | 6 Kosten | Ereignisse, sonstige Kosten, Kostenübersicht je Zeitraum, Jahresübersicht | `eventTable`, `invTable`, `costs`, `yearCard` |
 | 7 Garage-Extras | Reifensätze (DOT-Alter, Profil), Teilekatalog, Einkaufsliste, Ausstattung, Fahrzeugwert, Anhänge, FIN-Abfrage über NHTSA (serverseitig) | `tiresView`, `partsView`, `shopCard`, `equipView`, `valueView`, `nhtsaFetch` |
 | 8 Teilen | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
-| 9 Daten & Backup | JSON-Export/-Import (inkl. Import eines Prototyp-Exports), nächtliches SQLite-Backup (`VACUUM INTO`, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
-| 10 Komfort | Einstellungen (Theme, Farben, Einheiten, Statistik-Optionen, Erinnerungsschwellen), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard` |
+| 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export/-Import (inkl. Import eines Prototyp-Exports), nächtliches SQLite-Backup (`VACUUM INTO`, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
+| 10 Komfort | Einstellungen (Theme, Farben, Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard` |
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
+
+## v1-Import (Phase 9)
+
+Die Daten der alten React/Express-Version (SQLite-Datei von TypeORM) werden einmalig übernommen.
+Phase 9 ist der früheste sinnvolle Zeitpunkt, weil dann alle Zieltabellen existieren (Phasen 2–6).
+
+**Ablauf:** Kommandozeilen-Befehl im Container, kein Web-Upload (einmalige Aktion, Admin-Sache):
+
+```
+docker compose run --rm -v /pfad/zur/v1/pistonary.sqlite:/import/v1.sqlite:ro pistonary import-v1 /import/v1.sqlite [--dry-run]
+```
+
+- Liest die v1-Datei nur lesend, schreibt alles in **einer Transaktion** (alles oder nichts).
+- `--dry-run` zeigt nur, was übernommen würde (Anzahl je Tabelle, Warnungen), ohne zu schreiben.
+- Vorher automatisch ein Backup der v2-Datenbank (`VACUUM INTO`).
+- Benutzer werden über die E-Mail zugeordnet. Existiert die E-Mail in v2 schon, bricht der Import für
+  diesen Benutzer ab (keine Doppelungen); ein zweiter Lauf ist damit gefahrlos.
+- Am Ende ein Bericht: übernommen / übersprungen / Warnungen.
+
+**Zuordnung**
+
+| v1 | v2 | Hinweise |
+|---|---|---|
+| `users` (email, name, password) | `users` | bcrypt-Hash (`$2b$`) wird 1:1 übernommen, **altes Passwort bleibt gültig**. `selectedCarId` → Einstellung „gewähltes Fahrzeug" |
+| `car` | `cars` | `licensePlate`→`plate`, `power` (PS)→`power_ps`, `powerUnit`, `engineSize`→`engine_ccm`, `mileage`+`mileageUnit` (`miles`/`mi`→`mi`)→`mileage_km`/`odo_unit`, `taxCosts`/`insuranceCosts` (€)→Cent, `useIndividualIntervals` |
+| `car.image` (Base64) | Fahrzeugbild-Datei | dekodieren, wie ein Upload verkleinern |
+| `car.additionalInfo` (JSON: vin, color) | `vin`, Farbe | nur falls befüllt (in v1 ohne Oberfläche) |
+| `refueling` | `refuelings` | `amount`→Liter, `price` (€)→Cent, `isPartialRefueling`→Teiltankung, `notes` |
+| `maintenance` | `maintenance` (+ je ein `visits`-Eintrag) | `type` 1:1 (gleiche 22 Schlüssel; Altschlüssel `engine_oil`/`oil_filter`→`oil_change`), `lastPerformed`→Datum, `lastMileage`→km, `cost`→Cent, Reifentyp aus dem Namen („Reifenwechsel auf Winterreifen"). `nextDue`/`intervalMonths` usw. werden **nicht** übernommen, v2 rechnet selbst |
+| `maintenance_types` (`is_standard = 0`) | eigene Wartungsarten | Standardarten nicht übernehmen (in v2 fest eingebaut) |
+| `car_maintenance_intervals` | `car_intervals` | `is_active` → aktiv/deaktiviert, Typ über `maintenance_types.name` zuordnen |
+| `investments` | `investments` | `amount` (€)→Cent, Kategorie, Notizen |
+| `car_event` | `events` | Typ-Schlüssel sind gleich bzw. Teilmenge, `cost`→Cent |
+| `piston` | – | nicht übernommen (Altlast ohne Bezug zu Autos) |
+
+**Nicht übernehmbar** (lag in v1 nur im Browser-`localStorage`): Farben, Dunkelmodus, Statistik-Optionen
+und die ausgewählten Wartungskategorien je Fahrzeug. Letztere ergibt v2 aus den vorhandenen Einträgen
+(Arten mit Eintrag sind immer aktiv) plus den Standardkategorien.
+
+**Datumswerte:** v1 speichert `datetime` als Text (z. B. `2025-09-16 00:00:00.000`, vermutlich UTC).
+Umrechnung nach `Europe/Berlin`, dann nur das Datum. Testfall: 22:00/23:00 Uhr am Vortag muss auf den
+richtigen Kalendertag fallen.
+
+**Testdaten:** Die im alten Repo eingecheckte Entwicklungsdatenbank (`v1-legacy:src/database/pistonary.sqlite`)
+dient als Prüfdatei für den Importer. Sie wird nicht in v2 eingecheckt (`*.sqlite` in `.gitignore`);
+Tests nutzen eine selbst erzeugte, anonymisierte Fixture mit demselben Schema.
+
+**Vor dem Umstieg auf dem Homeserver:** v1 hat die Datenbank im Container unter `src/database/` abgelegt,
+nicht im gemounteten `./data`-Ordner. Die Datei muss gesichert werden, **bevor** der v1-Container
+neu gebaut oder entfernt wird (`docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite`,
+genauen Pfad vorher mit `docker exec pistonary find / -name "*.sqlite"` prüfen).
 
 ## Ressourcen-Ziel
 
