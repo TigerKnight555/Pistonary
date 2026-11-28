@@ -1,0 +1,22 @@
+services:
+  pistonary:
+    build:
+      context: .
+      args:
+        VERSION: ${PISTONARY_VERSION:-dev}
+    image: pistonary:latest
+    container_name: pistonary
+    ports:
+      - "${PISTONARY_PORT:-3001}:8080"
+    volumes:
+      # Benanntes Volume: gehört automatisch dem Container-Benutzer (UID 10001).
+      # Bei einem Bind-Mount vorher `sudo chown 10001 <ordner>` ausführen.
+      - pistonary-data:/data
+    environment:
+      PISTONARY_ALLOW_SIGNUP: "${PISTONARY_ALLOW_SIGNUP:-true}"
+      PISTONARY_SECURE_COOKIES: "${PISTONARY_SECURE_COOKIES:-false}"
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  pistonary-data:
