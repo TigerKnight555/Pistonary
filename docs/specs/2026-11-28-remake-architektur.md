@@ -188,25 +188,34 @@ weiteren Phasen schon per Knopf auf den Homeserver kommen.
 **Ablauf**
 
 1. **Versionsanzeige:** Die laufende Version wird beim Docker-Build per `-ldflags -X main.version=<tag>`
-   eingebaut (Compose-Build-Argument `PISTONARY_VERSION`). `GET /api/system/version` liefert sie.
+   eingebaut (Compose-Build-Argument `VERSION: ${PISTONARY_VERSION:-dev}`). `GET /api/system/version` liefert sie.
 2. **Release-Check:** Der Server fragt alle 6 Stunden (und auf Knopfdruck) die GitHub-API
    `repos/TigerKnight555/Pistonary/releases` ab. Nur Semver-Tags `vX.Y.Z` zählen; der Tag `v1-legacy`
    und alles unter v2 wird ignoriert. Angeboten wird nur eine **neuere** Version (kein Downgrade, weil
    Migrationen nur vorwärts laufen). Release-Notizen aus dem GitHub-Release werden angezeigt.
    Repo ist öffentlich, also kein Token nötig; optional `PISTONARY_GITHUB_TOKEN`.
-3. **Klick „Jetzt aktualisieren"** (nur Admin, unter Einstellungen → System):
-   - Zuerst automatisches Datenbank-Backup (`VACUUM INTO /data/backups/pre-update-<alt>-<neu>.db`).
+3. **Klick „Jetzt aktualisieren"** (nur Admin, eigener Navigationseintrag „System", nicht unter Einstellungen):
+   - Zuerst automatisches Datenbank-Backup (`VACUUM INTO /data/backups/pre-update-<alt>-<neu>-<UTC-Zeitstempel>.db`, z. B. `…-20261205-080000.db`).
    - Dann schreibt der Server den Ziel-Tag in eine **Signaldatei** `selfupdate.request` im gemounteten
      Verzeichnis `/signal` (Host: `./host-signal`). Der Tag wird vorher streng geprüft
-     (`^v[0-9]+\.[0-9]+\.[0-9]+$`), weil er auf dem Host in git-Befehlen landet.
+     (`^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`), weil er auf dem Host in git-Befehlen landet.
 4. **Host-Watcher** (systemd `pistonary-selfupdate.path` + `.service`, installiert per
-   `sudo bash deploy/host-watcher/install.sh`):
-   - Signaldatei älter als 10 Minuten → verwerfen.
-   - Tag erneut prüfen, `git fetch --tags` und `git checkout -f <tag>` als Besitzer des Repo-Ordners,
-     mit `timeout 600` (MSM-Learning v1.1.1).
-   - `PISTONARY_VERSION=<tag> docker compose up -d --build pistonary`. Compose baut zuerst; schlägt der
-     Build fehl, läuft der alte Container unverändert weiter.
-   - Protokoll nach `/var/log/pistonary-selfupdate.log` und ins Journal.
+   `sudo sh deploy/host-watcher/install.sh`):
+   - Die Signaldatei wird zuerst atomar in einen privaten root-Arbeitsordner verschoben (TOCTOU-Schutz,
+     Symlinks/FIFOs/Verzeichnisse werden verworfen), Größenlimit 1 KB, älter als 10 Minuten → verwerfen.
+   - Tag streng prüfen, `git fetch --tags` mit `timeout 600` (MSM-Learning v1.1.1), als Besitzer des
+     Repo-Ordners.
+   - Vorfahren-Prüfung: Der aktuelle Stand muss ein echter Vorfahre des Tags sein (kein Downgrade).
+     Zeigt der Tag auf denselben Commit, wird nur neu gebaut (Relabel: richtige Versionsnummer, kein
+     Checkout).
+   - Verweigert das Update, wenn versionierte Dateien lokal geändert sind (Anpassungen gehören in `.env`
+     oder `docker-compose.override.yml`).
+   - `git checkout -f refs/tags/<tag>`, dann
+     `PISTONARY_VERSION=<tag> docker compose up -d --build --wait --wait-timeout 180 pistonary`. Compose
+     baut zuerst; `--wait` wartet auf den Healthcheck.
+   - Schlägt Build oder Start fehl: Checkout zurücksetzen und die vorherige Version (Tag oder Kurz-SHA)
+     neu bauen und starten; der Ausgang steht im Protokoll.
+   - Protokoll nach `/var/log/pistonary-selfupdate.log` (per logrotate rotiert) und ins Journal.
 5. **Oberfläche während des Updates:** Hinweis „Update läuft, Pistonary startet gleich neu", die Seite
    fragt `/api/system/version` ab, bis die neue Version antwortet, und lädt dann neu. Nach 10 Minuten
    ohne neue Version: Fehlermeldung mit Verweis auf das Protokoll.
@@ -241,6 +250,9 @@ mit einem lokalen Test-Repo in WSL.
 2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock).
 3. Jedes neue schreibgeschützte `Car`-Feld braucht einen Round-Trip-Test im Frontend (`toInput`-Whitelist).
 4. Migrationsnummern müssen branchübergreifend eindeutig sein; der Runner verweigert Duplikate.
+5. Eine ältere Programmversion muss ein neueres Schema tolerieren: Migrationen bleiben additiv, damit ein Rollback nach einer Migration weiter funktioniert.
+6. Der v1-Import (Phase 9) muss sicherstellen, dass mindestens ein Admin existiert. Die Backup-Aufbewahrung in Phase 9 umfasst auch `/data/backups/pre-update-*`.
+7. Die Benutzerverwaltung (Phase 10) darf den letzten Admin weder entfernen noch herabstufen.
 
 ## Git
 

@@ -15,22 +15,37 @@ Phase 1 von 10: Anmeldung und Fahrzeugverwaltung. Roadmap und Architektur:
 ```bash
 git clone https://github.com/TigerKnight555/Pistonary.git
 cd Pistonary
-docker compose up -d --build
+git checkout vX.Y.Z   # neuestes Release einsetzen
+PISTONARY_VERSION=vX.Y.Z docker compose up -d --build
 ```
+
+Ohne `PISTONARY_VERSION` zeigt Pistonary als Version „dev" an und erkennt Updates nicht richtig.
 
 Danach `http://<server>:3001` öffnen und ein Konto registrieren.
 
+**Anpassungen** (Port, Registrierung usw.) gehören nur in eine `.env` oder eine
+`docker-compose.override.yml`. Versionierte Dateien werden bei Updates zurückgesetzt; der Host-Watcher
+verweigert das Update, wenn versionierte Dateien geändert wurden.
+
 Die Daten (SQLite-Datenbank) liegen im Docker-Volume `pistonary-data`.
 
+### Umstieg von v1
+
 Daten der alten Version 1 (React/Express) werden noch nicht übernommen; ein Import ist geplant (Phase 9).
-Version 1 speichert ihre Datenbank im Container, nicht im `./data`-Ordner. Vor dem Umstieg sichern:
+Reihenfolge beim Umstieg:
 
-```bash
-docker exec pistonary find / -name "*.sqlite" -not -path "*/node_modules/*"
-docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite
-```
+1. Die v1-Datenbank sichern. Version 1 speichert sie im Container, nicht im `./data`-Ordner:
 
-Den Pfad im zweiten Befehl an die Ausgabe des ersten anpassen.
+   ```bash
+   docker exec pistonary find / -name "*.sqlite" -not -path "*/node_modules/*"
+   docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite
+   ```
+
+   Den Pfad im zweiten Befehl an die Ausgabe des ersten anpassen.
+2. Den v1-Container stoppen und entfernen: `docker compose down` im alten v1-Checkout. Beide Versionen
+   verwenden `container_name: pistonary` und können nicht nebeneinander laufen.
+3. v2-Tag auschecken, Host-Watcher installieren (siehe „Update per Knopf") und mit
+   `PISTONARY_VERSION=vX.Y.Z docker compose up -d --build` starten.
 
 ### Sicherung
 
@@ -51,13 +66,18 @@ docker compose start
 | `PISTONARY_PORT` | `3001` | Port auf dem Host |
 | `PISTONARY_ALLOW_SIGNUP` | `true` | Registrierung neuer Konten erlauben. Nach dem Anlegen aller Konten auf `false` setzen. |
 | `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
+| `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
+| `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
+| `PISTONARY_UPDATE_REPO` | `TigerKnight555/Pistonary` | GitHub-Repo (`owner/name`), in dem nach Releases gesucht wird |
+| `PISTONARY_GITHUB_TOKEN` | – | Optionaler GitHub-Token gegen Rate-Limits oder für private Repos |
 
 ### Update
 
 ```bash
-git pull
-docker compose up -d --build
+git fetch --tags && git checkout vX.Y.Z && PISTONARY_VERSION=vX.Y.Z docker compose up -d --build
 ```
+
+Ohne `PISTONARY_VERSION` zeigt die Oberfläche die Version „dev".
 
 ### Update per Knopf
 
@@ -74,7 +94,12 @@ docker compose up -d
 ```
 
 Protokoll: `/var/log/pistonary-selfupdate.log` bzw. `journalctl -t pistonary-selfupdate`.
-Schlägt ein Build fehl, läuft die bisherige Version weiter.
+Schlägt Build oder Start fehl, setzt der Watcher den Checkout zurück und startet die vorherige Version
+neu; den Ausgang zeigt das Protokoll.
+
+Der Watcher in `/usr/local/bin` wird durch ein Selbst-Update nicht aktualisiert. Steht in den
+Release-Notizen, dass er sich geändert hat, erneut `sudo sh deploy/host-watcher/install.sh` ausführen.
+Release-Tags dürfen nie verschoben oder neu erstellt werden.
 
 ## Entwicklung
 
