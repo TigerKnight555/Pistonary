@@ -12,9 +12,12 @@ services:
       # Benanntes Volume: gehört automatisch dem Container-Benutzer (UID 10001).
       # Bei einem Bind-Mount vorher `sudo chown 10001 <ordner>` ausführen.
       - pistonary-data:/data
+      # Signal-Ordner für das Selbst-Update, angelegt von deploy/host-watcher/install.sh
+      - ./host-signal:/signal
     environment:
       PISTONARY_ALLOW_SIGNUP: "${PISTONARY_ALLOW_SIGNUP:-true}"
       PISTONARY_SECURE_COOKIES: "${PISTONARY_SECURE_COOKIES:-false}"
+      PISTONARY_SIGNAL_DIR: /signal
       GOMEMLIMIT: "100MiB"
     mem_limit: 128m
     stop_grace_period: 15s

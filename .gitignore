@@ -21,3 +21,6 @@ web/dist/*
 .DS_Store
 *.log
 .env
+
+# Selbst-Update Signal-Ordner
+/host-signal/
