@@ -1,0 +1,78 @@
+// Package httpx enthält gemeinsame HTTP-Helfer für alle Fachpakete.
+package httpx
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
+)
+
+const maxBody = 1 << 20 // 1 MiB reicht für alle JSON-Anfragen
+
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v != nil {
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func WriteError(w http.ResponseWriter, status int, msg string) {
+	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+// WriteAppError bildet fachliche Fehler auf HTTP-Status ab. Unbekannte Fehler
+// werden geloggt und nur allgemein gemeldet.
+func WriteAppError(w http.ResponseWriter, err error) {
+	var ve apperr.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		WriteError(w, http.StatusBadRequest, ve.Msg)
+	case errors.Is(err, apperr.ErrNotFound):
+		WriteError(w, http.StatusNotFound, "Nicht gefunden.")
+	case errors.Is(err, apperr.ErrForbidden):
+		WriteError(w, http.StatusForbidden, "Keine Berechtigung.")
+	default:
+		log.Printf("interner Fehler: %v", err)
+		WriteError(w, http.StatusInternalServerError, "Interner Fehler.")
+	}
+}
+
+func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return apperr.Invalid(fmt.Sprintf("Ungültige Anfrage: %v", err))
+	}
+	return nil
+}
+
+// JSONOnly lehnt schreibende Anfragen ohne JSON-Content-Type ab. Browser
+// schicken solche Anfragen von fremden Seiten nicht ohne CORS-Preflight,
+// das schützt zusammen mit SameSite=Lax vor CSRF.
+func JSONOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+				WriteError(w, http.StatusUnsupportedMediaType, "Content-Type muss application/json sein.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// PathID liest einen positiven Integer-Pfadparameter wie {id}.
+func PathID(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	return id, err == nil && id > 0
+}

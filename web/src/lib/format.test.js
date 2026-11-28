@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { eur, num, parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm, powerText, fuelColor } from './format.js';
+
+test('eur formatiert Cent-Beträge deutsch', () => {
+  assert.equal(eur(123450), '1.234,50 €');
+  assert.equal(eur(null), '0,00 €');
+});
+
+test('num', () => {
+  assert.equal(num(1234.5, 1), '1.234,5');
+  assert.equal(num(null), '–');
+});
+
+test('parseDecimal akzeptiert Komma und Zahlen', () => {
+  assert.equal(parseDecimal('12,5'), 12.5);
+  assert.equal(parseDecimal(7), 7);
+  assert.equal(parseDecimal(''), null);
+  assert.equal(parseDecimal(null), null);
+  assert.equal(parseDecimal('abc'), null);
+});
+
+test('toCents rundet auf ganze Cent', () => {
+  assert.equal(toCents('19,99'), 1999);
+  assert.equal(toCents(''), null);
+});
+
+test('PS und kW', () => {
+  assert.equal(ps2kw(132), 97);
+  assert.equal(kw2ps(97), 132);
+});
+
+test('Tacho in Meilen wird exakt in km gespeichert', () => {
+  assert.equal(kmToOdo(160934.4, 'mi'), 100000);
+  assert.equal(kmToOdo(1234.567, 'km'), 1234.57);
+  assert.equal(kmToOdo(null, 'km'), null);
+  assert.ok(Math.abs(odoToKm(100000, 'mi') - 160934.4) < 1e-6);
+  assert.equal(odoToKm(null, 'mi'), null);
+});
+
+test('unveränderter Tachowert behält den alten km-Wert (keine Rundungsdrift)', () => {
+  const old = 12345.678;
+  assert.equal(odoToKm(kmToOdo(old, 'mi'), 'mi', old), old);
+  assert.notEqual(odoToKm(9999, 'mi', old), old);
+});
+
+test('powerText und fuelColor', () => {
+  assert.equal(powerText({ powerPs: 132, powerUnit: 'PS' }), '132 PS');
+  assert.equal(powerText({ powerPs: 132, powerUnit: 'kW' }), '97 kW');
+  assert.equal(powerText({ powerPs: null, powerUnit: 'PS' }), '–');
+  assert.equal(fuelColor('Diesel'), 'var(--muted)');
+  assert.equal(fuelColor('Wasserstoff'), 'var(--text)');
+});

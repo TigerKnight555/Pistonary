@@ -1,48 +1,30 @@
-# Multi-stage build for Pistonary
-# Stage 1: Build
-FROM node:20-alpine AS builder
-
-WORKDIR /app
-
-# Copy package files
-COPY package*.json ./
-
-# Install ALL dependencies (including dev dependencies for build)
+# Stufe 1: Frontend bauen
+FROM node:22-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
-
-# Copy source code
-COPY . .
-
-# Build frontend (nur Vite, ohne TypeScript-Check)
+COPY web/ ./
 RUN npm run build
 
-# Stage 2: Production image
-FROM node:20-alpine
+# Stufe 2: Go-Binary bauen (ohne CGO, statisch)
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=web /src/web/dist ./web/dist
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/pistonary ./cmd/pistonary
 
-WORKDIR /app
-
-# Copy package files
-COPY package*.json ./
-
-# Install ALL dependencies (ts-node und tsconfig-paths werden für den Server benötigt)
-RUN npm ci
-
-# Copy built frontend from builder stage
-COPY --from=builder /app/dist ./dist
-
-# Copy ALL source code (TypeScript wird zur Laufzeit mit ts-node ausgeführt)
-COPY src ./src
-COPY tsconfig*.json ./
-
-# Create data directory for SQLite database
-RUN mkdir -p /app/data
-
-# Expose port
-EXPOSE 3001
-
-# Set environment variables
-ENV NODE_ENV=production
-ENV PORT=3001
-
-# Start the server
-CMD ["npm", "run", "server"]
+# Stufe 3: Laufzeit
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata \
+ && adduser -D -H -u 10001 pistonary \
+ && mkdir /data && chown pistonary /data
+COPY --from=build /out/pistonary /usr/local/bin/pistonary
+USER pistonary
+ENV PISTONARY_ADDR=:8080 PISTONARY_DATA_DIR=/data TZ=Europe/Berlin
+EXPOSE 8080
+VOLUME /data
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+ENTRYPOINT ["pistonary"]

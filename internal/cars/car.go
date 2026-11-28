@@ -1,0 +1,91 @@
+// Package cars verwaltet Fahrzeuge und die Zugriffsrechte darauf.
+package cars
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
+)
+
+var (
+	Fuels         = []string{"Benzin", "Diesel", "Elektro", "Hybrid", "Wasserstoff", "Erdgas"}
+	Transmissions = []string{"Manuell", "Automatik", "CVT", "Doppelkupplung"}
+)
+
+// Input sind die vom Benutzer änderbaren Felder eines Fahrzeugs.
+type Input struct {
+	Manufacturer       string   `json:"manufacturer"`
+	Model              string   `json:"model"`
+	Year               *int64   `json:"year"`
+	PowerPS            *int64   `json:"powerPs"`
+	PowerUnit          string   `json:"powerUnit"`
+	Fuel               string   `json:"fuel"`
+	Transmission       string   `json:"transmission"`
+	EngineCCM          *int64   `json:"engineCcm"`
+	MileageKm          *float64 `json:"mileageKm"`
+	OdoUnit            string   `json:"odoUnit"`
+	Plate              string   `json:"plate"`
+	Notes              string   `json:"notes"`
+	TaxCents           *int64   `json:"taxCents"`
+	InsuranceCents     *int64   `json:"insuranceCents"`
+	PurchaseDate       *string  `json:"purchaseDate"`
+	PurchasePriceCents *int64   `json:"purchasePriceCents"`
+}
+
+type Car struct {
+	ID      int64 `json:"id"`
+	OwnerID int64 `json:"ownerId"`
+	Input
+	CreatedAt string `json:"createdAt"`
+}
+
+// Normalize trimmt Texte, setzt Defaults und prüft alle Felder.
+func (in *Input) Normalize() error {
+	in.Manufacturer = strings.TrimSpace(in.Manufacturer)
+	in.Model = strings.TrimSpace(in.Model)
+	in.Plate = strings.TrimSpace(in.Plate)
+	in.Notes = strings.TrimSpace(in.Notes)
+	if in.PowerUnit == "" {
+		in.PowerUnit = "PS"
+	}
+	if in.OdoUnit == "" {
+		in.OdoUnit = "km"
+	}
+	if in.PurchaseDate != nil && strings.TrimSpace(*in.PurchaseDate) == "" {
+		in.PurchaseDate = nil
+	}
+	switch {
+	case in.Manufacturer == "" || in.Model == "":
+		return apperr.Invalid("Hersteller und Modell sind Pflichtfelder.")
+	case in.Fuel != "" && !slices.Contains(Fuels, in.Fuel):
+		return apperr.Invalid("Unbekannter Kraftstoff.")
+	case in.Transmission != "" && !slices.Contains(Transmissions, in.Transmission):
+		return apperr.Invalid("Unbekanntes Getriebe.")
+	case in.PowerUnit != "PS" && in.PowerUnit != "kW":
+		return apperr.Invalid("Leistungseinheit muss PS oder kW sein.")
+	case in.OdoUnit != "km" && in.OdoUnit != "mi":
+		return apperr.Invalid("Tacho-Einheit muss km oder mi sein.")
+	case in.Year != nil && (*in.Year < 1885 || *in.Year > 2100):
+		return apperr.Invalid("Das Baujahr ist ungültig.")
+	case anyNegative(in.PowerPS, in.EngineCCM, in.TaxCents, in.InsuranceCents, in.PurchasePriceCents),
+		in.MileageKm != nil && *in.MileageKm < 0:
+		return apperr.Invalid("Werte dürfen nicht negativ sein.")
+	}
+	if in.PurchaseDate != nil {
+		if _, err := time.Parse(time.DateOnly, *in.PurchaseDate); err != nil {
+			return apperr.Invalid("Das Kaufdatum muss im Format JJJJ-MM-TT sein.")
+		}
+	}
+	return nil
+}
+
+func anyNegative(vals ...*int64) bool {
+	for _, v := range vals {
+		if v != nil && *v < 0 {
+			return true
+		}
+	}
+	return false
+}

@@ -1,162 +1,133 @@
-# 🚗 Pistonary - Deine Fahrzeugverwaltung & Tankbuch-App
+# Pistonary
 
-Eine moderne Webanwendung, um deine Fahrzeuge, Tankungen, Wartungen und Kosten zu verwalten. Mit Pistonary behältst du den kompletten Überblick über dein Auto - egal ob ein Fahrzeug oder mehrere.
+Fahrzeugverwaltung für den eigenen Server: Fahrzeuge, Tankbuch, Wartung und Kosten.
 
-## 📋 Worum geht's?
+Version 2 ist eine Neuentwicklung auf Basis des Prototyps in `prototype/pistonary.html`.
+Die alte React/Express-Version liegt unter dem Tag `v1-legacy`.
 
-Pistonary ist deine digitale Garage! Hier kannst du:
-- **Deine Autos verwalten** - Mehrere Fahrzeuge anlegen und easy zwischen ihnen wechseln
-- **Tankungen tracken** - Jede Tankung erfassen und sehen, was dich dein Auto wirklich kostet
-- **Wartungen planen** - Nie wieder eine Inspektion vergessen
-- **Kosten im Blick behalten** - Von Sprit über Wartung bis zu Steuern - alles an einem Ort
-- **Dein eigenes Design** - Stelle die Farben nach deinem Geschmack ein
+## Stand
 
-## ✨ Was kann Pistonary?
+Phase 1 von 10: Anmeldung und Fahrzeugverwaltung. Roadmap und Architektur:
+[docs/specs/2026-11-28-remake-architektur.md](docs/specs/2026-11-28-remake-architektur.md).
 
-### 🚙 Fahrzeugverwaltung
-- Lege so viele Autos an, wie du willst
-- Speichere alle wichtigen Infos: Fotos, Hersteller, Modell, PS
-- Wische auf dem Handy zwischen deinen Autos hin und her
-- Trage Steuern und Versicherung ein
-
-### ⛽ Tankbuch - Endlich wissen, was Sprit wirklich kostet
-- Tankungen eintragen: Datum, Liter, Preis, Kilometerstand
-- Pistonary rechnet automatisch aus:
-  - Wie viel verbraucht dein Auto? (L/100km)
-  - Was kostet dich jeder Kilometer?
-  - Wie entwickelt sich der Spritpreis?
-- Schicke Charts zeigen dir alles auf einen Blick
-- Verschiedene Ansichten: Verbrauch, Kosten, Kilometerstand, und mehr
-- Filter nach Zeitraum (letzter Monat, Quartal, Jahr, alles)
-- Tankungen löschen per Wisch-Geste
-
-### 🔧 Wartungsverwaltung - Vergiss nie wieder was
-- 23 verschiedene Wartungsarten (Ölwechsel, Bremsen, Filter, etc.)
-- Eigene Intervalle für jedes Auto einstellen
-- Erinnerung nach Kilometern oder Zeit
-- Sofort sehen: Was ist fällig? Was läuft noch?
-- Wartungshistorie mit allen Kosten
-- Verschiedene Ölsorten zur Auswahl (0W-20, 5W-30, etc.)
-
-### 💰 Kostenkontrolle - Wo geht das Geld hin?
-- **Spritkosten**: Werden aus deinen Tankungen berechnet
-- **Wartungskosten**: Alle Reparaturen und Inspektionen
-- **Sonstige Ausgaben**: Zubehör, Umbauten, was auch immer
-- **Fixkosten**: Steuern und Versicherung pro Jahr
-- Wähle deinen Zeitraum und sieh, was dich dein Auto monatlich kostet
-- Farbige Übersicht zeigt dir sofort, wo die Kohle hingeht
-
-### 📊 Übersichten & Stats
-- Die letzten Tankungen auf einen Blick
-- Wartungsstatus zeigt dir, was bald ansteht
-- Gesamtkosten aufklappbar mit allen Details
-- Charts kannst du anpassen - zeig nur was dich interessiert
-- Sieht auf Handy und Desktop gut aus
-
-### 🎨 Mach's zu deinem
-- Dark Mode ist Standard (schont die Augen)
-- Wähle deine Lieblingsfarben für die App
-- Fertige Farbschemata oder ganz individuell
-- Wichtige Widgets bleiben farblich gleich (besser lesbar)
-
-## 🛠️ Was steckt drin?
-
-**Frontend**
-- React 18 mit TypeScript
-- Material-UI für schöne Komponenten
-- Recharts für die Diagramme
-- Vite für schnelle Entwicklung
-
-**Backend**
-- Express API
-- SQLite Datenbank
-- TypeORM
-- JWT-Login
-
-## 🚀 Los geht's
+## Installation mit Docker
 
 ```bash
-# Projekt runterladen
 git clone https://github.com/TigerKnight555/Pistonary.git
 cd Pistonary
-
-# Alles installieren
-npm install
-
-# Frontend starten
-npm run dev
-
-# Backend starten (in neuem Terminal)
-npm run server
-
-# Production Build
-npm run build
+git checkout vX.Y.Z   # neuestes Release einsetzen
+PISTONARY_VERSION=vX.Y.Z docker compose up -d --build
 ```
 
-## 📱 Handy-optimiert
+Ohne `PISTONARY_VERSION` zeigt Pistonary als Version „dev" an und erkennt Updates nicht richtig.
 
-- Funktioniert super auf dem Smartphone
-- Wisch-Gesten zum Navigieren und Löschen
-- Touch-optimierte Buttons
-- Passt sich an jeden Bildschirm an
+Danach `http://<server>:3001` öffnen und ein Konto registrieren.
 
-## 🎯 Für wen ist das?
+**Anpassungen** (Port, Registrierung usw.) gehören nur in eine `.env` oder eine
+`docker-compose.override.yml`. Versionierte Dateien werden bei Updates zurückgesetzt; der Host-Watcher
+verweigert das Update, wenn versionierte Dateien geändert wurden.
 
-- **Autobesitzer**: Behalte den Überblick über dein Auto
-- **Familien**: Verwalte alle Familienautos an einem Ort
-- **Oldtimer-Fans**: Dokumentiere jede Wartung penibel
-- **Sparfüchse**: Sieh genau, wo du sparen kannst
-- **Kleine Firmen**: Für überschaubare Fuhrparks
+Die Daten (SQLite-Datenbank) liegen im Docker-Volume `pistonary-data`.
 
-## 👤 Über das Projekt & den Entwickler
+### Umstieg von v1
 
-Hi! Ich bin Software-Entwickler und wollte mal testen, wie weit man mit **Vibe Coding** kommt - also einfach drauf los coden und schauen was passiert. Pistonary ist das Ergebnis dieses Experiments! 🚀
+Daten der alten Version 1 (React/Express) werden noch nicht übernommen; ein Import ist geplant (Phase 9).
+Reihenfolge beim Umstieg:
 
-Das komplette Projekt wurde mit **GitHub Copilot Agent** entwickelt, zuerst mit Claude Sonnet 4, später mit 4.5. Klar stecken trotzdem einige Stunden Arbeit drin, aber es war super spannend zu sehen, wie viel man mit KI-Unterstützung in kurzer Zeit aufbauen kann.
+1. Die v1-Datenbank sichern. Version 1 speichert sie im Container, nicht im `./data`-Ordner:
 
-### 🤝 Mitmachen & Unterstützen
+   ```bash
+   docker exec pistonary find / -name "*.sqlite" -not -path "*/node_modules/*"
+   docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite
+   ```
 
-- **Features & Bugs**: Hast du Ideen für neue Features? Bugs gefunden? Her damit! Eröffne gerne ein Issue oder schick einen Pull Request.
-- **Feedback**: Jede Rückmeldung hilft, die App besser zu machen.
-- **Unterstützen**: Das Projekt ist komplett kostenlos und Open Source. Wenn du meine Arbeit wertschätzt und mich unterstützen möchtest, freue ich mich riesig über einen Kaffee! ☕
-  
-  [![Buy Me A Coffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/knvt)
+   Den Pfad im zweiten Befehl an die Ausgabe des ersten anpassen.
+2. Den v1-Container stoppen und entfernen: `docker compose down` im alten v1-Checkout. Beide Versionen
+   verwenden `container_name: pistonary` und können nicht nebeneinander laufen.
+3. v2-Tag auschecken, Host-Watcher installieren (siehe „Update per Knopf") und mit
+   `PISTONARY_VERSION=vX.Y.Z docker compose up -d --build` starten.
 
-### 🏠 Installation auf dem Homeserver
+### Sicherung
 
-Pistonary kannst du ganz einfach auf deinem eigenen Server zuhause installieren und nutzen. Ein paar Dinge, die du wissen solltest:
+Container anhalten, Volume-Inhalt kopieren, Container wieder starten:
 
-**Netzwerk-Zugriff:**
-- Die App läuft lokal auf deinem Server
-- Um sie zu nutzen, musst du im gleichen Netzwerk sein wie der Server
-- **Tipp für unterwegs**: Richte einen VPN ins Heimnetz ein! Mit **WireGuard** über die FritzBox geht das super einfach und du hast von überall Zugriff auf deine Daten.
-
-**Installation:**
 ```bash
-# Projekt runterladen
-git clone https://github.com/TigerKnight555/Pistonary.git
-cd Pistonary
-
-# Alles installieren
-npm install
-
-# Backend starten
-npm run server
-
-# Frontend starten (in neuem Terminal)
-npm run dev
+docker compose stop
+docker run --rm -v pistonary_pistonary-data:/data -v "$PWD":/backup alpine tar czf /backup/pistonary-backup.tgz -C /data .
+docker compose start
 ```
 
-**Für Production:**
+### Konfiguration
+
+Über Umgebungsvariablen, z. B. in einer `.env` neben `docker-compose.yml`:
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `PISTONARY_PORT` | `3001` | Port auf dem Host |
+| `PISTONARY_ALLOW_SIGNUP` | `true` | Registrierung neuer Konten erlauben. Nach dem Anlegen aller Konten auf `false` setzen. |
+| `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
+| `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
+| `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
+| `PISTONARY_UPDATE_REPO` | `TigerKnight555/Pistonary` | GitHub-Repo (`owner/name`), in dem nach Releases gesucht wird |
+| `PISTONARY_GITHUB_TOKEN` | – | Optionaler GitHub-Token gegen Rate-Limits oder für private Repos |
+
+### Update
+
 ```bash
-# Build erstellen
-npm run build
-
-# Dann kannst du z.B. mit PM2 oder einem anderen Process Manager
-# das Backend dauerhaft laufen lassen
+git fetch --tags && git checkout vX.Y.Z && PISTONARY_VERSION=vX.Y.Z docker compose up -d --build
 ```
 
-### 📜 Lizenz & Nutzung
+Ohne `PISTONARY_VERSION` zeigt die Oberfläche die Version „dev".
 
-Dieses Projekt ist **Open Source** - jeder darf es auf seinem Homeserver installieren und nutzen! 
-Entwickelt mit ❤️ und KI-Power von TigerKnight555
+### Update per Knopf
+
+Pistonary kann sich selbst aktualisieren: Unter **System** (nur für Admins; Admin ist der zuerst
+registrierte Benutzer) steht die installierte und die neueste Version mit den Release-Notizen. Ein
+Klick auf „Aktualisieren" sichert die Datenbank (`/data/backups`) und beauftragt einen kleinen
+Host-Dienst, den Release-Stand auszuchecken und den Container neu zu bauen.
+
+Einmalig einrichten (im Repo-Ordner auf dem Server):
+
+```bash
+sudo sh deploy/host-watcher/install.sh
+docker compose up -d
+```
+
+Protokoll: `/var/log/pistonary-selfupdate.log` bzw. `journalctl -t pistonary-selfupdate`.
+Schlägt Build oder Start fehl, setzt der Watcher den Checkout zurück und startet die vorherige Version
+neu; den Ausgang zeigt das Protokoll.
+
+Der Watcher in `/usr/local/bin` wird durch ein Selbst-Update nicht aktualisiert. Steht in den
+Release-Notizen, dass er sich geändert hat, erneut `sudo sh deploy/host-watcher/install.sh` ausführen.
+Release-Tags dürfen nie verschoben oder neu erstellt werden.
+
+## Entwicklung
+
+Voraussetzungen: Go 1.26, Node 22.
+
+```bash
+# Backend auf :8080
+go run ./cmd/pistonary
+
+# Frontend mit Hot Reload auf :5173 (leitet /api an :8080 weiter)
+cd web && npm install && npm run dev
+```
+
+Tests:
+
+```bash
+go test ./...
+cd web && npm test
+```
+
+## Release (Entwicklung)
+
+1. `release/vX.Y.Z` von `develop` abzweigen, nach `main` mergen, zurück nach `develop` mergen.
+2. Tag setzen und pushen: `git tag vX.Y.Z && git push origin main vX.Y.Z`
+3. GitHub-Release anlegen: `gh release create vX.Y.Z --title "vX.Y.Z" --notes "…"`
+
+Erst das GitHub-Release macht das Update in Pistonary sichtbar. Nur Tags der Form `vX.Y.Z` zählen.
+
+## Lizenz
+
+Siehe [LICENSE](LICENSE).

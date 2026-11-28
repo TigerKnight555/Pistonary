@@ -1,0 +1,67 @@
+// Umwandlung zwischen Formularwerten (Strings, Anzeige-Einheiten) und API-Daten.
+import { parseDecimal, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
+
+export function emptyForm(year = new Date().getFullYear()) {
+  return {
+    manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
+    engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
+    mileage: '', notes: '',
+  };
+}
+
+export function toForm(car) {
+  return {
+    manufacturer: car.manufacturer,
+    model: car.model,
+    year: car.year ?? '',
+    plate: car.plate,
+    power: car.powerPs == null ? '' : car.powerUnit === 'kW' ? ps2kw(car.powerPs) : car.powerPs,
+    powerUnit: car.powerUnit,
+    engineCcm: car.engineCcm ?? '',
+    fuel: car.fuel,
+    transmission: car.transmission,
+    purchaseDate: car.purchaseDate ?? '',
+    odoUnit: car.odoUnit,
+    mileage: kmToOdo(car.mileageKm, car.odoUnit) ?? '',
+    notes: car.notes,
+  };
+}
+
+const int = v => {
+  const n = parseDecimal(v);
+  return n == null ? null : Math.round(n);
+};
+
+// Wie odoToKm: zeigt das Formular noch den Anzeigewert des gespeicherten PS-Werts,
+// bleibt dieser erhalten (kein Rundungsdrift PS <-> kW).
+function powerToPs(v, unit, oldPs) {
+  if (v == null) return null;
+  const shown = oldPs == null ? null : unit === 'kW' ? ps2kw(oldPs) : oldPs;
+  if (v === shown) return oldPs;
+  return unit === 'kW' ? kw2ps(v) : Math.round(v);
+}
+
+// car: geladenes Fahrzeug beim Bearbeiten. Felder, die das Formular nicht
+// zeigt (Steuer, Versicherung, Kaufpreis), werden unverändert mitgeschickt.
+// Das Backend lehnt unbekannte Felder ab, daher nur eine feste Whitelist
+// (entspricht den JSON-Schlüsseln von cars.Input).
+export function toInput(form, car = null) {
+  return {
+    manufacturer: String(form.manufacturer).trim(),
+    model: String(form.model).trim(),
+    year: int(form.year),
+    powerPs: powerToPs(parseDecimal(form.power), form.powerUnit, car?.powerPs ?? null),
+    powerUnit: form.powerUnit,
+    fuel: form.fuel,
+    transmission: form.transmission,
+    engineCcm: int(form.engineCcm),
+    mileageKm: odoToKm(parseDecimal(form.mileage), form.odoUnit, car?.mileageKm ?? null),
+    odoUnit: form.odoUnit,
+    plate: String(form.plate).trim(),
+    notes: form.notes,
+    taxCents: car?.taxCents ?? null,
+    insuranceCents: car?.insuranceCents ?? null,
+    purchaseDate: form.purchaseDate || null,
+    purchasePriceCents: car?.purchasePriceCents ?? null,
+  };
+}
