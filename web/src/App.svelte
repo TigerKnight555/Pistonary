@@ -1,13 +1,15 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from './lib/api.js';
-  import { go } from './lib/router.svelte.js';
+  import { go, route } from './lib/router.svelte.js';
   import Layout from './components/Layout.svelte';
   import Login from './views/Login.svelte';
   import Garage from './views/Garage.svelte';
+  import CarForm from './views/CarForm.svelte';
 
   let user = $state(null);
   let loading = $state(true);
+  const carMatch = $derived(route.path.match(/^\/cars\/(new|\d+)$/));
 
   onMount(async () => {
     try {
@@ -35,6 +37,10 @@
   <Login onLogin={loggedIn} />
 {:else}
   <Layout {user} onLogout={logout}>
-    <Garage />
+    {#if carMatch}
+      {#key carMatch[1]}<CarForm id={carMatch[1]} />{/key}
+    {:else}
+      <Garage />
+    {/if}
   </Layout>
 {/if}
