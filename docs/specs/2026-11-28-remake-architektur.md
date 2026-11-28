@@ -1,0 +1,261 @@
+# Pistonary Remake – Architektur & Roadmap
+
+Stand: 2026-11-28 · Grundlage: `prototype/pistonary.html` (Ein-Datei-Prototyp, Stand 02.11.2026)
+
+## Ziel
+
+Pistonary wird anhand des Prototyps neu gebaut: gleicher Funktionsumfang und gleiche Bedienung, aber als
+wartbare, erweiterbare Anwendung mit echtem Backend für den eigenen Homeserver.
+
+**Anforderungen**
+
+- wartbar und erweiterbar: klare Module je Fachbereich, Fachlogik getestet, Schema-Migrationen
+- leichtgewichtig: wenig RAM/CPU im Leerlauf, ein Container, keine externen Dienste
+- Datenbank: SQLite (eine Datei, einfach zu sichern)
+- mehrere Benutzer, Fahrzeuge teilbar (wie im Prototyp)
+
+## Architektur-Entscheidungen
+
+| # | Entscheidung | Begründung |
+|---|---|---|
+| 1 | **Backend in Go** (1.26, nur Standardbibliothek + wenige Pakete) | Ein statisches Binary, ~15–25 MB RAM im Leerlauf (Node/Express ~70–100 MB). Gleicher Stack wie MSM, also bekanntes Terrain. |
+| 2 | **SQLite über `modernc.org/sqlite`** (reines Go, kein CGO) | Kein C-Compiler im Build, Cross-Compile trivial. WAL-Modus, `foreign_keys=ON`. |
+| 3 | **Versionierte SQL-Migrationen** (`internal/storage/migrations/NNNN_name.sql`, per `embed`, Tabelle `schema_migrations`) | Schema wächst mit jeder Phase; jede Änderung nachvollziehbar und automatisch beim Start angewendet. |
+| 4 | **Kein ORM**, `database/sql` mit einem Store je Fachpaket | Wenig Magie, SQL lesbar, kein Reflection-Overhead. |
+| 5 | **HTTP mit `net/http`-ServeMux** (Go-1.22-Muster `GET /api/cars/{id}`) | Kein Framework nötig. |
+| 6 | **Frontend: Svelte 5 + Vite als SPA**, Build per `go:embed` ins Binary | Kleines Bundle, wenig Boilerplate, gleicher Stack wie MSM. Ein Artefakt für Deployment. |
+| 7 | **Fachlogik (Verbrauch, Fälligkeit, Kosten) im Go-Backend** | Eine Quelle der Wahrheit; Backend braucht sie ohnehin für Erinnerungen (Discord/iCal). Frontend zeigt nur an. |
+| 8 | **Auth: Session-Cookie** (HttpOnly, SameSite=Lax, Token nur als SHA-256 in DB), Passwort per bcrypt | Kein JWT-Handling im Browser, Logout serverseitig wirksam. CSRF-Schutz: schreibende Requests müssen `Content-Type: application/json` haben. |
+| 9 | **Geld in Cent (INTEGER), Kilometer als REAL in km, Datum als `YYYY-MM-DD`-TEXT** | Keine Rundungsfehler bei Summen; Meilen-Tachos werden wie im Prototyp exakt in km gespeichert. |
+| 10 | **Bilder/Anhänge als Dateien unter `/data/uploads`**, nur Metadaten in SQLite | DB bleibt klein, Backup trotzdem ein Ordner (`/data`). |
+| 11 | **Schriften lokal gebündelt** (`@fontsource/*`) statt Google Fonts | Läuft offline im LAN, keine Drittanbieter-Requests. |
+| 12 | **Zugriffsprüfung zentral** in `cars.Access(userID, carID)` | Teilen (Phase 8) erweitert `Access` und `List`; alle fahrzeugbezogenen Endpunkte nutzen sie von Anfang an. |
+| 13 | **Ein Docker-Container** (Alpine, Non-Root), Volume `/data` | Wie bisher per `docker compose up -d`. |
+
+## Code-Struktur (Ziel)
+
+```
+cmd/pistonary/main.go          Start, Config, Wiring
+internal/config/               Konfiguration aus Umgebungsvariablen
+internal/storage/              SQLite öffnen, Migrationen (migrations/*.sql)
+internal/httpx/                JSON-Helfer, Fehlerformat, Middleware
+internal/auth/                 Benutzer, Sessions, Login/Registrierung
+internal/server/               Router, Frontend-Auslieferung
+internal/cars/                 Fahrzeuge, Zugriffsprüfung, später Teilen
+internal/fuel/                 Tankungen, Segmente, Verbrauch, Statistik      (Phase 3)
+internal/maint/                Wartungsarten, Intervalle, Besuche, Status     (Phase 4)
+internal/costs/                Ereignisse, sonstige Kosten, Kostenübersicht   (Phase 6)
+internal/...                   je weiterer Fachbereich ein Paket
+web/                           Svelte-SPA (src/lib, src/views, src/components)
+web/embed.go                   go:embed des Builds
+prototype/pistonary.html       Referenz (wird nicht ausgeliefert)
+```
+
+Jedes Fachpaket hat dieselbe Form: `store.go` (SQL), `logic.go` (reine Funktionen, falls nötig),
+`handler.go` (HTTP), dazu `*_test.go`. Neue Fachbereiche kommen als neues Paket + neue Migration dazu,
+ohne bestehende Pakete umzubauen.
+
+## Datenbank-Grundsätze
+
+Die v1-Datenbank hatte strukturelle Fehler, die v2 vermeidet:
+
+| v1-Problem | v2-Regel |
+|---|---|
+| Abgeleitete Werte gespeichert (`nextDue`, `nextMileageDue`, Intervall-Kopien in jeder Wartung, `averageConsumption`, `totalCost`) – veralten sofort | **Eine Quelle der Wahrheit:** nichts speichern, was sich berechnen lässt (Fälligkeit, Verbrauch, Kosten, aktueller km-Stand). Berechnung in Go. |
+| Geld als `REAL`/`decimal`, Datum als `datetime` mit Zeitzonen-Unschärfe | **Feste Einheiten:** Geld `INTEGER` in Cent, Strecke `REAL` in km, Menge `REAL` in Litern, Kalenderdatum `TEXT` `YYYY-MM-DD`, Zeitpunkte `TEXT` UTC (`datetime('now')`). Spaltennamen tragen die Einheit (`_cents`, `_km`). |
+| Gemischte Namen (`licensePlate`, `car_id`, `createdAt`, `created_at`) | **Einheitlich `snake_case`**, Tabellen im Plural, `id INTEGER PRIMARY KEY`, `created_at` überall. |
+| Keine erzwungenen Fremdschlüssel, Waisen beim Löschen | **Fremdschlüssel überall**, `ON DELETE CASCADE` vom Fahrzeug abwärts, Index auf jeder FK-Spalte, `foreign_keys=ON`. |
+| Wartungsarten an fünf Stellen (Konstanten, DB-Tabelle, Context-Fallback, JSON am Auto, Namens-Mapping), Zuordnung über Namen | **Eine Tabelle `maintenance_types`** mit stabilem Schlüssel; Standardarten per Migration angelegt, eigene Arten mit `user_id`. Verweise immer per FK, nie per Name. |
+| Zwei Flags für eine Sache (`useStandardIntervals` + `useIndividualIntervals`) | Jede Information genau einmal; Abweichung vom Standard = gesetzter Wert, Standard = `NULL`. |
+| Listen und Beziehungen als JSON (`maintenanceCategories`, `additionalInfo`) | **JSON nur für unstrukturierte Fremddaten** (`vin_data` = NHTSA-Antwort) und Benutzereinstellungen (`users.settings`, in Go als Struct mit Defaults validiert). Alles, wonach gefiltert oder worauf verwiesen wird, bekommt Spalten oder Tabellen. |
+| Bilder als Base64 in der Fahrzeug-Zeile | **Dateien auf Platte**, in der DB nur Metadaten. |
+| Daten im Browser (`localStorage`: Wartungskategorien, Einstellungen) | **Alles Benutzerbezogene auf dem Server.** |
+| Schema per `synchronize`, keine Migrationen | **Schema nur über nummerierte Migrationen** (siehe Regeln unten). |
+| Fremdes Altlast-Schema (`piston`) | Nur Tabellen, die zur Fachlichkeit gehören. |
+| — | **Keine polymorphen Verweise** (`owner_kind` + `owner_id` ohne FK); stattdessen echte FK-Spalten. |
+| Aufzählungen frei als Text | Feste Werte (Einheiten, Saison, Modus) mit `CHECK`; fachliche Listen (Kraftstoff, Getriebe) zusätzlich in Go validiert. |
+
+## Datenmodell (Ziel, aus dem Prototyp abgeleitet)
+
+| Tabelle | Inhalt | Phase |
+|---|---|---|
+| `users` | Name, E-Mail, Passwort-Hash, `settings` (JSON, siehe Grundsätze) | 1 |
+| `users` (Erweiterung) | `is_admin` (erster registrierter Benutzer, darf System-Einstellungen und Updates) | 1b |
+| `sessions` | Token-Hash, User, Ablauf | 1 |
+| `cars` | Hersteller, Modell, Baujahr, PS, Leistungseinheit, Kraftstoff, Getriebe, Hubraum, Tachostand beim Kauf, Tacho-Einheit, Kennzeichen, Notizen, Steuer, Versicherung, Kaufdatum, Kaufpreis | 1 |
+| `cars` (Erweiterung) | `unrecorded_default` (`purchase`/`due`/`none`), VIN, `vin_data` (JSON), Modell-/Motor-/Farbcode, Farbname, Katalog-Link | 2, 4, 7 |
+| `attachments` | Datei-Metadaten: `car_id` (FK, Pflicht), `visit_id` (FK, optional), Art (`car_image`/`plate`/`invoice`/`photo`), Dateiname, Typ, Größe; Datei unter `/data/uploads` | 2 |
+| `refuelings` | Datum, Liter, Preis (Cent), km, Teiltankung, vorherige Tankung fehlt (`missed`), Sorte, Tankstelle, Notiz | 3 |
+| `maintenance_types` | `key`, Bezeichnung, Gruppe, Standard-Intervall (km, Monate), `user_id` (`NULL` = Standardart), Reihenfolge. Die 22 Standardarten kommen per Migration. | 4 |
+| `car_maintenance_settings` | je Fahrzeug + Art (PK beides): überwacht ja/nein, Intervall-Abweichung km/Monate (`NULL` = Standard), deaktiviert, Annahme ohne Eintrag (`NULL` = Fahrzeug-Standard). Ersetzt v1-`car_maintenance_intervals`, `maintenanceCategories` und `localStorage` | 4 |
+| `visits` | Wartungstermin: Datum, km, selbst/Werkstatt, Werkstatt, Arbeitslohn (Cent), Rechnungsnr., Notiz. Jede Wartung gehört zu genau einem Termin. | 4 |
+| `visit_items` | Position eines Termins: `type_id` (FK), Kosten (Cent), Reifensaison + `tire_set_id` (nur Reifenwechsel), Öl-Spezifikation/Menge/Norm (nur Ölwechsel), manuelle Fälligkeit (Datum/km), Notiz | 4 |
+| `visit_parts` | verbautes Teil: Name, Nummer, Preis (Cent) | 4 |
+| `todos` | Vormerkung: Titel, `type_id` (optional), bis, Notiz | 5 |
+| `events` | Ereignis: Titel, Typ, Datum, km, Kosten (Cent), Beschreibung | 6 |
+| `expenses` | sonstige Kosten: Datum, Beschreibung, Kategorie, Betrag (Cent), Notiz | 6 |
+| `tire_sets` | Reifensatz: Name, Saison, Größe, Marke, DOT, Profil + Messdatum, Lagerort, km vor Erfassung | 7 |
+| `catalog_parts` + `catalog_part_numbers` | Teilekatalog: Name, `type_id`, OEM-Nr.; Alternativnummern als eigene Zeilen (Marke, Nummer) | 7 |
+| `shopping_items` | Einkaufsliste: Name, Nummer, erledigt, `type_id` (optional) | 7 |
+| `car_equipment` | Ausstattung: Name, Zustand (`original`/`retrofit`/`removed`), Notiz | 7 |
+| `car_valuations` | Wertgutachten: Datum, Wert (Cent), Quelle | 7 |
+| `car_shares` | Fahrzeug, Mitbenutzer | 8 |
+| `backups` | Backup-Protokoll | 9 |
+
+Gegenüber dem Prototyp zusammengeführt: `car_intervals`, `car_unrecorded` und `cars.categories` (JSON)
+→ `car_maintenance_settings`; Standard-Wartungsarten als Konstanten → Zeilen in `maintenance_types`;
+Alternativnummern (JSON) → `catalog_part_numbers`; „investments" heißt fachlich richtig `expenses`.
+
+## Roadmap
+
+Jede Phase ist für sich lauffähig und wird auf dem Homeserver deployt, bevor die nächste beginnt.
+Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschrieben direkt vor ihrem Start
+(damit er auf dem tatsächlichen Code-Stand aufsetzt).
+
+| Phase | Inhalt | Prototyp-Bezug |
+|---|---|---|
+| **1 Fundament** | Go-Modul, SQLite + Migrationen, Login/Registrierung, Fahrzeuge anlegen/bearbeiten/löschen, Svelte-Grundgerüst mit Navigation, Garage, Docker | `loginView`, `garageView`, `carForm` (Basisfelder) |
+| **1b Selbst-Update** | Admin-Rolle, Versionsanzeige, Release-Check über GitHub, Update per Knopfdruck über Host-Watcher (siehe unten), Release-Prozess mit Semver-Tags | – (wie MSM) |
+| 2 Fahrzeug komplett | Fahrzeugbild (Upload, Verkleinerung), Farben aus Foto, Fixkosten, km/mi-Tacho, Fahrzeug-Tabs | `carView`, `fixedForm`, `extractColors` |
+| 3 Tankbuch | Tankungen CRUD, Segmente Volltank-zu-Volltank, Verbrauch, Statistik-Chart (6 Ansichten, Zeiträume), Tankstellen-Vergleich, CSV-Import/-Export | `refDlg`, `segments`, `chartCard`, `stationCard`, `parseCsv` |
+| 4 Wartung | Standard- und eigene Wartungsarten, Intervalle je Fahrzeug, Werkstattbesuche mit Positionen und Teilen, Status/Fälligkeit inkl. O-bis-O-Reifenregel und „Wartungen ohne Eintrag" | `MT`, `mstatus`, `visitDlg`, `intervalsView`, `maintView` |
+| 5 Dashboard | Hero mit Kilometerzähler, „Als Nächstes fällig", Vormerkungen, Status- und Kosten-Widget, letzte Tankungen | `dashView`, `nextCard`, `todoCard` |
+| 6 Kosten | Ereignisse, sonstige Kosten, Kostenübersicht je Zeitraum, Jahresübersicht | `eventTable`, `invTable`, `costs`, `yearCard` |
+| 7 Garage-Extras | Reifensätze (DOT-Alter, Profil), Teilekatalog, Einkaufsliste, Ausstattung, Fahrzeugwert, Anhänge, FIN-Abfrage über NHTSA (serverseitig) | `tiresView`, `partsView`, `shopCard`, `equipView`, `valueView`, `nhtsaFetch` |
+| 8 Teilen | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
+| 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export/-Import (inkl. Import eines Prototyp-Exports), nächtliches SQLite-Backup (`VACUUM INTO`, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
+| 10 Komfort | Einstellungen (Theme, Farben, Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Benutzerverwaltung (Admins ernennen, Registrierung freigeben), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard` |
+
+Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
+
+## v1-Import (Phase 9)
+
+Die Daten der alten React/Express-Version (SQLite-Datei von TypeORM) werden einmalig übernommen.
+Phase 9 ist der früheste sinnvolle Zeitpunkt, weil dann alle Zieltabellen existieren (Phasen 2–6).
+
+**Ablauf:** Kommandozeilen-Befehl im Container, kein Web-Upload (einmalige Aktion, Admin-Sache):
+
+```
+docker compose run --rm -v /pfad/zur/v1/pistonary.sqlite:/import/v1.sqlite:ro pistonary import-v1 /import/v1.sqlite [--dry-run]
+```
+
+- Liest die v1-Datei nur lesend, schreibt alles in **einer Transaktion** (alles oder nichts).
+- `--dry-run` zeigt nur, was übernommen würde (Anzahl je Tabelle, Warnungen), ohne zu schreiben.
+- Vorher automatisch ein Backup der v2-Datenbank (`VACUUM INTO`).
+- Benutzer werden über die E-Mail zugeordnet. Existiert die E-Mail in v2 schon, bricht der Import für
+  diesen Benutzer ab (keine Doppelungen); ein zweiter Lauf ist damit gefahrlos.
+- Am Ende ein Bericht: übernommen / übersprungen / Warnungen.
+
+**Zuordnung**
+
+| v1 | v2 | Hinweise |
+|---|---|---|
+| `users` (email, name, password) | `users` | bcrypt-Hash (`$2b$`) wird 1:1 übernommen, **altes Passwort bleibt gültig**. `selectedCarId` → Einstellung „gewähltes Fahrzeug" |
+| `car` | `cars` | `licensePlate`→`plate`, `power` (PS)→`power_ps`, `powerUnit`, `engineSize`→`engine_ccm`, `mileage`+`mileageUnit` (`miles`/`mi`→`mi`)→`mileage_km`/`odo_unit`, `taxCosts`/`insuranceCosts` (€)→Cent, `useIndividualIntervals` |
+| `car.image` (Base64) | Fahrzeugbild-Datei | dekodieren, wie ein Upload verkleinern |
+| `car.additionalInfo` (JSON: vin, color) | `vin`, Farbe | nur falls befüllt (in v1 ohne Oberfläche) |
+| `refueling` | `refuelings` | `amount`→Liter, `price` (€)→Cent, `isPartialRefueling`→Teiltankung, `notes` |
+| `maintenance` | `visits` + `visit_items` (je Eintrag ein Termin mit einer Position) | `type` 1:1 (gleiche 22 Schlüssel; Altschlüssel `engine_oil`/`oil_filter`→`oil_change`), `lastPerformed`→Datum, `lastMileage`→km, `cost`→Cent, Reifentyp aus dem Namen („Reifenwechsel auf Winterreifen"). `nextDue`/`intervalMonths` usw. werden **nicht** übernommen, v2 rechnet selbst |
+| `maintenance_types` (`is_standard = 0`) | `maintenance_types` mit `user_id` | Standardarten nicht übernehmen (in v2 per Migration vorhanden), v1-Standardarten über ihren Namen auf die v2-Schlüssel abbilden |
+| `car_maintenance_intervals` | `car_maintenance_settings` | `is_active` → aktiv/deaktiviert, Typ über `maintenance_types.name` zuordnen |
+| `investments` | `expenses` | `amount` (€)→Cent, Kategorie, Notizen |
+| `car_event` | `events` | Typ-Schlüssel sind gleich bzw. Teilmenge, `cost`→Cent |
+| `piston` | – | nicht übernommen (Altlast ohne Bezug zu Autos) |
+
+**Nicht übernehmbar** (lag in v1 nur im Browser-`localStorage`): Farben, Dunkelmodus, Statistik-Optionen
+und die ausgewählten Wartungskategorien je Fahrzeug. Letztere ergibt v2 aus den vorhandenen Einträgen
+(Arten mit Eintrag sind immer aktiv) plus den Standardkategorien.
+
+**Datumswerte:** v1 speichert `datetime` als Text (z. B. `2025-09-16 00:00:00.000`, vermutlich UTC).
+Umrechnung nach `Europe/Berlin`, dann nur das Datum. Testfall: 22:00/23:00 Uhr am Vortag muss auf den
+richtigen Kalendertag fallen.
+
+**Testdaten:** Die im alten Repo eingecheckte Entwicklungsdatenbank (`v1-legacy:src/database/pistonary.sqlite`)
+dient als Prüfdatei für den Importer. Sie wird nicht in v2 eingecheckt (`*.sqlite` in `.gitignore`);
+Tests nutzen eine selbst erzeugte, anonymisierte Fixture mit demselben Schema.
+
+**Vor dem Umstieg auf dem Homeserver:** v1 hat die Datenbank im Container unter `src/database/` abgelegt,
+nicht im gemounteten `./data`-Ordner. Die Datei muss gesichert werden, **bevor** der v1-Container
+neu gebaut oder entfernt wird (`docker cp pistonary:/app/src/database/pistonary.sqlite ./v1-backup.sqlite`,
+genauen Pfad vorher mit `docker exec pistonary find / -name "*.sqlite"` prüfen).
+
+## Selbst-Update (Phase 1b)
+
+Pistonary aktualisiert sich auf Knopfdruck selbst, nach dem in MSM bewährten Muster
+(MSM-Entscheidung #15, `internal/selfupdate` + `deploy/host-watcher`). Direkt nach Phase 1, damit alle
+weiteren Phasen schon per Knopf auf den Homeserver kommen.
+
+**Ablauf**
+
+1. **Versionsanzeige:** Die laufende Version wird beim Docker-Build per `-ldflags -X main.version=<tag>`
+   eingebaut (Compose-Build-Argument `VERSION: ${PISTONARY_VERSION:-dev}`). `GET /api/system/version` liefert sie.
+2. **Release-Check:** Der Server fragt alle 6 Stunden (und auf Knopfdruck) die GitHub-API
+   `repos/TigerKnight555/Pistonary/releases` ab. Nur Semver-Tags `vX.Y.Z` zählen; der Tag `v1-legacy`
+   und alles unter v2 wird ignoriert. Angeboten wird nur eine **neuere** Version (kein Downgrade, weil
+   Migrationen nur vorwärts laufen). Release-Notizen aus dem GitHub-Release werden angezeigt.
+   Repo ist öffentlich, also kein Token nötig; optional `PISTONARY_GITHUB_TOKEN`.
+3. **Klick „Jetzt aktualisieren"** (nur Admin, eigener Navigationseintrag „System", nicht unter Einstellungen):
+   - Zuerst automatisches Datenbank-Backup (`VACUUM INTO /data/backups/pre-update-<alt>-<neu>-<UTC-Zeitstempel>.db`, z. B. `…-20261205-080000.db`).
+   - Dann schreibt der Server den Ziel-Tag in eine **Signaldatei** `selfupdate.request` im gemounteten
+     Verzeichnis `/signal` (Host: `./host-signal`). Der Tag wird vorher streng geprüft
+     (`^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`), weil er auf dem Host in git-Befehlen landet.
+4. **Host-Watcher** (systemd `pistonary-selfupdate.path` + `.service`, installiert per
+   `sudo sh deploy/host-watcher/install.sh`):
+   - Die Signaldatei wird zuerst atomar in einen privaten root-Arbeitsordner verschoben (TOCTOU-Schutz,
+     Symlinks/FIFOs/Verzeichnisse werden verworfen), Größenlimit 1 KB, älter als 10 Minuten → verwerfen.
+   - Tag streng prüfen, `git fetch --tags` mit `timeout 600` (MSM-Learning v1.1.1), als Besitzer des
+     Repo-Ordners.
+   - Vorfahren-Prüfung: Der aktuelle Stand muss ein echter Vorfahre des Tags sein (kein Downgrade).
+     Zeigt der Tag auf denselben Commit, wird nur neu gebaut (Relabel: richtige Versionsnummer, kein
+     Checkout).
+   - Verweigert das Update, wenn versionierte Dateien lokal geändert sind (Anpassungen gehören in `.env`
+     oder `docker-compose.override.yml`).
+   - `git checkout -f refs/tags/<tag>`, dann
+     `PISTONARY_VERSION=<tag> docker compose up -d --build --wait --wait-timeout 180 pistonary`. Compose
+     baut zuerst; `--wait` wartet auf den Healthcheck.
+   - Schlägt Build oder Start fehl: Checkout zurücksetzen und die vorherige Version (Tag oder Kurz-SHA)
+     neu bauen und starten; der Ausgang steht im Protokoll.
+   - Protokoll nach `/var/log/pistonary-selfupdate.log` (per logrotate rotiert) und ins Journal.
+5. **Oberfläche während des Updates:** Hinweis „Update läuft, Pistonary startet gleich neu", die Seite
+   fragt `/api/system/version` ab, bis die neue Version antwortet, und lädt dann neu. Nach 10 Minuten
+   ohne neue Version: Fehlermeldung mit Verweis auf das Protokoll.
+
+**Container-Seite:** Der Container braucht **keinen** Docker-Socket und keine Host-Rechte – er schreibt
+nur eine Datei. Alles Privilegierte macht der Host-Watcher.
+
+**Admin-Rolle:** Der erste registrierte Benutzer wird Admin (`users.is_admin`). Nur Admins sehen
+„System" (Version, Update, später Registrierung freigeben, Backups). Weitere Admins ernennen kommt mit der
+Benutzerverwaltung (Phase 10).
+
+**Release-Prozess:** Gitflow wie MSM: `release/*` nach `main`, Semver-Tag `vX.Y.Z`, GitHub-Release mit
+Notizen (`gh release create`). Erst das Release macht ein Update im Pistonary sichtbar.
+
+**Erst-Installation v2 auf dem Homeserver** (einmalig von Hand, danach per Knopf): Repo-Ordner auf
+den ersten v2-Tag auschecken, `host-signal`-Ordner anlegen, Host-Watcher installieren,
+`docker compose up -d --build`.
+
+**Tests:** Checker gegen einen Test-HTTP-Server (Semver-Vergleich, Ignorieren von `v1-legacy`/Nicht-Semver,
+kein Downgrade, GitHub-Fehler), Signaldatei (Tag-Validierung, nur Admin, Backup vorher), Watcher-Skript
+mit einem lokalen Test-Repo in WSL.
+
+## Ressourcen-Ziel
+
+- Container-Image < 30 MB
+- RAM im Leerlauf < 40 MB, CPU im Leerlauf ~0 %
+- `mem_limit: 128m` in Compose als Schutzgrenze
+
+## Verbindliche Regeln für Phase 2–10
+
+1. Migrationen fügen nur Spalten (`ADD COLUMN`) oder neue Tabellen hinzu. Tabellen-Rebuilds nur mit der ersten Zeile `-- pistonary:foreign-keys-off`.
+2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock).
+3. Jedes neue schreibgeschützte `Car`-Feld braucht einen Round-Trip-Test im Frontend (`toInput`-Whitelist).
+4. Migrationsnummern müssen branchübergreifend eindeutig sein; der Runner verweigert Duplikate.
+5. Eine ältere Programmversion muss ein neueres Schema tolerieren: Migrationen bleiben additiv, damit ein Rollback nach einer Migration weiter funktioniert.
+6. Der v1-Import (Phase 9) muss sicherstellen, dass mindestens ein Admin existiert. Die Backup-Aufbewahrung in Phase 9 umfasst auch `/data/backups/pre-update-*`.
+7. Die Benutzerverwaltung (Phase 10) darf den letzten Admin weder entfernen noch herabstufen.
+
+## Git
+
+Gitflow wie bei MSM: `feature/*` von `develop`, Release über `release/*` nach `main` mit Semver-Tag.
+Das Remake läuft auf `feature/remake`. Die alte React/Express-App bleibt in der Historie von `main`
+erhalten und bekommt vor dem Entfernen den Tag `v1-legacy`. Das Remake startet als `v2.0.0`.
