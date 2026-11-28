@@ -14,6 +14,7 @@ import (
 
 	"github.com/TigerKnight555/Pistonary/internal/auth"
 	"github.com/TigerKnight555/Pistonary/internal/config"
+	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/server"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
 	"github.com/TigerKnight555/Pistonary/web"
@@ -49,9 +50,21 @@ func run() error {
 		log.Printf("abgelaufene Sessions aufräumen: %v", err)
 	}
 
+	checker := selfupdate.NewChecker(cfg.UpdateRepo, cfg.GitHubToken, version)
+	checker.APIBase = cfg.UpdateAPI
+	updater := &selfupdate.Updater{
+		Checker:   checker,
+		SignalDir: cfg.SignalDir,
+		Backup: func(name string) error {
+			return db.BackupTo(filepath.Join(cfg.DataDir, "backups", name))
+		},
+		Now: time.Now,
+	}
+	go checker.Run(ctx, 6*time.Hour)
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist()}),
+		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

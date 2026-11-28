@@ -9,13 +9,17 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
+	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
+	"github.com/TigerKnight555/Pistonary/internal/system"
 )
 
 type Deps struct {
 	DB       *storage.DB
 	Config   config.Config
-	Frontend fs.FS // gebaute SPA; nil in Tests
+	Frontend fs.FS               // gebaute SPA; nil in Tests
+	Version  string              // laufende Version (ldflags)
+	Updater  *selfupdate.Updater // nil = kein Selbst-Update
 }
 
 // New baut den kompletten Handler. Neue Fachbereiche registrieren hier ihre Routen.
@@ -37,6 +41,7 @@ func New(d Deps) http.Handler {
 	}
 	authH.Routes(mux)
 	(&cars.Handler{Store: cars.NewStore(d.DB.DB)}).Routes(mux, authH.Require)
+	(&system.Handler{Version: d.Version, Updater: d.Updater}).Routes(mux, authH.Require, authH.RequireAdmin)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "Unbekannter Endpunkt.")

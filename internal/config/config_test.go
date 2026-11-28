@@ -43,3 +43,20 @@ func TestFromEnvGarbageBoolKeepsDefault(t *testing.T) {
 		t.Fatalf("Defaults müssen bleiben: %+v", c)
 	}
 }
+
+func TestFromEnvUpdateSettings(t *testing.T) {
+	c := FromEnv(func(string) string { return "" })
+	if c.UpdateRepo != "TigerKnight555/Pistonary" || c.UpdateAPI != "https://api.github.com" || c.SignalDir != "" || c.GitHubToken != "" {
+		t.Fatalf("Defaults: %+v", c)
+	}
+	env := map[string]string{
+		"PISTONARY_UPDATE_REPO":  "me/fork",
+		"PISTONARY_UPDATE_API":   "http://localhost:9999",
+		"PISTONARY_SIGNAL_DIR":   "/signal",
+		"PISTONARY_GITHUB_TOKEN": "t",
+	}
+	c = FromEnv(func(k string) string { return env[k] })
+	if c.UpdateRepo != "me/fork" || c.UpdateAPI != "http://localhost:9999" || c.SignalDir != "/signal" || c.GitHubToken != "t" {
+		t.Fatalf("Overrides: %+v", c)
+	}
+}

@@ -3,10 +3,14 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
@@ -118,5 +122,67 @@ func TestCarsPostRequiresJSONContentType(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("erwartet 415, bekam %d %s", rec.Code, rec.Body)
+	}
+}
+
+func newUpdateServer(t *testing.T) (http.Handler, string) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"tag_name":"v2.1.0","name":"2.1","body":"Neu","html_url":"u","published_at":"2026-12-02T10:00:00Z"}]`))
+	}))
+	t.Cleanup(gh.Close)
+	db := storagetest.Open(t)
+	checker := selfupdate.NewChecker("owner/repo", "", "v2.0.0")
+	checker.APIBase = gh.URL
+	signalDir := t.TempDir()
+	dataDir := t.TempDir()
+	updater := &selfupdate.Updater{
+		Checker:   checker,
+		SignalDir: signalDir,
+		Backup:    func(name string) error { return db.BackupTo(filepath.Join(dataDir, "backups", name)) },
+		Now:       time.Now,
+	}
+	h := New(Deps{DB: db, Config: config.Config{AllowSignup: true}, Version: "v2.0.0", Updater: updater})
+	return h, signalDir
+}
+
+func TestSystemUpdateFlow(t *testing.T) {
+	h, signalDir := newUpdateServer(t)
+	admin := register(t, h, "a@example.org")
+	user := register(t, h, "b@example.org")
+
+	if rec := httpxtest.Call(t, h, "GET", "/api/system/version", nil, user); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"version":"v2.0.0"`) {
+		t.Fatalf("version: %d %s", rec.Code, rec.Body)
+	}
+	if rec := httpxtest.Call(t, h, "GET", "/api/system/update", nil, user); rec.Code != http.StatusForbidden {
+		t.Fatalf("Nicht-Admin sieht Update: %d", rec.Code)
+	}
+	chk := httpxtest.Call(t, h, "POST", "/api/system/update/check", nil, admin)
+	if chk.Code != 200 || !strings.Contains(chk.Body.String(), `"newer":true`) || !strings.Contains(chk.Body.String(), `"enabled":true`) {
+		t.Fatalf("check: %d %s", chk.Code, chk.Body)
+	}
+	if rec := httpxtest.Call(t, h, "POST", "/api/system/update", map[string]string{"tag": "v9.9.9"}, admin); rec.Code != 400 {
+		t.Fatalf("nicht angebotener Tag: %d", rec.Code)
+	}
+	if rec := httpxtest.Call(t, h, "POST", "/api/system/update", map[string]string{"tag": "v2.1.0"}, user); rec.Code != http.StatusForbidden {
+		t.Fatalf("Nicht-Admin darf updaten: %d", rec.Code)
+	}
+	upd := httpxtest.Call(t, h, "POST", "/api/system/update", map[string]string{"tag": "v2.1.0"}, admin)
+	if upd.Code != http.StatusAccepted || !strings.Contains(upd.Body.String(), `"pending":"v2.1.0"`) {
+		t.Fatalf("update: %d %s", upd.Code, upd.Body)
+	}
+	if b, _ := os.ReadFile(filepath.Join(signalDir, "selfupdate.request")); string(b) != "v2.1.0\n" {
+		t.Fatalf("Signaldatei: %q", b)
+	}
+}
+
+func TestSystemUpdateNotConfigured(t *testing.T) {
+	db := storagetest.Open(t)
+	checker := selfupdate.NewChecker("owner/repo", "", "v2.0.0")
+	h2 := New(Deps{DB: db, Config: config.Config{AllowSignup: true}, Version: "v2.0.0",
+		Updater: &selfupdate.Updater{Checker: checker, Backup: func(string) error { return nil }, Now: time.Now}})
+	admin := register(t, h2, "a@example.org")
+	rec := httpxtest.Call(t, h2, "POST", "/api/system/update", map[string]string{"tag": "v2.1.0"}, admin)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "nicht eingerichtet") {
+		t.Fatalf("ohne Signal-Ordner: %d %s", rec.Code, rec.Body)
 	}
 }
