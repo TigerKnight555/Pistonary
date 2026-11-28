@@ -14,6 +14,8 @@
   let car = null; // geladener Datensatz beim Bearbeiten
   let error = $state('');
   let busy = $state(false);
+  let loaded = $state(id === 'new'); // Formular erst nach erfolgreichem Laden zeigen
+  let title = $state('Fahrzeug anlegen');
 
   onMount(async () => {
     try {
@@ -21,7 +23,9 @@
       if (!isNew) {
         car = await api.get(`/api/cars/${id}`);
         f = toForm(car);
+        title = `${car.manufacturer} ${car.model}`;
       }
+      loaded = true;
     } catch (e) {
       error = e.message;
     }
@@ -69,10 +73,13 @@
   }
 </script>
 
-<PageHead title={isNew ? 'Fahrzeug anlegen' : `${f.manufacturer} ${f.model}`}>
+<PageHead {title}>
   <button class="btn" type="button" onclick={() => go('/garage')}>Zurück</button>
 </PageHead>
 
+{#if !loaded}
+  <div class="errline">{error}</div>
+{:else}
 <form class="card" style="display:flex;flex-direction:column;gap:14px" novalidate onsubmit={save}>
   <div class="fgrid">
     <label class="f"><span class="req">Hersteller</span><input bind:value={f.manufacturer} type="text"></label>
@@ -125,3 +132,4 @@
     {/if}
   </div>
 </form>
+{/if}

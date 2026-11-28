@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyForm, toForm, toInput } from './carform.js';
+import { kw2ps } from './format.js';
 
 const car = {
   id: 1, ownerId: 2, createdAt: '2026-11-28 10:00:00',
@@ -42,4 +43,21 @@ test('toInput behält nicht angezeigte Felder und entfernt Metadaten', () => {
   assert.equal(i.taxCents, 18000);
   assert.equal(i.mileageKm, 12345.678);
   assert.equal(i.powerPs, 132);
+});
+
+const kwCar = { ...car, powerPs: 100, powerUnit: 'kW' };
+
+test('toInput ändert powerPs nicht, wenn die angezeigten kW unverändert sind', () => {
+  assert.equal(toInput(toForm(kwCar), kwCar).powerPs, 100);
+});
+
+test('toInput rechnet geänderte kW um', () => {
+  const f = { ...toForm(kwCar), power: 80 };
+  assert.equal(toInput(f, kwCar).powerPs, kw2ps(80));
+  assert.equal(kw2ps(80), 109);
+});
+
+test('toInput behält powerPs, wenn die Einheit auf PS gewechselt wurde und der Wert passt', () => {
+  const f = { ...toForm(kwCar), powerUnit: 'PS', power: 100 };
+  assert.equal(toInput(f, kwCar).powerPs, 100);
 });

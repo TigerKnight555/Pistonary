@@ -32,6 +32,15 @@ const int = v => {
   return n == null ? null : Math.round(n);
 };
 
+// Wie odoToKm: zeigt das Formular noch den Anzeigewert des gespeicherten PS-Werts,
+// bleibt dieser erhalten (kein Rundungsdrift PS <-> kW).
+function powerToPs(v, unit, oldPs) {
+  if (v == null) return null;
+  const shown = oldPs == null ? null : unit === 'kW' ? ps2kw(oldPs) : oldPs;
+  if (v === shown) return oldPs;
+  return unit === 'kW' ? kw2ps(v) : Math.round(v);
+}
+
 // car: geladenes Fahrzeug beim Bearbeiten. Felder, die das Formular nicht
 // zeigt (z. B. Steuer), werden unverändert mitgeschickt.
 export function toInput(form, car = null) {
@@ -40,14 +49,13 @@ export function toInput(form, car = null) {
     const { id, ownerId, createdAt, ...rest } = car;
     base = rest;
   }
-  const power = parseDecimal(form.power);
   return {
     ...base,
     manufacturer: String(form.manufacturer).trim(),
     model: String(form.model).trim(),
     year: int(form.year),
     plate: String(form.plate).trim(),
-    powerPs: power == null ? null : form.powerUnit === 'kW' ? kw2ps(power) : Math.round(power),
+    powerPs: powerToPs(parseDecimal(form.power), form.powerUnit, car?.powerPs ?? null),
     powerUnit: form.powerUnit,
     engineCcm: int(form.engineCcm),
     fuel: form.fuel,
