@@ -5,7 +5,10 @@
   let { user, onLogout, children } = $props();
 
   // Weitere Bereiche (Dashboard, Wartung, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
-  const nav = [{ path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] }];
+  const nav = $derived([
+    { path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] },
+    ...(user.isAdmin ? [{ path: '/system', label: 'System', icon: ICON.settings, also: [] }] : []),
+  ]);
 
   const section = $derived('/' + (route.path.split('/')[1] || 'garage'));
   const isCurrent = item => section === item.path || item.also.includes(section);

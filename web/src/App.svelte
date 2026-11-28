@@ -6,6 +6,7 @@
   import Login from './views/Login.svelte';
   import Garage from './views/Garage.svelte';
   import CarForm from './views/CarForm.svelte';
+  import System from './views/System.svelte';
 
   let user = $state(null);
   let loading = $state(true);
@@ -46,6 +47,8 @@
   <Layout {user} onLogout={logout}>
     {#if carMatch}
       {#key carMatch[1]}<CarForm id={carMatch[1]} />{/key}
+    {:else if route.path === '/system' && user.isAdmin}
+      <System />
     {:else}
       <Garage />
     {/if}
