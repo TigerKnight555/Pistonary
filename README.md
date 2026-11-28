@@ -59,6 +59,23 @@ git pull
 docker compose up -d --build
 ```
 
+### Update per Knopf
+
+Pistonary kann sich selbst aktualisieren: Unter **System** (nur für Admins; Admin ist der zuerst
+registrierte Benutzer) steht die installierte und die neueste Version mit den Release-Notizen. Ein
+Klick auf „Aktualisieren" sichert die Datenbank (`/data/backups`) und beauftragt einen kleinen
+Host-Dienst, den Release-Stand auszuchecken und den Container neu zu bauen.
+
+Einmalig einrichten (im Repo-Ordner auf dem Server):
+
+```bash
+sudo sh deploy/host-watcher/install.sh
+docker compose up -d
+```
+
+Protokoll: `/var/log/pistonary-selfupdate.log` bzw. `journalctl -t pistonary-selfupdate`.
+Schlägt ein Build fehl, läuft die bisherige Version weiter.
+
 ## Entwicklung
 
 Voraussetzungen: Go 1.26, Node 22.
@@ -77,6 +94,14 @@ Tests:
 go test ./...
 cd web && npm test
 ```
+
+## Release (Entwicklung)
+
+1. `release/vX.Y.Z` von `develop` abzweigen, nach `main` mergen, zurück nach `develop` mergen.
+2. Tag setzen und pushen: `git tag vX.Y.Z && git push origin main vX.Y.Z`
+3. GitHub-Release anlegen: `gh release create vX.Y.Z --title "vX.Y.Z" --notes "…"`
+
+Erst das GitHub-Release macht das Update in Pistonary sichtbar. Nur Tags der Form `vX.Y.Z` zählen.
 
 ## Lizenz
 

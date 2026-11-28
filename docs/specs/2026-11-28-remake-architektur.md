@@ -124,7 +124,7 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 | 7 Garage-Extras | Reifensätze (DOT-Alter, Profil), Teilekatalog, Einkaufsliste, Ausstattung, Fahrzeugwert, Anhänge, FIN-Abfrage über NHTSA (serverseitig) | `tiresView`, `partsView`, `shopCard`, `equipView`, `valueView`, `nhtsaFetch` |
 | 8 Teilen | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
 | 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export/-Import (inkl. Import eines Prototyp-Exports), nächtliches SQLite-Backup (`VACUUM INTO`, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
-| 10 Komfort | Einstellungen (Theme, Farben, Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard` |
+| 10 Komfort | Einstellungen (Theme, Farben, Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Benutzerverwaltung (Admins ernennen, Registrierung freigeben), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard` |
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
 
@@ -215,8 +215,8 @@ weiteren Phasen schon per Knopf auf den Homeserver kommen.
 nur eine Datei. Alles Privilegierte macht der Host-Watcher.
 
 **Admin-Rolle:** Der erste registrierte Benutzer wird Admin (`users.is_admin`). Nur Admins sehen
-„System" (Version, Update, später Registrierung freigeben, Backups). Weitere Admins kann ein Admin
-ernennen.
+„System" (Version, Update, später Registrierung freigeben, Backups). Weitere Admins ernennen kommt mit der
+Benutzerverwaltung (Phase 10).
 
 **Release-Prozess:** Gitflow wie MSM: `release/*` nach `main`, Semver-Tag `vX.Y.Z`, GitHub-Release mit
 Notizen (`gh release create`). Erst das Release macht ein Update im Pistonary sichtbar.
