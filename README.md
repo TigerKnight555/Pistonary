@@ -22,6 +22,18 @@ Danach `http://<server>:3001` öffnen und ein Konto registrieren.
 
 Die Daten (SQLite-Datenbank) liegen im Docker-Volume `pistonary-data`.
 
+Daten der alten Version 1 (React/Express) werden nicht übernommen. Sie bleiben im alten `./data`-Ordner liegen.
+
+### Sicherung
+
+Container anhalten, Volume-Inhalt kopieren, Container wieder starten:
+
+```bash
+docker compose stop
+docker run --rm -v pistonary_pistonary-data:/data -v "$PWD":/backup alpine tar czf /backup/pistonary-backup.tgz -C /data .
+docker compose start
+```
+
 ### Konfiguration
 
 Über Umgebungsvariablen, z. B. in einer `.env` neben `docker-compose.yml`:

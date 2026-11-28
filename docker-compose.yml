@@ -15,7 +15,9 @@ services:
     environment:
       PISTONARY_ALLOW_SIGNUP: "${PISTONARY_ALLOW_SIGNUP:-true}"
       PISTONARY_SECURE_COOKIES: "${PISTONARY_SECURE_COOKIES:-false}"
+      GOMEMLIMIT: "100MiB"
     mem_limit: 128m
+    stop_grace_period: 15s
     restart: unless-stopped
 
 volumes:

@@ -29,7 +29,7 @@ wartbare, erweiterbare Anwendung mit echtem Backend für den eigenen Homeserver.
 | 9 | **Geld in Cent (INTEGER), Kilometer als REAL in km, Datum als `YYYY-MM-DD`-TEXT** | Keine Rundungsfehler bei Summen; Meilen-Tachos werden wie im Prototyp exakt in km gespeichert. |
 | 10 | **Bilder/Anhänge als Dateien unter `/data/uploads`**, nur Metadaten in SQLite | DB bleibt klein, Backup trotzdem ein Ordner (`/data`). |
 | 11 | **Schriften lokal gebündelt** (`@fontsource/*`) statt Google Fonts | Läuft offline im LAN, keine Drittanbieter-Requests. |
-| 12 | **Zugriffsprüfung zentral** in `cars.Access(userID, carID)` | Teilen (Phase 8) erweitert nur diese eine Funktion; alle fahrzeugbezogenen Endpunkte nutzen sie von Anfang an. |
+| 12 | **Zugriffsprüfung zentral** in `cars.Access(userID, carID)` | Teilen (Phase 8) erweitert `Access` und `List`; alle fahrzeugbezogenen Endpunkte nutzen sie von Anfang an. |
 | 13 | **Ein Docker-Container** (Alpine, Non-Root), Volume `/data` | Wie bisher per `docker compose up -d`. |
 
 ## Code-Struktur (Ziel)
@@ -108,6 +108,13 @@ Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), c
 - Container-Image < 30 MB
 - RAM im Leerlauf < 40 MB, CPU im Leerlauf ~0 %
 - `mem_limit: 128m` in Compose als Schutzgrenze
+
+## Verbindliche Regeln für Phase 2–10
+
+1. Migrationen fügen nur Spalten (`ADD COLUMN`) oder neue Tabellen hinzu. Tabellen-Rebuilds nur mit der ersten Zeile `-- pistonary:foreign-keys-off`.
+2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock).
+3. Jedes neue schreibgeschützte `Car`-Feld braucht einen Round-Trip-Test im Frontend (`toInput`-Whitelist).
+4. Migrationsnummern müssen branchübergreifend eindeutig sein; der Runner verweigert Duplikate.
 
 ## Git
 
