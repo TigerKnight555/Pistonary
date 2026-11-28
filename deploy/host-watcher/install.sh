@@ -8,6 +8,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO_DIR=$(cd "$HERE/../.." && pwd)
 SIGNAL_DIR="$REPO_DIR/host-signal"
 
+# PathExists= verträgt weder Leerzeichen noch % im Pfad
+case "$REPO_DIR" in
+  *[[:space:]%]*) echo "Repo-Pfad enthält Leerzeichen oder %: $REPO_DIR – bitte an einen anderen Ort verschieben." >&2; exit 1 ;;
+esac
+
 mkdir -p "$SIGNAL_DIR"
 chown 10001:10001 "$SIGNAL_DIR" # Container-Benutzer aus dem Dockerfile darf schreiben
 chmod 755 "$SIGNAL_DIR"
@@ -29,17 +34,20 @@ EOF
 cat >/etc/systemd/system/pistonary-selfupdate.service <<EOF
 [Unit]
 Description=Pistonary: Selbst-Update ausführen
+After=docker.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-Environment=PISTONARY_SIGNAL_FILE=$SIGNAL_DIR/selfupdate.request
-Environment=PISTONARY_REPO_DIR=$REPO_DIR
+Environment="PISTONARY_SIGNAL_FILE=$SIGNAL_DIR/selfupdate.request"
+Environment="PISTONARY_REPO_DIR=$REPO_DIR"
 ExecStart=/usr/local/bin/pistonary-selfupdate-watcher.sh
 TimeoutStartSec=45min
 EOF
 
 systemctl daemon-reload
 systemctl enable --now pistonary-selfupdate.path
+systemctl restart pistonary-selfupdate.path # greift Änderungen bei erneutem Aufruf auf
 systemctl is-active pistonary-selfupdate.path
 echo "Host-Watcher eingerichtet. Signal-Ordner: $SIGNAL_DIR"
 echo "Danach Pistonary neu starten: docker compose up -d"
