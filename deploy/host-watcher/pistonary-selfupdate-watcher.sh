@@ -17,22 +17,31 @@ log() {
 
 [ -e "$SIGNAL_FILE" ] || [ -L "$SIGNAL_FILE" ] || exit 0
 
-# Symlink, Verzeichnis o. Ä.: entfernen (ohne dem Link zu folgen), nie lesen
-if [ -L "$SIGNAL_FILE" ] || [ ! -f "$SIGNAL_FILE" ]; then
-  rm -rf -- "$SIGNAL_FILE"
+# TOCTOU-Schutz: Der Signal-Ordner ist für den Container beschreibbar. Die
+# Signaldatei wird deshalb zuerst atomar in einen privaten root-Ordner
+# verschoben (mv bewegt einen Symlink selbst, nie sein Ziel); alle Prüfungen
+# laufen danach auf der Kopie, die der Container nicht mehr beeinflussen kann.
+WORK=$(mktemp -d /run/pistonary-selfupdate.XXXXXX 2>/dev/null) || WORK=$(mktemp -d) || exit 0
+trap 'rm -rf "$WORK"' EXIT
+chmod 700 "$WORK" 2>/dev/null
+if ! mv -f -- "$SIGNAL_FILE" "$WORK/request" 2>/dev/null; then
+  log "Signaldatei konnte nicht verschoben werden – abgebrochen"
+  exit 0
+fi
+
+# Symlink, Verzeichnis o. Ä.: verwerfen (Aufräumen über den trap), nie lesen
+if [ -L "$WORK/request" ] || [ ! -f "$WORK/request" ]; then
   log "Signaldatei ist keine reguläre Datei – verworfen"
   exit 0
 fi
 
-if [ -z "$(find "$SIGNAL_FILE" -mmin -10 2>/dev/null)" ]; then
-  rm -f -- "$SIGNAL_FILE"
+if [ -z "$(find "$WORK/request" -mmin -10 2>/dev/null)" ]; then
   log "Veraltete Signaldatei verworfen"
   exit 0
 fi
 
-# Höchstens 64 Bytes, nur die erste Zeile; Datei danach immer entfernen
-RAW=$(head -c 64 "$SIGNAL_FILE" | head -n1 | tr -d '[:space:]')
-rm -f -- "$SIGNAL_FILE"
+# Höchstens 64 Bytes, nur die erste Zeile
+RAW=$(head -c 64 "$WORK/request" | head -n1 | tr -d '[:space:]')
 TAG="$RAW"
 
 if ! printf '%s' "$TAG" | grep -Eq '^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'; then
