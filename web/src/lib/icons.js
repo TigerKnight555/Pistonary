@@ -1,0 +1,6 @@
+export const ICON = {
+  garage: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6v10H3z"/><path d="M7 20v-6h10v6"/></svg>',
+  car: '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13l2-5a2 2 0 0 1 1.9-1.3h10.2A2 2 0 0 1 19 8l2 5v4h-2"/><path d="M5 17H3v-4h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/></svg>',
+};
+
+export const LOGO = '<svg width="28" height="28" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="var(--brand)" stroke-width="3"/><rect x="11" y="7" width="10" height="12" rx="2" fill="var(--brand)"/><rect x="14.5" y="19" width="3" height="7" fill="var(--brand-2)"/></svg>';
