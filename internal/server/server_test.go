@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -102,5 +103,20 @@ func TestCarFlow(t *testing.T) {
 	}
 	if rec := httpxtest.Call(t, h, "GET", path, nil, a); rec.Code != 404 {
 		t.Fatalf("nach Löschen: %d", rec.Code)
+	}
+}
+
+func TestCarsPostRequiresJSONContentType(t *testing.T) {
+	h := newServer(t)
+	a := register(t, h, "ct@example.org")
+	req := httptest.NewRequest("POST", "/api/cars", strings.NewReader(`{"manufacturer":"T","model":"C"}`))
+	req.Header.Set("Content-Type", "text/plain")
+	for _, c := range a {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("erwartet 415, bekam %d %s", rec.Code, rec.Body)
 	}
 }

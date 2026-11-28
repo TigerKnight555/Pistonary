@@ -16,13 +16,17 @@ const (
 	RoleOwner
 )
 
+// Store-Code muss Access aufrufen, bevor eine Transaktion geöffnet wird: Es gibt
+// nur eine DB-Verbindung, ein verschachtelter Zugriff auf s.db innerhalb einer
+// Transaktion oder einer rows-Schleife führt zum Deadlock.
 type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
 // Access liefert die Rolle des Benutzers für ein Fahrzeug. Einzige Stelle für
 // Zugriffsrechte: Phase 8 (Teilen) ergänzt hier car_shares. Fremde Fahrzeuge
-// gelten als nicht vorhanden.
+// gelten als nicht vorhanden. Aufruf immer vor dem Öffnen einer Transaktion
+// (siehe Store).
 func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 	var owner int64
 	err := s.db.QueryRowContext(ctx, `SELECT owner_id FROM cars WHERE id = ?`, carID).Scan(&owner)
@@ -52,6 +56,8 @@ func scanCar(row scanner) (Car, error) {
 	return c, err
 }
 
+// List filtert direkt nach owner_id und nicht über Access. Phase 8 (Teilen) muss
+// diese Abfrage ebenfalls um geteilte Fahrzeuge erweitern.
 func (s *Store) List(ctx context.Context, userID int64) ([]Car, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+columns+` FROM cars WHERE owner_id = ? ORDER BY manufacturer, model, id`, userID)

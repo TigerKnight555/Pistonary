@@ -1,7 +1,10 @@
 // Package config liest die Konfiguration aus Umgebungsvariablen.
 package config
 
-import "strings"
+import (
+	"log"
+	"strings"
+)
 
 type Config struct {
 	Addr          string // Listen-Adresse, z. B. ":8080"
@@ -19,19 +22,24 @@ func FromEnv(get func(string) string) Config {
 	if v := get("PISTONARY_DATA_DIR"); v != "" {
 		c.DataDir = v
 	}
-	if v := get("PISTONARY_ALLOW_SIGNUP"); v != "" {
-		c.AllowSignup = parseBool(v)
-	}
-	if v := get("PISTONARY_SECURE_COOKIES"); v != "" {
-		c.SecureCookies = parseBool(v)
-	}
+	c.AllowSignup = parseBool("PISTONARY_ALLOW_SIGNUP", get("PISTONARY_ALLOW_SIGNUP"), c.AllowSignup)
+	c.SecureCookies = parseBool("PISTONARY_SECURE_COOKIES", get("PISTONARY_SECURE_COOKIES"), c.SecureCookies)
 	return c
 }
 
-func parseBool(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
+// parseBool erkennt Wahr- und Falschwerte ausdrücklich. Leer oder unbekannt
+// behält def (unbekannte Werte werden gewarnt), damit ein Tippfehler wie
+// "flase" nicht stillschweigend etwas ein- oder ausschaltet.
+func parseBool(name, v string, def bool) bool {
+	s := strings.ToLower(strings.TrimSpace(v))
+	switch s {
+	case "":
+		return def
 	case "1", "true", "yes", "ja", "on":
 		return true
+	case "0", "false", "no", "nein", "off":
+		return false
 	}
-	return false
+	log.Printf("Warnung: %s=%q nicht erkannt, verwende Standardwert %v", name, v, def)
+	return def
 }
