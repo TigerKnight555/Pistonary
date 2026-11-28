@@ -58,6 +58,17 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAdmin lässt nur angemeldete Admins durch.
+func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
+	return h.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := UserFrom(r.Context()); !u.IsAdmin {
+			httpx.WriteError(w, http.StatusForbidden, "Nur für Administratoren.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
 type credentials struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`

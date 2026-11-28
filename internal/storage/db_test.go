@@ -126,3 +126,46 @@ INSERT INTO child(id, parent_id) VALUES(1, 1);`)},
 		t.Fatal("foreign_keys nach Fehler nicht wieder aktiv")
 	}
 }
+
+func TestAdminMigrationPromotesOldestUser(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stand vor 0003 nachstellen: Spalte entfernen ist in SQLite umständlich,
+	// daher Migration 0003 zurücknehmen und Benutzer ohne Admin anlegen.
+	for _, q := range []string{
+		`DELETE FROM schema_migrations WHERE version = 3`,
+		`ALTER TABLE users DROP COLUMN is_admin`,
+		`INSERT INTO users(name, email, password_hash) VALUES('A', 'a@example.org', 'x'), ('B', 'b@example.org', 'x')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT email, is_admin FROM users ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]int{}
+	for rows.Next() {
+		var email string
+		var admin int
+		if err := rows.Scan(&email, &admin); err != nil {
+			t.Fatal(err)
+		}
+		got[email] = admin
+	}
+	if got["a@example.org"] != 1 || got["b@example.org"] != 0 {
+		t.Fatalf("is_admin: %v", got)
+	}
+}

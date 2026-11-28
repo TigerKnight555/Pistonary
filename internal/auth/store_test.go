@@ -104,3 +104,25 @@ func TestSessionExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFirstUserIsAdmin(t *testing.T) {
+	s := newStore(t)
+	a, err := s.Register(ctx, "A", "a@example.org", "geheim123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Register(ctx, "B", "b@example.org", "geheim123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.IsAdmin || b.IsAdmin {
+		t.Fatalf("Register: a=%v b=%v", a.IsAdmin, b.IsAdmin)
+	}
+	if u, _ := s.Authenticate(ctx, "a@example.org", "geheim123"); !u.IsAdmin {
+		t.Fatal("Authenticate verliert IsAdmin")
+	}
+	token, _ := s.CreateSession(ctx, b.ID)
+	if u, _ := s.UserBySession(ctx, token); u.IsAdmin || u.ID != b.ID {
+		t.Fatalf("UserBySession: %+v", u)
+	}
+}

@@ -90,3 +90,34 @@ func TestMeWithoutCookie(t *testing.T) {
 		t.Fatalf("ohne Cookie: %d", rec.Code)
 	}
 }
+
+func TestRequireAdmin(t *testing.T) {
+	s := NewStore(storagetest.Open(t).DB)
+	s.cost = bcrypt.MinCost
+	h := &Handler{Store: s, AllowSignup: true}
+	mux := http.NewServeMux()
+	h.Routes(mux)
+	mux.Handle("GET /admin-only", h.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
+	srv := httpx.JSONOnly(mux)
+
+	admin := httpxtest.Call(t, srv, "POST", "/api/auth/register",
+		map[string]string{"name": "A", "email": "a@example.org", "password": "geheim123"}, nil).Result().Cookies()
+	other := httpxtest.Call(t, srv, "POST", "/api/auth/register",
+		map[string]string{"name": "B", "email": "b@example.org", "password": "geheim123"}, nil).Result().Cookies()
+
+	if rec := httpxtest.Call(t, srv, "GET", "/admin-only", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("ohne Login: %d", rec.Code)
+	}
+	if rec := httpxtest.Call(t, srv, "GET", "/admin-only", nil, other); rec.Code != http.StatusForbidden {
+		t.Errorf("Nicht-Admin: %d", rec.Code)
+	}
+	if rec := httpxtest.Call(t, srv, "GET", "/admin-only", nil, admin); rec.Code != http.StatusNoContent {
+		t.Errorf("Admin: %d", rec.Code)
+	}
+	me := httpxtest.Call(t, srv, "GET", "/api/auth/me", nil, admin)
+	if !strings.Contains(me.Body.String(), `"isAdmin":true`) {
+		t.Errorf("me: %s", me.Body)
+	}
+}

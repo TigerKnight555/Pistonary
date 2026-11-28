@@ -30,9 +30,10 @@ var (
 )
 
 type User struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	IsAdmin bool   `json:"isAdmin"`
 }
 
 type Store struct {
@@ -65,7 +66,8 @@ func (s *Store) Register(ctx context.Context, name, email, password string) (Use
 		return User{}, err
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users(name, email, password_hash) VALUES(?, ?, ?)`, name, email, string(hash))
+		`INSERT INTO users(name, email, password_hash, is_admin)
+		 VALUES(?, ?, ?, (SELECT COUNT(*) = 0 FROM users))`, name, email, string(hash))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return User{}, ErrEmailTaken
@@ -73,15 +75,20 @@ func (s *Store) Register(ctx context.Context, name, email, password string) (Use
 		return User{}, err
 	}
 	id, err := res.LastInsertId()
-	return User{ID: id, Name: name, Email: email}, err
+	if err != nil {
+		return User{}, err
+	}
+	u := User{ID: id, Name: name, Email: email}
+	err = s.db.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ?`, id).Scan(&u.IsAdmin)
+	return u, err
 }
 
 func (s *Store) Authenticate(ctx context.Context, email, password string) (User, error) {
 	var u User
 	var hash string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, email, password_hash FROM users WHERE email = ?`, normalizeEmail(email)).
-		Scan(&u.ID, &u.Name, &u.Email, &hash)
+		`SELECT id, name, email, is_admin, password_hash FROM users WHERE email = ?`, normalizeEmail(email)).
+		Scan(&u.ID, &u.Name, &u.Email, &u.IsAdmin, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrInvalidCredentials
 	}
@@ -115,9 +122,9 @@ func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error)
 func (s *Store) UserBySession(ctx context.Context, token string) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.name, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+		SELECT u.id, u.name, u.email, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hashToken(token), s.now().Unix()).
-		Scan(&u.ID, &u.Name, &u.Email)
+		Scan(&u.ID, &u.Name, &u.Email, &u.IsAdmin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNoSession
 	}
