@@ -6,7 +6,9 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,4 +140,17 @@ func (db *DB) apply(name string, version int, body string) (err error) {
 		return err
 	}
 	return tx.Commit()
+}
+
+// BackupTo schreibt eine konsistente Kopie der Datenbank nach path (VACUUM INTO).
+// Fehlende Ordner werden angelegt; existiert path schon, schlägt es fehl.
+func (db *DB) BackupTo(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("Backup-Datei %s existiert bereits", path)
+	}
+	_, err := db.Exec(`VACUUM INTO ?`, path)
+	return err
 }

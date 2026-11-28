@@ -169,3 +169,32 @@ func TestAdminMigrationPromotesOldestUser(t *testing.T) {
 		t.Fatalf("is_admin: %v", got)
 	}
 }
+
+func TestBackupTo(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(filepath.Join(dir, "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO users(name, email, password_hash) VALUES('A', 'a@example.org', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "backups", "copy.db")
+	if err := db.BackupTo(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.BackupTo(target); err == nil {
+		t.Fatal("zweites Backup auf denselben Pfad muss fehlschlagen")
+	}
+	cp, err := Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cp.Close()
+	var n int
+	cp.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("Backup enthält %d Benutzer", n)
+	}
+}
