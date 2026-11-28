@@ -3,6 +3,7 @@ package system
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
@@ -49,6 +50,11 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) {
 	err := h.Updater.Apply(body.Tag)
 	if errors.Is(err, selfupdate.ErrNotConfigured) {
 		httpx.WriteError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if errors.Is(err, selfupdate.ErrBackupFailed) {
+		log.Printf("Selbst-Update: %v", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "Sicherung vor dem Update fehlgeschlagen – Update nicht gestartet.")
 		return
 	}
 	if err != nil {

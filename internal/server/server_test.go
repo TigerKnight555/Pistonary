@@ -2,8 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
+	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/storage/storagetest"
 )
 
@@ -184,5 +185,37 @@ func TestSystemUpdateNotConfigured(t *testing.T) {
 	rec := httpxtest.Call(t, h2, "POST", "/api/system/update", map[string]string{"tag": "v2.1.0"}, admin)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "nicht eingerichtet") {
 		t.Fatalf("ohne Signal-Ordner: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSystemUpdateBackupFailure(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"tag_name":"v2.1.0","name":"2.1","body":"Neu","html_url":"u","published_at":"2026-12-02T10:00:00Z"}]`))
+	}))
+	t.Cleanup(gh.Close)
+	checker := selfupdate.NewChecker("owner/repo", "", "v2.0.0")
+	checker.APIBase = gh.URL
+	signalDir := t.TempDir()
+	updater := &selfupdate.Updater{
+		Checker:   checker,
+		SignalDir: signalDir,
+		Backup:    func(string) error { return errors.New("open /data/backups/geheim: Platte voll") },
+		Now:       time.Now,
+	}
+	h := New(Deps{DB: storagetest.Open(t), Config: config.Config{AllowSignup: true}, Version: "v2.0.0", Updater: updater})
+	admin := register(t, h, "a@example.org")
+	if rec := httpxtest.Call(t, h, "POST", "/api/system/update/check", nil, admin); rec.Code != 200 {
+		t.Fatalf("check: %d %s", rec.Code, rec.Body)
+	}
+	rec := httpxtest.Call(t, h, "POST", "/api/system/update", map[string]string{"tag": "v2.1.0"}, admin)
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(body, "Sicherung vor dem Update fehlgeschlagen – Update nicht gestartet.") {
+		t.Fatalf("Backup-Fehler: %d %s", rec.Code, body)
+	}
+	if strings.Contains(body, "geheim") {
+		t.Fatalf("Ursache im Client-Fehler: %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(signalDir, "selfupdate.request")); !os.IsNotExist(err) {
+		t.Fatal("Signaldatei trotz fehlgeschlagenem Backup")
 	}
 }

@@ -80,3 +80,41 @@ func TestApplyStopsWhenBackupFails(t *testing.T) {
 		t.Fatal("Signaldatei trotz fehlgeschlagenem Backup")
 	}
 }
+
+func TestApplyTwiceIsRejected(t *testing.T) {
+	u, backups := newTestUpdater(t, "v2.0.0")
+	if err := u.Apply("v2.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	var ve apperr.ValidationError
+	if err := u.Apply("v2.1.0"); !errors.As(err, &ve) {
+		t.Fatalf("erwartet ValidationError, bekommen %v", err)
+	}
+	if len(*backups) != 1 {
+		t.Fatalf("zweites Backup trotz laufender Anforderung: %v", *backups)
+	}
+}
+
+func TestApplyBackupErrorIsWrapped(t *testing.T) {
+	u, _ := newTestUpdater(t, "v2.0.0")
+	u.Backup = func(string) error { return errors.New("Platte voll") }
+	if err := u.Apply("v2.1.0"); !errors.Is(err, ErrBackupFailed) {
+		t.Fatalf("erwartet ErrBackupFailed, bekommen %v", err)
+	}
+}
+
+func TestPendingExpires(t *testing.T) {
+	u, _ := newTestUpdater(t, "v2.0.0")
+	now := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
+	u.Now = func() time.Time { return now }
+	if err := u.Apply("v2.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(46 * time.Minute)
+	if s := u.Status(); s.Pending != "" {
+		t.Fatalf("Anforderung sollte abgelaufen sein: %+v", s)
+	}
+	if err := u.Apply("v2.1.0"); err != nil {
+		t.Fatalf("erneuter Versuch nach Ablauf: %v", err)
+	}
+}
