@@ -16,5 +16,5 @@ export async function waitForVersion(getVersion, oldVersion, {
       // Server startet gerade neu
     }
   }
-  throw new Error('Das Update dauert ungewöhnlich lange. Bitte das Protokoll auf dem Server prüfen (/var/log/pistonary-selfupdate.log).');
+  throw new Error('Das Update dauert ungewöhnlich lange und läuft möglicherweise noch. Bitte das Protokoll auf dem Server prüfen (/var/log/pistonary-selfupdate.log).');
 }

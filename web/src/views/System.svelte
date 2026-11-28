@@ -11,11 +11,27 @@
 
   const fdate = iso => (iso ? new Date(iso).toLocaleString('de-DE') : '–');
 
+  async function waitAndReload(oldVersion) {
+    try {
+      await waitForVersion(async () => (await api.get('/api/system/version')).version, oldVersion);
+      location.reload();
+    } catch (e) {
+      error = e.message;
+      updating = '';
+    }
+  }
+
   onMount(async () => {
     try {
       s = await api.get('/api/system/update');
     } catch (e) {
       error = e.message;
+      return;
+    }
+    // Seite wurde mitten im Update neu geladen: Banner zeigen und weiter warten
+    if (s.pending) {
+      updating = s.pending;
+      await waitAndReload(s.current);
     }
   });
 
@@ -39,14 +55,13 @@
     try {
       await api.post('/api/system/update', { tag });
       updating = tag;
-      await waitForVersion(async () => (await api.get('/api/system/version')).version, s.current);
-      location.reload();
     } catch (e) {
       error = e.message;
-      updating = '';
-    } finally {
       busy = false;
+      return;
     }
+    await waitAndReload(s.current);
+    busy = false;
   }
 </script>
 
@@ -72,6 +87,8 @@
       {/if}
     {:else if s.latest}
       <p class="muted">Pistonary ist aktuell.</p>
+    {:else if !s.error}
+      <p class="muted">Noch kein Release veröffentlicht.</p>
     {/if}
 
     <div class="row">
@@ -84,7 +101,7 @@
 
   {#if s.newer && s.latest.notes}
     <section class="card">
-      <header><h2>Neu in {s.latest.tag}</h2>{#if s.latest.url}<a class="small" href={s.latest.url} target="_blank" rel="noopener noreferrer">auf GitHub</a>{/if}</header>
+      <header><h2>Neu in {s.latest.tag}</h2>{#if s.latest.url?.startsWith('https://')}<a class="small" href={s.latest.url} target="_blank" rel="noopener noreferrer">auf GitHub</a>{/if}</header>
       <p style="white-space:pre-wrap;margin:0">{s.latest.notes}</p>
     </section>
   {/if}

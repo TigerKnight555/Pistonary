@@ -21,6 +21,6 @@ test('wartet über Neustart-Fehler hinweg auf die neue Version', async () => {
 test('gibt nach dem Timeout mit Hinweis auf das Protokoll auf', async () => {
   await assert.rejects(
     waitForVersion(async () => 'v2.0.0', 'v2.0.0', { interval: 3000, timeout: 9000, ...fakeClock() }),
-    /pistonary-selfupdate\.log/,
+    /läuft möglicherweise noch.*\/var\/log\/pistonary-selfupdate\.log/,
   );
 });
