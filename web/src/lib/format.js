@@ -42,3 +42,6 @@ export function powerText(car) {
 
 const FUEL_COLORS = { Benzin: 'var(--brand-2)', Diesel: 'var(--muted)', Elektro: 'var(--brand-3)', Hybrid: 'var(--brand)' };
 export const fuelColor = f => FUEL_COLORS[f] ?? 'var(--text)';
+
+// ISO-Datum (JJJJ-MM-TT) -> TT.MM.JJJJ
+export const fdate = iso => (iso && iso.length >= 10 ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '–');

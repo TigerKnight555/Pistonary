@@ -51,3 +51,9 @@ test('powerText und fuelColor', () => {
   assert.equal(fuelColor('Diesel'), 'var(--muted)');
   assert.equal(fuelColor('Wasserstoff'), 'var(--text)');
 });
+
+test('fdate: ISO zu deutschem Datum', async () => {
+  const { fdate } = await import('./format.js');
+  assert.equal(fdate('2026-01-10'), '10.01.2026');
+  assert.equal(fdate(''), '–');
+});

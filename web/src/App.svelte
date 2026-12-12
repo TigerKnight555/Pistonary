@@ -6,6 +6,7 @@
   import Login from './views/Login.svelte';
   import Garage from './views/Garage.svelte';
   import CarForm from './views/CarForm.svelte';
+  import Tankbuch from './views/Tankbuch.svelte';
   import System from './views/System.svelte';
 
   let user = $state(null);
@@ -47,6 +48,8 @@
   <Layout {user} onLogout={logout}>
     {#if carMatch}
       {#key carMatch[1]}<CarForm id={carMatch[1]} />{/key}
+    {:else if route.path === '/tankbuch' || route.path.startsWith('/tankbuch/')}
+      <Tankbuch />
     {:else if route.path === '/system' && user.isAdmin}
       <System />
     {:else}

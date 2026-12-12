@@ -1,0 +1,66 @@
+// Formularlogik für Tankungen: Umrechnung zwischen Anzeige-Strings und API-Daten.
+import { parseDecimal, toCents, kmToOdo, odoToKm } from './format.js';
+
+export function emptyRefuelForm(today, last = null) {
+  return {
+    date: today, mileage: '', liters: '', ppl: '', total: '', partial: false, missed: false,
+    grade: last?.grade ?? '', station: last?.station ?? '', notes: '',
+  };
+}
+
+export function refuelToForm(r, odoUnit) {
+  return {
+    date: r.date,
+    mileage: kmToOdo(r.mileageKm, odoUnit) ?? '',
+    liters: r.liters,
+    ppl: r.liters > 0 ? (r.priceCents / 100 / r.liters).toFixed(3) : '',
+    total: (r.priceCents / 100).toFixed(2),
+    partial: r.partial,
+    missed: r.missed,
+    grade: r.grade,
+    station: r.station,
+    notes: r.notes,
+  };
+}
+
+// Zwei der drei Werte (Liter 'l', Preis/Liter 'ppl', Gesamt 'p') reichen: der zuletzt bearbeitete bleibt,
+// der am längsten nicht bearbeitete wird berechnet. order = Bearbeitungsreihenfolge (zuletzt = hinten).
+export function recalc(f, order, edited) {
+  order = order.filter(x => x !== edited).concat(edited);
+  const field = { l: 'liters', p: 'total', ppl: 'ppl' };
+  const val = k => parseDecimal(f[field[k]]);
+  const [t, a, b] = order;
+  if (val(a) != null && val(b) != null) {
+    const L = val('l');
+    const P = val('p');
+    const Pp = val('ppl');
+    if (t === 'p') f.total = (L * Pp).toFixed(2);
+    else if (t === 'ppl' && L) f.ppl = (P / L).toFixed(3);
+    else if (t === 'l' && Pp) f.liters = (P / Pp).toFixed(2);
+  }
+  return order;
+}
+
+export function toRefuelInput(f, odoUnit, oldKm = null) {
+  const mileage = parseDecimal(f.mileage);
+  return {
+    date: f.date,
+    liters: parseDecimal(f.liters),
+    priceCents: toCents(f.total),
+    mileageKm: mileage == null ? null : odoToKm(mileage, odoUnit, oldKm),
+    partial: !!f.partial,
+    missed: !!f.missed,
+    grade: f.grade.trim(),
+    station: f.station.trim(),
+    notes: f.notes.trim(),
+  };
+}
+
+export function validateRefuel(input) {
+  if (!input.date) return 'Bitte ein Datum angeben.';
+  if (input.mileageKm == null) return 'Bitte den Kilometerstand angeben.';
+  if (input.liters == null || input.liters <= 0 || input.priceCents == null) {
+    return 'Bitte zwei der Werte Liter, Preis pro Liter und Gesamtpreis angeben.';
+  }
+  return '';
+}
