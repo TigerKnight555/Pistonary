@@ -36,7 +36,7 @@ func runImportV1(args []string, out io.Writer) error {
 	defer db.Close()
 
 	if !*dryRun {
-		backup := filepath.Join(cfg.DataDir, "backups", "pre-import-v1-"+time.Now().UTC().Format("20060102-150405")+".db")
+		backup := filepath.Join(cfg.DataDir, "backups", "pre-import-v1-"+time.Now().UTC().Format("20060102-150405.000")+".db")
 		if err := db.BackupTo(backup); err != nil {
 			return fmt.Errorf("Backup vor dem Import: %w", err)
 		}
