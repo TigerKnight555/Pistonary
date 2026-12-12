@@ -1,0 +1,301 @@
+// Package importv1 übernimmt Daten aus der SQLite-Datenbank der alten
+// Pistonary-Version 1. Der Import ist inkrementell: import_map merkt sich
+// alte→neue IDs, ein erneuter Lauf übernimmt nur, was neu dazugekommen ist.
+// Jede Phase, die neue Tabellen anlegt, erweitert Run um ihre Daten.
+package importv1
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/TigerKnight555/Pistonary/internal/cars"
+)
+
+const source = "v1"
+
+type Report struct {
+	UsersCreated, UsersLinked, CarsImported, CarsSkipped int
+	Warnings                                             []string
+}
+
+func (r *Report) warnf(format string, a ...any) {
+	r.Warnings = append(r.Warnings, fmt.Sprintf(format, a...))
+}
+
+// Run liest die v1-Datenbank srcPath (nur lesend) und schreibt in dst. Alles
+// geschieht in einer Transaktion auf dst; bei dryRun wird sie am Ende
+// zurückgerollt. dst hat nur eine Verbindung: dst darf während der laufenden
+// Transaktion nicht direkt benutzt werden.
+func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report, error) {
+	var rep Report
+	abs, err := filepath.Abs(srcPath)
+	if err != nil {
+		return rep, err
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return rep, fmt.Errorf("v1-Datenbank %s nicht lesbar: %w", srcPath, err)
+	}
+	src, err := sql.Open("sqlite", sourceDSN(abs))
+	if err != nil {
+		return rep, fmt.Errorf("v1-Datenbank öffnen: %w", err)
+	}
+	defer src.Close()
+	if err := checkTables(ctx, src); err != nil {
+		return rep, err
+	}
+	users, err := readUsers(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Benutzer lesen: %w", err)
+	}
+	carRows, err := readCars(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Fahrzeuge lesen: %w", err)
+	}
+
+	tx, err := dst.BeginTx(ctx, nil)
+	if err != nil {
+		return rep, err
+	}
+	defer tx.Rollback()
+
+	if err := importUsers(ctx, tx, users, &rep); err != nil {
+		return rep, err
+	}
+	if err := importCars(ctx, tx, carRows, &rep); err != nil {
+		return rep, err
+	}
+	if dryRun {
+		return rep, tx.Rollback()
+	}
+	return rep, tx.Commit()
+}
+
+// sourceDSN baut eine file:-URI, die unter Windows (C:/…) und Linux funktioniert.
+func sourceDSN(abs string) string {
+	p := filepath.ToSlash(abs)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // Windows: C:/x → /C:/x
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro"}).String()
+}
+
+func checkTables(ctx context.Context, src *sql.DB) error {
+	for _, t := range []string{"users", "car"} {
+		var n int
+		err := src.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, t).Scan(&n)
+		if err != nil {
+			return fmt.Errorf("Die Datei ist keine gültige SQLite-Datenbank: %w", err)
+		}
+		if n == 0 {
+			return fmt.Errorf("Die Datei ist keine v1-Datenbank: Tabelle %q fehlt", t)
+		}
+	}
+	return nil
+}
+
+type v1User struct {
+	id                  int64
+	email, name, passwd sql.NullString
+}
+
+func readUsers(ctx context.Context, src *sql.DB) ([]v1User, error) {
+	rows, err := src.QueryContext(ctx, `SELECT id, email, name, password FROM users ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []v1User
+	for rows.Next() {
+		var u v1User
+		if err := rows.Scan(&u.id, &u.email, &u.name, &u.passwd); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+type v1Car struct {
+	id, userID                                                   sql.NullInt64
+	manufacturer, model, transmission, plate, fuel, image, notes sql.NullString
+	powerUnit, mileageUnit                                       sql.NullString
+	year, power, engineSize, mileage                             sql.NullInt64
+	tax, insurance                                               sql.NullFloat64
+}
+
+func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
+	rows, err := src.QueryContext(ctx, `SELECT id, userId, manufacturer, model, transmission, licensePlate, fuel,
+		image, notes, powerUnit, mileageUnit, year, power, engineSize, mileage, taxCosts, insuranceCosts
+		FROM car ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []v1Car
+	for rows.Next() {
+		var c v1Car
+		if err := rows.Scan(&c.id, &c.userID, &c.manufacturer, &c.model, &c.transmission, &c.plate, &c.fuel,
+			&c.image, &c.notes, &c.powerUnit, &c.mileageUnit, &c.year, &c.power, &c.engineSize, &c.mileage,
+			&c.tax, &c.insurance); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func mapped(ctx context.Context, tx *sql.Tx, kind string, oldID int64) (newID int64, ok bool, err error) {
+	err = tx.QueryRowContext(ctx,
+		`SELECT new_id FROM import_map WHERE source = ? AND kind = ? AND old_id = ?`, source, kind, oldID).Scan(&newID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return newID, err == nil, err
+}
+
+func remember(ctx context.Context, tx *sql.Tx, kind string, oldID, newID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO import_map(source, kind, old_id, new_id) VALUES(?, ?, ?, ?)`, source, kind, oldID, newID)
+	return err
+}
+
+func importUsers(ctx context.Context, tx *sql.Tx, users []v1User, rep *Report) error {
+	for _, u := range users {
+		if _, ok, err := mapped(ctx, tx, "user", u.id); err != nil {
+			return err
+		} else if ok {
+			continue
+		}
+		email := strings.ToLower(strings.TrimSpace(u.email.String))
+		if !strings.Contains(email, "@") {
+			rep.warnf("Benutzer %d übersprungen: ungültige E-Mail %q.", u.id, u.email.String)
+			continue
+		}
+		var newID int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE email = ?`, email).Scan(&newID)
+		switch {
+		case err == nil:
+			rep.UsersLinked++
+		case errors.Is(err, sql.ErrNoRows):
+			if strings.TrimSpace(u.passwd.String) == "" {
+				rep.warnf("Benutzer %s übersprungen: kein Passwort-Hash vorhanden.", email)
+				continue
+			}
+			name := strings.TrimSpace(u.name.String)
+			if name == "" {
+				name, _, _ = strings.Cut(email, "@")
+			}
+			res, err := tx.ExecContext(ctx,
+				`INSERT INTO users(name, email, password_hash, is_admin)
+				 VALUES(?, ?, ?, (SELECT COUNT(*) = 0 FROM users))`, name, email, u.passwd.String)
+			if err != nil {
+				return fmt.Errorf("Benutzer %s anlegen: %w", email, err)
+			}
+			if newID, err = res.LastInsertId(); err != nil {
+				return err
+			}
+			rep.UsersCreated++
+		default:
+			return err
+		}
+		if err := remember(ctx, tx, "user", u.id, newID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func importCars(ctx context.Context, tx *sql.Tx, rows []v1Car, rep *Report) error {
+	for _, c := range rows {
+		label := strings.TrimSpace(c.manufacturer.String + " " + c.model.String)
+		if _, ok, err := mapped(ctx, tx, "car", c.id.Int64); err != nil {
+			return err
+		} else if ok {
+			rep.CarsSkipped++
+			continue
+		}
+		owner, ok, err := mapped(ctx, tx, "user", c.userID.Int64)
+		if err != nil {
+			return err
+		}
+		if !c.userID.Valid || !ok {
+			rep.warnf("Fahrzeug %d (%s) übersprungen: Besitzer (v1-Benutzer %d) wurde nicht übernommen.", c.id.Int64, label, c.userID.Int64)
+			rep.CarsSkipped++
+			continue
+		}
+		mfr, model := strings.TrimSpace(c.manufacturer.String), strings.TrimSpace(c.model.String)
+		if mfr == "" || model == "" {
+			rep.warnf("Fahrzeug %d übersprungen: Hersteller oder Modell fehlt.", c.id.Int64)
+			rep.CarsSkipped++
+			continue
+		}
+		powerUnit := "PS"
+		if c.powerUnit.String == "kW" {
+			powerUnit = "kW"
+		}
+		odoUnit := "km"
+		if mu := strings.ToLower(c.mileageUnit.String); mu == "mi" || mu == "miles" {
+			odoUnit = "mi"
+		}
+		fuel := keepKnown(rep, c.id.Int64, label, "Kraftstoff", c.fuel.String, cars.Fuels)
+		trans := keepKnown(rep, c.id.Int64, label, "Getriebe", c.transmission.String, cars.Transmissions)
+		if strings.TrimSpace(c.image.String) != "" {
+			rep.warnf("Fahrzeugbild von %s (v1-Fahrzeug %d) wird mit Phase 2 übernommen.", label, c.id.Int64)
+		}
+		var mileage any
+		if c.mileage.Valid {
+			mileage = float64(c.mileage.Int64)
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO cars(owner_id, manufacturer, model, year, power_ps, power_unit,
+			fuel, transmission, engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			owner, mfr, model, nullInt(c.year), nullInt(c.power), powerUnit, fuel, trans, nullInt(c.engineSize),
+			mileage, odoUnit, strings.TrimSpace(c.plate.String), strings.TrimSpace(c.notes.String),
+			cents(c.tax), cents(c.insurance))
+		if err != nil {
+			return fmt.Errorf("Fahrzeug %d (%s) anlegen: %w", c.id.Int64, label, err)
+		}
+		newID, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := remember(ctx, tx, "car", c.id.Int64, newID); err != nil {
+			return err
+		}
+		rep.CarsImported++
+	}
+	return nil
+}
+
+func keepKnown(rep *Report, id int64, label, what, val string, allowed []string) string {
+	val = strings.TrimSpace(val)
+	if val == "" || slices.Contains(allowed, val) {
+		return val
+	}
+	rep.warnf("%s %q von %s (v1-Fahrzeug %d) ist in v2 unbekannt und bleibt leer.", what, val, label, id)
+	return ""
+}
+
+func nullInt(n sql.NullInt64) any {
+	if !n.Valid {
+		return nil
+	}
+	return n.Int64
+}
+
+func cents(f sql.NullFloat64) any {
+	if !f.Valid {
+		return nil
+	}
+	return int64(math.Round(f.Float64 * 100))
+}
