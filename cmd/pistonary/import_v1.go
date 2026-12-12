@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/TigerKnight555/Pistonary/internal/config"
+	"github.com/TigerKnight555/Pistonary/internal/importv1"
+	"github.com/TigerKnight555/Pistonary/internal/storage"
+)
+
+// runImportV1 führt `pistonary import-v1 [--dry-run] <v1.sqlite>` aus.
+func runImportV1(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("import-v1", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "nur anzeigen, was übernommen würde")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("Aufruf: pistonary import-v1 [--dry-run] <v1.sqlite>")
+	}
+	cfg := config.FromEnv(os.Getenv)
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
+	}
+	db, err := storage.Open(filepath.Join(cfg.DataDir, "pistonary.db"))
+	if err != nil {
+		return fmt.Errorf("Datenbank: %w", err)
+	}
+	defer db.Close()
+
+	if !*dryRun {
+		backup := filepath.Join(cfg.DataDir, "backups", "pre-import-v1-"+time.Now().UTC().Format("20060102-150405")+".db")
+		if err := db.BackupTo(backup); err != nil {
+			return fmt.Errorf("Backup vor dem Import: %w", err)
+		}
+		fmt.Fprintf(out, "Backup: %s\n", backup)
+	}
+	rep, err := importv1.Run(context.Background(), db.DB, fs.Arg(0), *dryRun)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Benutzer: %d angelegt, %d bestehenden Konten zugeordnet\n", rep.UsersCreated, rep.UsersLinked)
+	fmt.Fprintf(out, "Fahrzeuge: %d übernommen, %d übersprungen\n", rep.CarsImported, rep.CarsSkipped)
+	for _, w := range rep.Warnings {
+		fmt.Fprintf(out, "Warnung: %s\n", w)
+	}
+	if *dryRun {
+		fmt.Fprintln(out, "Probelauf – nichts geschrieben.")
+	}
+	return nil
+}

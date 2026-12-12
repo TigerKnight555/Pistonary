@@ -24,7 +24,13 @@ import (
 var version = "dev"
 
 func main() {
-	if err := run(); err != nil {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "import-v1" {
+		err = runImportV1(os.Args[2:], os.Stdout)
+	} else {
+		err = run()
+	}
+	if err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
