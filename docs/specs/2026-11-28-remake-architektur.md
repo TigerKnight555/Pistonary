@@ -128,22 +128,25 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
 
-## v1-Import (Phase 9)
+## v1-Import (ab Phase 1c, wächst pro Phase)
 
-Die Daten der alten React/Express-Version (SQLite-Datei von TypeORM) werden einmalig übernommen.
-Phase 9 ist der früheste sinnvolle Zeitpunkt, weil dann alle Zieltabellen existieren (Phasen 2–6).
+Die Daten der alten React/Express-Version (SQLite-Datei von TypeORM) werden **inkrementell** übernommen:
+Der Import (`internal/importv1`) übernimmt, was v2 schon speichern kann, und merkt sich in der Tabelle
+`import_map (source, kind, old_id, new_id)` die Zuordnung alt→neu. Der Admin führt ihn nach jedem Release
+einfach erneut aus; bereits übernommene Datensätze werden übersprungen (keine Doppelungen).
+Phase 1c übernimmt Benutzer und Fahrzeuge, jede spätere Phase ergänzt ihre Daten (siehe Regel 8).
 
-**Ablauf:** Kommandozeilen-Befehl im Container, kein Web-Upload (einmalige Aktion, Admin-Sache):
+**Ablauf:** Kommandozeilen-Befehl im Container, kein Web-Upload (Admin-Sache):
 
 ```
-docker compose run --rm -v /pfad/zur/v1/pistonary.sqlite:/import/v1.sqlite:ro pistonary import-v1 /import/v1.sqlite [--dry-run]
+docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sqlite:ro pistonary import-v1 [--dry-run] /import/v1.sqlite
 ```
 
 - Liest die v1-Datei nur lesend, schreibt alles in **einer Transaktion** (alles oder nichts).
 - `--dry-run` zeigt nur, was übernommen würde (Anzahl je Tabelle, Warnungen), ohne zu schreiben.
-- Vorher automatisch ein Backup der v2-Datenbank (`VACUUM INTO`).
-- Benutzer werden über die E-Mail zugeordnet. Existiert die E-Mail in v2 schon, bricht der Import für
-  diesen Benutzer ab (keine Doppelungen); ein zweiter Lauf ist damit gefahrlos.
+- Vorher automatisch ein Backup der v2-Datenbank (`VACUUM INTO` nach `backups/pre-import-v1-*.db`).
+- Benutzer werden über die E-Mail (kleingeschrieben, getrimmt) zugeordnet. Existiert sie in v2 schon, wird
+  das Konto **verknüpft** (Fahrzeuge landen dort, Passwort bleibt); sonst wird es mit dem v1-Hash angelegt.
 - Am Ende ein Bericht: übernommen / übersprungen / Warnungen.
 
 **Zuordnung**
@@ -253,6 +256,7 @@ mit einem lokalen Test-Repo in WSL.
 5. Eine ältere Programmversion muss ein neueres Schema tolerieren: Migrationen bleiben additiv, damit ein Rollback nach einer Migration weiter funktioniert.
 6. Der v1-Import (Phase 9) muss sicherstellen, dass mindestens ein Admin existiert. Die Backup-Aufbewahrung in Phase 9 umfasst auch `/data/backups/pre-update-*`.
 7. Die Benutzerverwaltung (Phase 10) darf den letzten Admin weder entfernen noch herabstufen.
+8. Jede Phase, die Daten speichert, die v1 kannte, erweitert `internal/importv1` um deren Import (mit `import_map`, idempotent, Test) und trägt die Zuordnung in der Zuordnungstabelle des Abschnitts „v1-Import“ ein.
 
 ## Git
 

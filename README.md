@@ -31,7 +31,7 @@ Die Daten (SQLite-Datenbank) liegen im Docker-Volume `pistonary-data`.
 
 ### Umstieg von v1
 
-Daten der alten Version 1 (React/Express) werden noch nicht übernommen; ein Import ist geplant (Phase 9).
+Daten der alten Version 1 (React/Express) lassen sich übernehmen, siehe „Daten aus v1 übernehmen“ unten.
 Reihenfolge beim Umstieg:
 
 1. Die v1-Datenbank sichern. Version 1 speichert sie im Container, nicht im `./data`-Ordner:
@@ -46,6 +46,31 @@ Reihenfolge beim Umstieg:
    verwenden `container_name: pistonary` und können nicht nebeneinander laufen.
 3. v2-Tag auschecken, Host-Watcher installieren (siehe „Update per Knopf") und mit
    `PISTONARY_VERSION=vX.Y.Z docker compose up -d --build` starten.
+
+### Daten aus v1 übernehmen
+
+Voraussetzung: die v1-Datenbank liegt als Sicherung auf dem Server (hier `~/pistonary-v1-backup.sqlite`,
+siehe „Umstieg von v1“). Die Datei wird nur gelesen. Die Befehle im Repo-Ordner auf dem Server ausführen.
+
+Zuerst ein Probelauf, der nur anzeigt, was übernommen würde:
+
+```bash
+docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sqlite:ro pistonary import-v1 --dry-run /import/v1.sqlite
+```
+
+Dann derselbe Befehl ohne `--dry-run`:
+
+```bash
+docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sqlite:ro pistonary import-v1 /import/v1.sqlite
+```
+
+- Übernommen werden aktuell Benutzer und Fahrzeuge. Fahrzeugbilder, Tankungen (ab Phase 3) und Wartung
+  folgen mit den jeweiligen Phasen. Der Import lässt sich nach jedem Release **erneut ausführen**: er
+  übernimmt nur neu unterstützte Daten und erzeugt keine Doppelungen.
+- Vor dem Schreiben legt der Import ein Backup der v2-Datenbank an (`backups/pre-import-v1-*.db`).
+- Benutzer behalten ihr v1-Passwort. Existiert in v2 schon ein Konto mit derselben E-Mail, werden die
+  v1-Fahrzeuge diesem Konto zugeordnet; sein Passwort bleibt unverändert.
+- Nicht übernommene Werte (z. B. ein unbekannter Kraftstoff) erscheinen als Warnung im Bericht.
 
 ### Sicherung
 
