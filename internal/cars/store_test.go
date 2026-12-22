@@ -123,3 +123,21 @@ func TestEmptyPurchaseDateBecomesNull(t *testing.T) {
 		t.Fatalf("PurchaseDate: %v, %v", c.PurchaseDate, err)
 	}
 }
+
+func TestUpdateKeepsUnrecordedDefault(t *testing.T) {
+	s, a, _ := setup(t)
+	in := Input{Manufacturer: "VW", Model: "Golf"}
+	c, err := s.Create(ctx, a, in)
+	if err != nil || c.UnrecordedDefault != "none" {
+		t.Fatalf("Create: %+v, %v", c, err)
+	}
+	in.UnrecordedDefault = "due"
+	if _, err := s.Update(ctx, a, c.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	in.UnrecordedDefault = ""
+	got, err := s.Update(ctx, a, c.ID, in)
+	if err != nil || got.UnrecordedDefault != "due" {
+		t.Fatalf("Update: %q, %v", got.UnrecordedDefault, err)
+	}
+}

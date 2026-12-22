@@ -10,6 +10,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/fuel"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
+	"github.com/TigerKnight555/Pistonary/internal/maint"
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
 	"github.com/TigerKnight555/Pistonary/internal/system"
@@ -44,6 +45,7 @@ func New(d Deps) http.Handler {
 	carStore := cars.NewStore(d.DB.DB)
 	(&cars.Handler{Store: carStore}).Routes(mux, authH.Require)
 	(&fuel.Handler{Store: fuel.NewStore(d.DB.DB, carStore)}).Routes(mux, authH.Require)
+	(&maint.Handler{Store: maint.NewStore(d.DB.DB, carStore)}).Routes(mux, authH.Require)
 	(&system.Handler{Version: d.Version, Updater: d.Updater}).Routes(mux, authH.Require, authH.RequireAdmin)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

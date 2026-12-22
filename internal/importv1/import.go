@@ -28,6 +28,7 @@ const source = "v1"
 type Report struct {
 	UsersCreated, UsersLinked, CarsImported, CarsSkipped int
 	RefuelingsImported, RefuelingsSkipped                int
+	VisitsImported, VisitsSkipped                        int // Wartungen
 	Warnings                                             []string
 }
 
@@ -70,6 +71,11 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 		return rep, fmt.Errorf("v1-Tankungen lesen: %w", err)
 	}
 
+	maint, err := readMaintenance(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Wartungen lesen: %w", err)
+	}
+
 	tx, err := dst.BeginTx(ctx, nil)
 	if err != nil {
 		return rep, err
@@ -83,6 +89,9 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 		return rep, err
 	}
 	if err := importRefuelings(ctx, tx, carRows, refRows, &rep); err != nil {
+		return rep, err
+	}
+	if err := importMaintenance(ctx, tx, carRows, maint, &rep); err != nil {
 		return rep, err
 	}
 	if dryRun {
@@ -396,30 +405,15 @@ func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v
 	if err != nil {
 		return fmt.Errorf("Zeitzone Europe/Berlin: %w", err)
 	}
-	problems := map[int64]string{} // je v1-Fahrzeug, einmal geprüft
-	skipped := map[int64]int{}
-	var bad []int64 // Reihenfolge für die Sammelwarnungen
+	gate := newCarGate(carRows)
 	for _, r := range rows {
-		car, carOK, err := mapped(ctx, tx, "car", r.carID.Int64)
+		car, carOK, skip, err := gate.check(ctx, tx, r.carID)
 		if err != nil {
 			return err
 		}
-		if r.carID.Valid && carOK {
-			problem, checked := problems[r.carID.Int64]
-			if !checked {
-				if problem, err = carProblem(ctx, tx, carRows, r.carID.Int64, car); err != nil {
-					return err
-				}
-				problems[r.carID.Int64] = problem
-				if problem != "" {
-					bad = append(bad, r.carID.Int64)
-				}
-			}
-			if problem != "" {
-				skipped[r.carID.Int64]++
-				rep.RefuelingsSkipped++
-				continue
-			}
+		if skip {
+			rep.RefuelingsSkipped++
+			continue
 		}
 		if _, ok, err := mapped(ctx, tx, "refueling", r.id.Int64); err != nil {
 			return err
@@ -465,8 +459,51 @@ func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v
 		}
 		rep.RefuelingsImported++
 	}
-	for _, id := range bad {
-		rep.warnf("v1-Fahrzeug %d %s: %d Tankung(en) übersprungen.", id, problems[id], skipped[id])
-	}
+	gate.warn(rep, "Tankung(en)")
 	return nil
+}
+
+// carGate prüft je v1-Fahrzeug einmal, ob Daten angehängt werden dürfen, und
+// zählt die deshalb übersprungenen Datensätze für die Sammelwarnung.
+type carGate struct {
+	carRows  []v1Car
+	problems map[int64]string
+	skipped  map[int64]int
+	bad      []int64 // Reihenfolge für die Sammelwarnungen
+}
+
+func newCarGate(carRows []v1Car) *carGate {
+	return &carGate{carRows: carRows, problems: map[int64]string{}, skipped: map[int64]int{}}
+}
+
+// check liefert das v2-Fahrzeug. ok = zugeordnet; skip = wegen eines Problems
+// mit dem Fahrzeug überspringen.
+func (g *carGate) check(ctx context.Context, tx *sql.Tx, carID sql.NullInt64) (car int64, ok, skip bool, err error) {
+	car, ok, err = mapped(ctx, tx, "car", carID.Int64)
+	if err != nil || !carID.Valid || !ok {
+		return 0, false, false, err
+	}
+	problem, checked := g.problems[carID.Int64]
+	if !checked {
+		if problem, err = carProblem(ctx, tx, g.carRows, carID.Int64, car); err != nil {
+			return 0, false, false, err
+		}
+		g.problems[carID.Int64] = problem
+		if problem != "" {
+			g.bad = append(g.bad, carID.Int64)
+		}
+	}
+	if problem != "" {
+		g.skipped[carID.Int64]++
+		return 0, false, true, nil
+	}
+	return car, true, false, nil
+}
+
+func (g *carGate) warn(rep *Report, what string) {
+	for _, id := range g.bad {
+		if g.skipped[id] > 0 {
+			rep.warnf("v1-Fahrzeug %d %s: %d %s übersprungen.", id, g.problems[id], g.skipped[id], what)
+		}
+	}
 }

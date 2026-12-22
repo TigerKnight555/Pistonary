@@ -87,9 +87,9 @@ Die v1-Datenbank hatte strukturelle Fehler, die v2 vermeidet:
 | `attachments` | Datei-Metadaten: `car_id` (FK, Pflicht), `visit_id` (FK, optional), Art (`car_image`/`plate`/`invoice`/`photo`), Dateiname, Typ, Größe; Datei unter `/data/uploads` | 2 |
 | `refuelings` | Datum, Liter, Preis (Cent), km, Teiltankung, vorherige Tankung fehlt (`missed`), Sorte, Tankstelle, Notiz | 3 |
 | `maintenance_types` | `key`, Bezeichnung, Gruppe, Standard-Intervall (km, Monate), `user_id` (`NULL` = Standardart), Reihenfolge. Die 22 Standardarten kommen per Migration. | 4 |
-| `car_maintenance_settings` | je Fahrzeug + Art (PK beides): überwacht ja/nein, Intervall-Abweichung km/Monate (`NULL` = Standard), deaktiviert, Annahme ohne Eintrag (`NULL` = Fahrzeug-Standard). Ersetzt v1-`car_maintenance_intervals`, `maintenanceCategories` und `localStorage` | 4 |
+| `car_maintenance_settings` | je Fahrzeug + Art (PK beides): überwacht ja/nein (`NULL` = Standardauswahl), `interval_custom` (nur dann gelten die km/Monate der Zeile; `NULL` = kein solches Intervall), deaktiviert, Annahme ohne Eintrag (`NULL` = Fahrzeug-Standard). Ersetzt v1-`car_maintenance_intervals`, `maintenanceCategories` und `localStorage` | 4 |
 | `visits` | Wartungstermin: Datum, km, selbst/Werkstatt, Werkstatt, Arbeitslohn (Cent), Rechnungsnr., Notiz. Jede Wartung gehört zu genau einem Termin. | 4 |
-| `visit_items` | Position eines Termins: `type_id` (FK), Kosten (Cent), Reifensaison + `tire_set_id` (nur Reifenwechsel), Öl-Spezifikation/Menge/Norm (nur Ölwechsel), manuelle Fälligkeit (Datum/km), Notiz | 4 |
+| `visit_items` | Position eines Termins: `type_id` (FK), Kosten (Cent), Reifensaison (nur Reifenwechsel; `tire_set_id` folgt mit Phase 7), Titel (nur „Sonstiges“), Öl-Spezifikation/Menge/Norm (nur Ölwechsel), manuelle Fälligkeit (Datum/km), Notiz | 4 |
 | `visit_parts` | verbautes Teil: Name, Nummer, Preis (Cent) | 4 |
 | `todos` | Vormerkung: Titel, `type_id` (optional), bis, Notiz | 5 |
 | `events` | Ereignis: Titel, Typ, Datum, km, Kosten (Cent), Beschreibung | 6 |
@@ -160,7 +160,7 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 | `refueling` | `refuelings` | `amount`→Liter, `price` (€)→Cent, `isPartialRefueling`→Teiltankung, `notes` |
 | `maintenance` | `visits` + `visit_items` (je Eintrag ein Termin mit einer Position) | `type` 1:1 (gleiche 22 Schlüssel; Altschlüssel `engine_oil`/`oil_filter`→`oil_change`), `lastPerformed`→Datum, `lastMileage`→km, `cost`→Cent, Reifentyp aus dem Namen („Reifenwechsel auf Winterreifen"). `nextDue`/`intervalMonths` usw. werden **nicht** übernommen, v2 rechnet selbst |
 | `maintenance_types` (`is_standard = 0`) | `maintenance_types` mit `user_id` | Standardarten nicht übernehmen (in v2 per Migration vorhanden), v1-Standardarten über ihren Namen auf die v2-Schlüssel abbilden |
-| `car_maintenance_intervals` | `car_maintenance_settings` | `is_active` → aktiv/deaktiviert, Typ über `maintenance_types.name` zuordnen |
+| `car_maintenance_intervals` | `car_maintenance_settings` | `is_active` → aktiv/deaktiviert, gesetzte Intervalle → `interval_custom`, Typ über `maintenance_types.name` zuordnen (auch ohne Klammerzusatz); vorhandene v2-Einstellungen bleiben |
 | `investments` | `expenses` | `amount` (€)→Cent, Kategorie, Notizen |
 | `car_event` | `events` | Typ-Schlüssel sind gleich bzw. Teilmenge, `cost`→Cent |
 | `piston` | – | nicht übernommen (Altlast ohne Bezug zu Autos) |
