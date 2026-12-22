@@ -60,7 +60,7 @@ func run() error {
 	if n, err := uploads.In(cfg.DataDir).Sweep(ctx, db.DB, time.Hour); err != nil {
 		log.Printf("verwaiste Uploads aufräumen: %v", err)
 	} else if n > 0 {
-		log.Printf("%d verwaiste Upload-Datei(en) gelöscht", n)
+		log.Printf("%d verwaiste Upload-Datei(en) in den Papierkorb verschoben", n)
 	}
 
 	checker := selfupdate.NewChecker(cfg.UpdateRepo, cfg.GitHubToken, version)

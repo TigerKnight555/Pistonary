@@ -77,6 +77,10 @@ Fahrzeugbilder liegen als Dateien unter `/data/uploads`, also im selben Volume w
 folgende Sicherung enthält beides. Die automatischen Backups unter `/data/backups` sichern nur die
 Datenbank.
 
+Bilddateien ohne Datenbankeintrag (etwa nach dem Zurückspielen eines älteren Backups) löscht Pistonary
+nicht sofort: Beim Start wandern sie nach `/data/uploads/.trash`, kommen zurück, sobald die Datenbank wieder
+auf sie verweist, und werden erst nach 90 Tagen gelöscht.
+
 Container anhalten, Volume-Inhalt kopieren, Container wieder starten:
 
 ```bash

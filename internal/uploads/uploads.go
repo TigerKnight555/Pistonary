@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"time"
 )
 
@@ -67,11 +68,28 @@ func (d Dir) Write(data []byte) (string, error) {
 		os.Remove(tmp)
 		return "", err
 	}
+	if err := syncDir(string(d)); err != nil {
+		os.Remove(path)
+		return "", err
+	}
 	return name, nil
 }
 
+// syncDir sichert das Umbenennen. Windows kann Ordner nicht synchronisieren.
+func syncDir(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil && runtime.GOOS != "windows" {
+		return err
+	}
+	return nil
+}
+
 // Remove löscht Dateien. Fehler werden nur geloggt: der Datensatz ist schon
-// weg, Reste räumt Sweep beim nächsten Start ab.
+// weg, Reste verschiebt Sweep beim nächsten Start in den Papierkorb.
 func (d Dir) Remove(names ...string) {
 	for _, name := range names {
 		path, err := d.Path(name)
@@ -84,17 +102,30 @@ func (d Dir) Remove(names ...string) {
 	}
 }
 
-// Sweep löscht eigene Dateien, zu denen es keinen Datensatz gibt und die älter
-// als minAge sind (jüngere gehören vielleicht zu einem laufenden Speichern).
+const (
+	trashDir = ".trash"
+	trashFor = 90 * 24 * time.Hour
+)
+
+// Sweep räumt beim Start auf, ohne etwas sofort zu löschen: Eigene Dateien ohne
+// Datensatz, die älter als minAge sind (jüngere gehören vielleicht zu einem
+// laufenden Speichern), wandern in den Papierkorb und werden dort erst nach 90
+// Tagen gelöscht. Verweist ein Datensatz auf eine Datei im Papierkorb (etwa nach
+// dem Zurückspielen einer Sicherung), kommt sie zurück. Die Zahl nennt die
+// verschobenen Dateien.
 func (d Dir) Sweep(ctx context.Context, db *sql.DB, minAge time.Duration) (int, error) {
-	entries, err := os.ReadDir(string(d))
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(string(d)); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
+	known, err := fileNames(ctx, db)
 	if err != nil {
 		return 0, err
 	}
-	known, err := fileNames(ctx, db)
+	trash := filepath.Join(string(d), trashDir)
+	if err := d.restore(trash, known); err != nil {
+		return 0, err
+	}
+	entries, err := os.ReadDir(string(d))
 	if err != nil {
 		return 0, err
 	}
@@ -107,10 +138,67 @@ func (d Dir) Sweep(ctx context.Context, db *sql.DB, minAge time.Duration) (int, 
 		if err != nil || time.Since(info.ModTime()) < minAge {
 			continue
 		}
-		d.Remove(e.Name())
+		if err := os.MkdirAll(trash, 0o700); err != nil {
+			return n, err
+		}
+		// Der Zeitstempel zählt ab dem Verschieben. Er wird vorher gesetzt, damit
+		// die Datei nie mit altem Stand im Papierkorb liegt.
+		from, now := filepath.Join(string(d), e.Name()), time.Now()
+		err = os.Chtimes(from, now, now)
+		if err == nil {
+			err = os.Rename(from, filepath.Join(trash, e.Name()))
+		}
+		if err != nil {
+			log.Printf("Upload %q in den Papierkorb verschieben: %v", e.Name(), err)
+			continue
+		}
 		n++
 	}
-	return n, nil
+	return n, emptyTrash(trash)
+}
+
+// restore holt Dateien zurück, auf die wieder ein Datensatz verweist.
+func (d Dir) restore(trash string, known map[string]bool) error {
+	for name := range known {
+		path, err := d.Path(name)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		err = os.Rename(filepath.Join(trash, name), path)
+		if err == nil {
+			log.Printf("Upload %q aus dem Papierkorb zurückgeholt", name)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// emptyTrash löscht eigene Dateien, die seit mehr als 90 Tagen im Papierkorb sind.
+func emptyTrash(trash string) error {
+	entries, err := os.ReadDir(trash)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !ownName.MatchString(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) < trashFor {
+			continue
+		}
+		if err := os.Remove(filepath.Join(trash, e.Name())); err != nil {
+			log.Printf("Upload %q endgültig löschen: %v", e.Name(), err)
+		}
+	}
+	return nil
 }
 
 func fileNames(ctx context.Context, db *sql.DB) (map[string]bool, error) {
