@@ -71,7 +71,7 @@
         <div class="label">Gesamtkosten · {PERIODS[months]}</div>
         <h2 class="num">{costs.data ? eur(costs.data.totalCents) : '–'}</h2>
         {#if costs.data}
-          <div class="small muted">Ø {eur(costs.data.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance} (ohne Fix- und sonstige Kosten)` : ''}</div>
+          <div class="small muted">Ø {eur(costs.data.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance} (Sprit, Wartung und Ereignisse von der ersten bis zur letzten Tankung)` : ''}</div>
         {/if}
       </div>
     </header>

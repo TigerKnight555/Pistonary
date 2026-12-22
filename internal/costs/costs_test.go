@@ -102,3 +102,47 @@ func TestMonths(t *testing.T) {
 		t.Errorf("Monatsende: %s", got)
 	}
 }
+
+func TestPeriodIgnoresFutureEntries(t *testing.T) {
+	km := func(v float64) *float64 { return &v }
+	in := Input{Entries: []Entry{
+		{Category: Fuel, Date: "2026-12-01", Cents: 1000, MileageKm: km(0)},
+		{Category: Fuel, Date: "2026-12-22", Cents: 2000, MileageKm: km(500)},
+		{Category: Fuel, Date: "2026-12-23", Cents: 4000, MileageKm: km(900)},
+		{Category: Maintenance, Date: "2027-01-10", Cents: 100},
+		{Category: Events, Date: "2027-01-10", Cents: 200},
+		{Category: Expenses, Date: "2027-01-10", Cents: 300},
+	}}
+	for _, months := range []int{1, 3, 6, 12} {
+		got := Compute(in, months, "2026-12-22")
+		// Nur die Einträge bis heute: 1000 + 2000; je 100 km 2000/500 km.
+		if got.TotalCents != 3000 || got.MaintenanceCents != 0 || got.EventsCents != 0 || got.ExpensesCents != 0 {
+			t.Errorf("%d Monate: %+v", months, got)
+		}
+		if got.Per100KmCents == nil || *got.Per100KmCents != 400 {
+			t.Errorf("%d Monate je 100 km: %v", months, got.Per100KmCents)
+		}
+	}
+	if got := Compute(in, 0, "2026-12-22"); got.TotalCents != 7600 {
+		t.Errorf("Gesamt: %+v", got)
+	}
+}
+
+func TestPer100OnlyBetweenRefuelings(t *testing.T) {
+	km := func(v float64) *float64 { return &v }
+	got := Compute(Input{Entries: []Entry{
+		{Category: Maintenance, Date: "2026-10-31", Cents: 100000}, // vor der ersten Tankung
+		{Category: Events, Date: "2026-11-01", Cents: 300},         // Tag der ersten Tankung
+		{Category: Fuel, Date: "2026-11-01", Cents: 5000, MileageKm: km(1000)},
+		{Category: Fuel, Date: "2026-12-01", Cents: 6000, MileageKm: km(3000)},
+		{Category: Maintenance, Date: "2026-12-01", Cents: 700}, // Tag der letzten Tankung
+		{Category: Events, Date: "2026-12-02", Cents: 90000},    // nach der letzten Tankung
+	}}, 0, "2026-12-22")
+	// (6000 + 300 + 700) * 100 / 2000 km = 350
+	if got.Per100KmCents == nil || *got.Per100KmCents != 350 {
+		t.Errorf("je 100 km: %v", got.Per100KmCents)
+	}
+	if got.MaintenanceCents != 100700 || got.EventsCents != 90300 {
+		t.Errorf("Summen: %+v", got)
+	}
+}

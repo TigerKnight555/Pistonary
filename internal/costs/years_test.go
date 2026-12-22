@@ -23,8 +23,9 @@ func TestEventsAndExpenses(t *testing.T) {
 	if got.Months != 3 || got.EventsCents != 500 || got.ExpensesCents != 9000 || got.TotalCents != 12500 || got.PerMonthCents != 4167 {
 		t.Errorf("%+v", got)
 	}
-	// (2000 Sprit ohne erste Tankung + 500 Ereignis) / 1000 km, ohne sonstige Kosten
-	if got.Per100KmCents == nil || *got.Per100KmCents != 250 {
+	// 2000 Sprit ohne erste Tankung / 1000 km; das Ereignis liegt vor der ersten
+	// Tankung, sonstige Kosten zählen nie.
+	if got.Per100KmCents == nil || *got.Per100KmCents != 200 {
 		t.Errorf("je 100 km: %v", got.Per100KmCents)
 	}
 }

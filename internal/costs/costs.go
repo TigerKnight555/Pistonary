@@ -43,7 +43,7 @@ type Summary struct {
 	FixedCents       int64  `json:"fixedCents"`
 	TotalCents       int64  `json:"totalCents"`
 	PerMonthCents    int64  `json:"perMonthCents"`
-	Per100KmCents    *int64 `json:"per100KmCents"` // ohne Fixkosten und sonstige Kosten, nil = Strecke unbekannt
+	Per100KmCents    *int64 `json:"per100KmCents"` // Sprit, Wartung, Ereignisse zwischen erster und letzter Tankung; nil = Strecke unbekannt
 }
 
 // Compute summiert die Kosten der letzten months Monate (0 = alles). Steuer und
@@ -57,6 +57,9 @@ func Compute(in Input, months int, today string) Summary {
 		m = min(months, m)
 	}
 	s := Summary{Months: m}
+	// Zeiträume enden heute; "Gesamt" zählt auch Vorausdatiertes, damit die
+	// Jahresübersicht dieselbe Summe ergibt.
+	counts := func(e *Entry) bool { return months == 0 || (e.Date >= start && e.Date <= today) }
 	// Strecke von der ersten zur letzten Tankung im Zeitraum (nach Datum, dann km).
 	// Deren erste zählt nicht zur Strecke: ihr Sprit wurde davor verfahren.
 	var first, last *Entry
@@ -65,7 +68,7 @@ func Compute(in Input, months int, today string) Summary {
 	}
 	for i := range in.Entries {
 		e := &in.Entries[i]
-		if e.Date < start {
+		if !counts(e) {
 			continue
 		}
 		switch e.Category {
@@ -87,15 +90,23 @@ func Compute(in Input, months int, today string) Summary {
 			}
 		}
 	}
-	running := s.FuelCents + s.MaintenanceCents + s.EventsCents // Grundlage je 100 km
 	fixed := float64(yearly(in)) * float64(m) / 12
-	total := float64(running+s.ExpensesCents) + fixed
+	total := float64(s.FuelCents+s.MaintenanceCents+s.EventsCents+s.ExpensesCents) + fixed
 	s.FixedCents = round(fixed)
 	s.TotalCents = round(total)
 	s.PerMonthCents = round(total / float64(m))
 	if first != nil {
 		if km := *last.MileageKm - *first.MileageKm; km > 0 {
-			v := round(float64((running-first.Cents)*100) / km)
+			// Wartung und Ereignisse nur aus der gemessenen Strecke.
+			running := s.FuelCents - first.Cents
+			for i := range in.Entries {
+				e := &in.Entries[i]
+				if (e.Category == Maintenance || e.Category == Events) && counts(e) &&
+					e.Date >= first.Date && e.Date <= last.Date {
+					running += e.Cents
+				}
+			}
+			v := round(float64(running*100) / km)
 			s.Per100KmCents = &v
 		}
 	}
