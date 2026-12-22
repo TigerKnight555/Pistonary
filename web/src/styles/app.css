@@ -60,6 +60,11 @@ button,input,select,textarea{font:inherit;color:inherit}
   .main{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))} /* Platz für .fab (78px + 58px) */
   h1{font-size:1.45rem}
 }
+/* Sechs Einträge auf 320 px: kleinere, engere Beschriftung. */
+@media (max-width:359px){
+  .nav{padding-inline:max(2px,env(safe-area-inset-left,0px))}
+  .nav button{font-size:.62rem;letter-spacing:-.02em;padding-inline:0}
+}
 
 /* Cards & controls */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px}

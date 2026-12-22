@@ -2,7 +2,7 @@
   // Liste der Ereignisse (kind 'event') oder sonstigen Kosten ('expense').
   import { eur, fdate } from '../../lib/format.js';
   import { dist } from '../../lib/maint.js';
-  import { EVENT_TYPES, categories, filterEvents, filterExpenses, sortEntries, sumCents } from '../../lib/costs.js';
+  import { EVENT_TYPES, categories, filterEvents, filterExpenses, sortEntries, sumCents, validFilter } from '../../lib/costs.js';
 
   let { kind, items, error, unit, onnew, onedit } = $props();
 
@@ -16,12 +16,16 @@
   let page = $state(0);
   let pageSize = $state(10);
 
-  const value = $derived(filter === 'all' ? null : filter.slice(2));
   const options = $derived(
     isEvent
       ? Object.entries(EVENT_TYPES)
       : [...categories(items ?? []), ...((items ?? []).some(e => !e.category) ? [''] : [])].map(c => [c, c || 'Ohne Kategorie']),
   );
+  const value = $derived(filter === 'all' ? null : filter.slice(2));
+  // Die gewählte Kategorie kann durch Ändern oder Löschen verschwinden.
+  $effect.pre(() => {
+    if (items) filter = validFilter(filter, options);
+  });
   const rows = $derived(
     sortEntries(isEvent ? filterEvents(items ?? [], query, value) : filterExpenses(items ?? [], query, value), sortKey, sortDir),
   );

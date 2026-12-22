@@ -5,6 +5,8 @@
   import {
     EVENT_TYPES, eventForm, toEventInput, expenseForm, toExpenseInput, validateEvent, validateExpense, categories,
   } from '../../lib/costs.js';
+  import { readingHint, toReadings } from '../../lib/refuel.js';
+  import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
 
   // item = bestehender Eintrag oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
@@ -18,6 +20,17 @@
   let busy = $state(false);
   let open = $state(true);
   const suggestions = $derived(categories(others));
+
+  // Vergleichsstände für den km-Hinweis; fehlt etwas, gibt es nur weniger Hinweise.
+  const of = path => resource(() => (isEvent ? `/api/cars/${car.id}/${path}` : null));
+  const refuelings = of('refuelings');
+  const events = of('events');
+  const overview = of('maintenance');
+  const hint = $derived(isEvent
+    ? readingHint(toEventInput(f, unit, item?.mileageKm ?? null), toReadings(refuelings.data, overview.data?.visits, events.data), {
+      self: item && { kind: 'event', id: item.id }, currentKm: overview.data?.currentMileageKm || null, today, odoUnit: unit,
+    })
+    : '');
 
   async function run(request) {
     if (busy) return;
@@ -72,6 +85,7 @@
       </label>
       <label class="f"><span>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
     </div>
+    {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
     <label class="f"><span>Beschreibung</span><textarea maxlength="2000" bind:value={f.description}></textarea></label>
   {:else}
     <div class="fgrid">

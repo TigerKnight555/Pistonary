@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   eventForm, toEventInput, expenseForm, toExpenseInput, validateEvent, validateExpense,
-  categories, filterEvents, filterExpenses, sortEntries, sumCents, hasYearData,
-} from './costs.js';
+  categories, filterEvents, filterExpenses, sortEntries, sumCents, hasYearData, validFilter } from './costs.js';
 
 test('unverändertes Speichern lässt Meilen und Cent unverändert', () => {
   const e = {
@@ -48,4 +47,12 @@ test('Filter, Sortierung, Summe, Kategorien', () => {
 test('hasYearData', () => {
   assert.equal(hasYearData([{ totalCents: 0, liters: 0, distanceKm: null }]), false);
   assert.equal(hasYearData([{ totalCents: 1, liters: 0, distanceKm: null }]), true);
+});
+
+test('validFilter: verschwundene Auswahl fällt auf Alle zurück', () => {
+  const options = [['Parken', 'Parken'], ['', 'Ohne Kategorie']];
+  assert.equal(validFilter('v:Parken', options), 'v:Parken');
+  assert.equal(validFilter('v:', options), 'v:');
+  assert.equal(validFilter('v:Maut', options), 'all');
+  assert.equal(validFilter('all', []), 'all');
 });

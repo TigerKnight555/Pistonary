@@ -92,3 +92,6 @@ export const sumCents = list => list.reduce((sum, e) => sum + (e.amountCents ?? 
 
 // Nur ein Jahr ohne jede Zahl: nichts zu zeigen.
 export const hasYearData = years => years.some(y => y.totalCents > 0 || y.liters > 0 || y.distanceKm != null);
+
+// Auswahl 'all' oder 'v:<Wert>'; gibt es den Wert nicht mehr, gilt wieder "Alle".
+export const validFilter = (filter, options) => (options.some(([v]) => filter === `v:${v}`) ? filter : 'all');
