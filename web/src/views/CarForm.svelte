@@ -22,18 +22,22 @@
 
   // Beim Bearbeiten wird ein Bild sofort gespeichert. Beim Anlegen wartet es
   // in pending, bis das Fahrzeug existiert.
-  let imageId = $state(null);
+  let imageVersion = $state(null);
   let pending = $state(null); // { blob, url }
   let imageBusy = $state(false);
   let imageError = $state('');
   let createdId = null; // angelegt, aber der Bild-Upload schlug fehl
-  const preview = $derived(pending?.url ?? carImageUrl({ id, imageId }));
+  const preview = $derived(pending?.url ?? carImageUrl({ id, imageVersion }));
 
+  let destroyed = false; // nach dem Verlassen keine Objekt-URL mehr anlegen
   function setPending(blob) {
     if (pending) URL.revokeObjectURL(pending.url);
-    pending = blob ? { blob, url: URL.createObjectURL(blob) } : null;
+    pending = blob && !destroyed ? { blob, url: URL.createObjectURL(blob) } : null;
   }
-  onDestroy(() => setPending(null));
+  onDestroy(() => {
+    destroyed = true;
+    setPending(null);
+  });
 
   async function pickImage(e) {
     const input = e.currentTarget;
@@ -45,7 +49,7 @@
     try {
       const blob = await shrinkImage(file);
       if (isNew) setPending(blob);
-      else imageId = (await api.upload(`/api/cars/${id}/image`, blob)).imageId;
+      else imageVersion = (await api.upload(`/api/cars/${id}/image`, blob)).imageVersion;
     } catch (err) {
       imageError = err.message;
     } finally {
@@ -60,7 +64,7 @@
     imageBusy = true;
     try {
       await api.del(`/api/cars/${id}/image`);
-      imageId = null;
+      imageVersion = null;
     } catch (err) {
       imageError = err.message;
     } finally {
@@ -74,7 +78,7 @@
       if (!isNew) {
         car = await api.get(`/api/cars/${id}`);
         f = toForm(car);
-        imageId = car.imageId;
+        imageVersion = car.imageVersion;
         title = `${car.manufacturer} ${car.model}`;
       }
       loaded = true;

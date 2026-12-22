@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
@@ -20,9 +19,15 @@ const (
 	tooLargeMsg = "Das Bild ist zu groß (höchstens 10 MB)."
 )
 
-// uploadSlot: Es liegt immer nur ein hochgeladenes Bild im Speicher. Wie lange
-// ein langsamer Upload den Platz hält, begrenzt das ReadTimeout des Servers.
-var uploadSlot = make(chan struct{}, 1)
+// bodySlots: Höchstens zwei hochgeladene Bilder liegen gleichzeitig im
+// Speicher; dekodiert wird ohnehin nur eines (images.Process).
+var bodySlots = make(chan struct{}, 2)
+
+var slotWait = 10 * time.Second
+
+// uploadTime ersetzt für den Upload die kurzen Fristen des Servers, damit auch
+// langsame Mobilfunkverbindungen durchkommen.
+const uploadTime = 2 * time.Minute
 
 func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.PathID(r, "id")
@@ -43,14 +48,12 @@ func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLargeMsg)
 		return
 	}
-	jpeg, err := readImage(w, r)
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLargeMsg)
-		return
-	}
-	if err != nil {
-		httpx.WriteAppError(w, err)
+	// Nicht jeder ResponseWriter kann das (Tests); dann gelten die alten Fristen.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(uploadTime))
+	_ = rc.SetWriteDeadline(time.Now().Add(uploadTime + 30*time.Second))
+	jpeg, ok := readImage(w, r)
+	if !ok {
 		return
 	}
 	c, err := h.Store.SetImage(r.Context(), userID(r), id, jpeg)
@@ -61,22 +64,49 @@ func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, c)
 }
 
-func readImage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+// readImage liest und verarbeitet das Bild; ok=false heißt, die Antwort ist
+// bereits geschrieben.
+func readImage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	wait := time.NewTimer(slotWait)
+	defer wait.Stop()
 	select {
-	case uploadSlot <- struct{}{}:
-		defer func() { <-uploadSlot }()
+	case bodySlots <- struct{}{}:
+		defer func() { <-bodySlots }()
+	case <-wait.C:
+		httpx.WriteError(w, http.StatusServiceUnavailable,
+			"Gerade wird ein anderes Bild verarbeitet. Bitte gleich noch einmal versuchen.")
+		return nil, false
 	case <-r.Context().Done():
-		return nil, r.Context().Err()
+		return nil, false
 	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+	data, err := readBody(w, r)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLargeMsg)
+		return nil, false
+	}
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return nil, err
-		}
-		return nil, apperr.Invalid("Das Bild wurde nicht vollständig übertragen.")
+		httpx.WriteError(w, http.StatusBadRequest, "Das Bild wurde nicht vollständig übertragen.")
+		return nil, false
 	}
-	return images.Process(data)
+	out, err := images.Process(data)
+	if err != nil {
+		httpx.WriteAppError(w, err)
+		return nil, false
+	}
+	return out, true
+}
+
+// readBody liest höchstens maxUpload Bytes, bei bekannter Länge ohne
+// Umkopieren. Die Länge hat putImage bereits begrenzt.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	body := http.MaxBytesReader(w, r.Body, maxUpload)
+	if r.ContentLength < 0 {
+		return io.ReadAll(body)
+	}
+	data := make([]byte, r.ContentLength)
+	_, err := io.ReadFull(body, data)
+	return data, err
 }
 
 func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +128,7 @@ func (h *Handler) getImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, apperr.ErrNotFound)
 		return
 	}
-	imageID, path, err := h.Store.Image(r.Context(), userID(r), id)
+	version, path, err := h.Store.Image(r.Context(), userID(r), id)
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return
@@ -114,10 +144,10 @@ func (h *Handler) getImage(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Nur die Adresse mit der aktuellen ID darf dauerhaft zwischengespeichert
-	// werden: Ein neues Bild bekommt eine neue ID und damit eine neue Adresse.
+	// Nur die Adresse mit der aktuellen Version darf dauerhaft zwischengespeichert
+	// werden: Ein neues Bild bekommt eine neue Version und damit eine neue Adresse.
 	cache := "no-cache"
-	if r.URL.Query().Get("v") == strconv.FormatInt(imageID, 10) {
+	if r.URL.Query().Get("v") == version {
 		cache = "private, max-age=31536000, immutable"
 	}
 	w.Header().Set("Cache-Control", cache)

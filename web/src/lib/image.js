@@ -9,10 +9,18 @@ export function fitSize(width, height, maxWidth = MAX_WIDTH, maxHeight = MAX_HEI
   return { width: Math.max(1, Math.round(width * f)), height: Math.max(1, Math.round(height * f)) };
 }
 
-// Die ID in der Adresse wechselt mit jedem neuen Bild, so zeigt der Browser
+export const NO_SIZE = 'Das Bild hat keine Breite oder Höhe und kann nicht verwendet werden.';
+
+// Zielgröße für das gelesene Bild; Bilder ohne Maße (z. B. manche SVGs) gehen nicht.
+export function targetSize({ width, height }) {
+  if (!(width > 0 && height > 0)) throw new Error(NO_SIZE);
+  return fitSize(width, height);
+}
+
+// Die Version in der Adresse wechselt mit jedem neuen Bild, so zeigt der Browser
 // sofort das neue und darf es dauerhaft zwischenspeichern.
 export function carImageUrl(car) {
-  return car?.imageId == null ? null : `/api/cars/${car.id}/image?v=${car.imageId}`;
+  return car?.imageVersion == null ? null : `/api/cars/${car.id}/image?v=${car.imageVersion}`;
 }
 
 // Speichert ein neu angelegtes Fahrzeug samt Bild. Scheitert nur der Upload,
@@ -59,7 +67,7 @@ export async function shrinkImage(file) {
   } catch {
     throw new Error(UNREADABLE);
   }
-  const { width, height } = fitSize(source.width, source.height);
+  const { width, height } = targetSize(source);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

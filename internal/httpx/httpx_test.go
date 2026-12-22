@@ -30,7 +30,7 @@ func TestJSONOnly(t *testing.T) {
 		{"PUT", "", 415},
 	}
 	for _, c := range cases {
-		req := httptest.NewRequest(c.method, "/x", strings.NewReader("{}"))
+		req := httptest.NewRequest(c.method, "/api/cars/1/image", strings.NewReader("{}"))
 		if c.ct != "" {
 			req.Header.Set("Content-Type", c.ct)
 		}

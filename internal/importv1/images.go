@@ -1,6 +1,7 @@
 package importv1
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -12,8 +13,8 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
-// Größer wird ein v1-Bild (Base64-Text) gar nicht erst geladen.
-const maxImageChars = 28 << 20
+// Größer wird ein v1-Bild (Base64-Text, gut 10 MB Bilddaten) gar nicht erst geladen.
+const maxImageChars = 14_000_000
 
 type stagedImage struct {
 	file string // leer bei dryRun oder Fehler
@@ -103,11 +104,12 @@ func decodeDataURL(s string) ([]byte, error) {
 		}
 		s = body
 	}
-	data, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
+	// Stückweise in einen passend großen Puffer, ohne weitere Kopie des Texts.
+	buf := bytes.NewBuffer(make([]byte, 0, base64.StdEncoding.DecodedLen(len(s))+bytes.MinRead))
+	if _, err := buf.ReadFrom(base64.NewDecoder(base64.StdEncoding, strings.NewReader(s))); err != nil {
 		return nil, errors.New("Kein gültiges Base64-Bild.")
 	}
-	return data, nil
+	return buf.Bytes(), nil
 }
 
 // importImages trägt die vorbereiteten Bilder ein. import_map (kind

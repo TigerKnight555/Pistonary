@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
@@ -45,11 +46,11 @@ func TestCarImageFlow(t *testing.T) {
 		return len(e)
 	}
 	var car struct {
-		ID      int64  `json:"id"`
-		ImageID *int64 `json:"imageId"`
+		ID           int64   `json:"id"`
+		ImageVersion *string `json:"imageVersion"`
 	}
 	cr := httpxtest.Call(t, h, "POST", "/api/cars", map[string]any{"manufacturer": "VW", "model": "Golf"}, a)
-	if cr.Code != 201 || !strings.Contains(cr.Body.String(), `"imageId":null`) {
+	if cr.Code != 201 || !strings.Contains(cr.Body.String(), `"imageVersion":null`) {
 		t.Fatalf("create: %d %s", cr.Code, cr.Body)
 	}
 	json.Unmarshal(cr.Body.Bytes(), &car)
@@ -93,12 +94,12 @@ func TestCarImageFlow(t *testing.T) {
 
 	rec := upload(h, path, "image/png", bytes.NewReader(pngb.Bytes()), a)
 	json.Unmarshal(rec.Body.Bytes(), &car)
-	if rec.Code != 200 || car.ImageID == nil || files() != 1 {
+	if rec.Code != 200 || car.ImageVersion == nil || len(*car.ImageVersion) != 16 || files() != 1 {
 		t.Fatalf("Upload: %d %s", rec.Code, rec.Body)
 	}
-	first := *car.ImageID
+	first := *car.ImageVersion
 
-	get := httpxtest.Call(t, h, "GET", fmt.Sprintf("%s?v=%d", path, first), nil, a)
+	get := httpxtest.Call(t, h, "GET", path+"?v="+first, nil, a)
 	if get.Code != 200 || get.Header().Get("Content-Type") != "image/jpeg" ||
 		get.Header().Get("X-Content-Type-Options") != "nosniff" ||
 		get.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
@@ -107,7 +108,7 @@ func TestCarImageFlow(t *testing.T) {
 	if _, err := jpeg.Decode(get.Body); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"", "?v=999"} {
+	for _, q := range []string{"", "?v=999", "?v=" + first[:8]} {
 		if cc := httpxtest.Call(t, h, "GET", path+q, nil, a).Header().Get("Cache-Control"); cc != "no-cache" {
 			t.Errorf("%q: %q", q, cc)
 		}
@@ -119,13 +120,13 @@ func TestCarImageFlow(t *testing.T) {
 		t.Errorf("Bild ohne Login: %d", rec.Code)
 	}
 
-	// Ersetzen: neue ID, alte Datei weg.
+	// Ersetzen: neue Version, alte Datei weg.
 	rec = upload(h, path, "image/jpeg", bytes.NewReader(jpg.Bytes()), a)
 	json.Unmarshal(rec.Body.Bytes(), &car)
-	if rec.Code != 200 || *car.ImageID <= first || files() != 1 {
+	if rec.Code != 200 || *car.ImageVersion == first || files() != 1 {
 		t.Fatalf("Ersetzen: %d %s, %d Dateien", rec.Code, rec.Body, files())
 	}
-	if body := httpxtest.Call(t, h, "GET", "/api/cars", nil, a).Body.String(); !strings.Contains(body, fmt.Sprintf(`"imageId":%d`, *car.ImageID)) {
+	if body := httpxtest.Call(t, h, "GET", "/api/cars", nil, a).Body.String(); !strings.Contains(body, `"imageVersion":"`+*car.ImageVersion+`"`) {
 		t.Errorf("Liste: %s", body)
 	}
 
@@ -141,5 +142,43 @@ func TestCarImageFlow(t *testing.T) {
 	upload(h, path, "image/jpeg", bytes.NewReader(jpg.Bytes()), a)
 	if rec := httpxtest.Call(t, h, "DELETE", carPath, nil, a); rec.Code != 204 || files() != 0 {
 		t.Fatalf("Fahrzeug löschen: %d, %d Dateien", rec.Code, files())
+	}
+}
+
+// Ein langsamer Upload darf länger dauern als das ReadTimeout des Servers.
+func TestSlowUploadExtendsDeadline(t *testing.T) {
+	db := storagetest.Open(t)
+	h := New(Deps{DB: db, Config: config.Config{AllowSignup: true, DataDir: t.TempDir()}})
+	a := register(t, h, "a@example.org")
+	httpxtest.Call(t, h, "POST", "/api/cars", map[string]any{"manufacturer": "VW", "model": "Golf"}, a)
+	srv := httptest.NewUnstartedServer(h)
+	srv.Config.ReadTimeout = 200 * time.Millisecond
+	srv.Config.WriteTimeout = 200 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+
+	var jpg bytes.Buffer
+	jpeg.Encode(&jpg, image.NewGray(image.Rect(0, 0, 50, 40)), nil)
+	body, w := io.Pipe()
+	go func() {
+		w.Write(jpg.Bytes()[:10])
+		time.Sleep(600 * time.Millisecond)
+		w.Write(jpg.Bytes()[10:])
+		w.Close()
+	}()
+	req, _ := http.NewRequest("PUT", srv.URL+"/api/cars/1/image", body)
+	req.ContentLength = int64(jpg.Len())
+	req.Header.Set("Content-Type", "image/jpeg")
+	for _, c := range a {
+		req.AddCookie(c)
+	}
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		msg, _ := io.ReadAll(res.Body)
+		t.Fatalf("%d %s", res.StatusCode, msg)
 	}
 }

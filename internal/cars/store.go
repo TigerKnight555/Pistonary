@@ -49,7 +49,7 @@ func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 const columns = `id, owner_id, manufacturer, model, year, power_ps, power_unit, fuel, transmission,
 	engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents, purchase_date,
 	purchase_price_cents, unrecorded_default, created_at,
-	(SELECT a.id FROM attachments a WHERE a.car_id = cars.id AND a.kind = 'car_image')`
+	(SELECT substr(a.file_name, 1, 16) FROM attachments a WHERE a.car_id = cars.id AND a.kind = 'car_image')`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -58,7 +58,7 @@ func scanCar(row scanner) (Car, error) {
 	err := row.Scan(&c.ID, &c.OwnerID, &c.Manufacturer, &c.Model, &c.Year, &c.PowerPS, &c.PowerUnit,
 		&c.Fuel, &c.Transmission, &c.EngineCCM, &c.MileageKm, &c.OdoUnit, &c.Plate, &c.Notes,
 		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents,
-		&c.UnrecordedDefault, &c.CreatedAt, &c.ImageID)
+		&c.UnrecordedDefault, &c.CreatedAt, &c.ImageVersion)
 	return c, err
 }
 

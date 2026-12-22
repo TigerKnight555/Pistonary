@@ -56,6 +56,9 @@ func (s *Store) replaceImage(ctx context.Context, carID int64, name string, size
 	if err != nil {
 		return nil, err
 	}
+	if err := rememberImageDecision(ctx, tx, carID); err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO attachments(car_id, kind, file_name, content_type, size_bytes)
 		VALUES(?, 'car_image', ?, 'image/jpeg', ?)`, carID, name, size); err != nil {
 		return nil, err
@@ -91,6 +94,9 @@ func (s *Store) DeleteImage(ctx context.Context, userID, carID int64) error {
 	if err != nil {
 		return err
 	}
+	if err := rememberImageDecision(ctx, tx, carID); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -98,21 +104,30 @@ func (s *Store) DeleteImage(ctx context.Context, userID, carID int64) error {
 	return nil
 }
 
-// Image liefert ID und Dateipfad des Fahrzeugbilds.
-func (s *Store) Image(ctx context.Context, userID, carID int64) (int64, string, error) {
+// rememberImageDecision hält für aus v1 übernommene Fahrzeuge fest, dass der
+// Benutzer über das Bild entschieden hat (new_id 0): Ein erneuter Import bringt
+// das alte Bild dann nicht zurück.
+func rememberImageDecision(ctx context.Context, tx *sql.Tx, carID int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO import_map(source, kind, old_id, new_id)
+		SELECT source, 'car_image', old_id, 0 FROM import_map WHERE kind = 'car' AND new_id = ?
+		ON CONFLICT DO UPDATE SET new_id = 0`, carID)
+	return err
+}
+
+// Image liefert Version und Dateipfad des Fahrzeugbilds.
+func (s *Store) Image(ctx context.Context, userID, carID int64) (string, string, error) {
 	if _, err := s.Access(ctx, userID, carID); err != nil {
-		return 0, "", err
+		return "", "", err
 	}
-	var id int64
-	var name string
+	var version, name string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, file_name FROM attachments WHERE car_id = ? AND kind = 'car_image'`, carID).Scan(&id, &name)
+		`SELECT substr(file_name, 1, 16), file_name FROM attachments WHERE car_id = ? AND kind = 'car_image'`, carID).Scan(&version, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", apperr.ErrNotFound
+		return "", "", apperr.ErrNotFound
 	}
 	if err != nil {
-		return 0, "", err
+		return "", "", err
 	}
 	path, err := s.Files.Path(name)
-	return id, path, err
+	return version, path, err
 }
