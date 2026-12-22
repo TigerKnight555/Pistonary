@@ -1,6 +1,7 @@
 <script>
   import { num, ps2kw } from '../../lib/format.js';
-  import { ICON } from '../../lib/icons.js';
+  import { carImageUrl } from '../../lib/image.js';
+  import CarImage from '../../components/CarImage.svelte';
   import { odometer, stepCar, swipeStep } from '../../lib/dashboard.js';
 
   // mileageKm = null, solange der Stand unbekannt ist.
@@ -29,7 +30,7 @@
     {#if many}<button type="button" class="icon-btn" aria-label="Vorheriges Fahrzeug" onclick={() => step(-1)}>◀</button>{:else}<span></span>{/if}
     <!-- Wischen ist eine Zusatzbedienung; die Tasten darunter und daneben bleiben. -->
     <div class="carcard" role="presentation" onpointerdown={down} onpointerup={up} onpointercancel={() => (start = null)}>
-      <div class="carimg" aria-hidden="true">{@html ICON.car}</div>
+      <CarImage src={carImageUrl(car)} alt={name(car)} />
       <div style="display:flex;flex-direction:column;gap:8px">
         <h2>{name(car)}</h2>
         <div class="row">

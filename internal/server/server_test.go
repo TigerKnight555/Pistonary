@@ -19,7 +19,7 @@ import (
 )
 
 func newServer(t *testing.T) http.Handler {
-	return New(Deps{DB: storagetest.Open(t), Config: config.Config{AllowSignup: true}})
+	return New(Deps{DB: storagetest.Open(t), Config: config.Config{AllowSignup: true, DataDir: t.TempDir()}})
 }
 
 func register(t *testing.T, h http.Handler, email string) []*http.Cookie {

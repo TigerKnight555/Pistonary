@@ -76,7 +76,7 @@ func count(t *testing.T, db *sql.DB, table string) int {
 
 func TestRunImportsUsersAndCars(t *testing.T) {
 	dst := storagetest.Open(t)
-	rep, err := Run(context.Background(), dst.DB, newV1(t), false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRunImportsUsersAndCars(t *testing.T) {
 
 func TestUnknownFuelAndImageWarn(t *testing.T) {
 	dst := storagetest.Open(t)
-	rep, err := Run(context.Background(), dst.DB, newV1(t), false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestLinksExistingUserCaseInsensitive(t *testing.T) {
 	if _, err := auth.NewStore(dst.DB).Register(context.Background(), "Anna Neu", "ANNA@example.org", "passwort123"); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(context.Background(), dst.DB, newV1(t), false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,10 +179,10 @@ func TestLinksExistingUserCaseInsensitive(t *testing.T) {
 func TestSecondRunIsIdempotent(t *testing.T) {
 	dst := storagetest.Open(t)
 	path := newV1(t)
-	if _, err := Run(context.Background(), dst.DB, path, false); err != nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), path, false); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(context.Background(), dst.DB, path, false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestSecondRunIsIdempotent(t *testing.T) {
 
 func TestDryRunWritesNothing(t *testing.T) {
 	dst := storagetest.Open(t)
-	rep, err := Run(context.Background(), dst.DB, newV1(t), true)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestCarWithoutUserIsSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.Close()
-	rep, err := Run(context.Background(), dst.DB, path, false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestCarWithoutUserIsSkipped(t *testing.T) {
 
 func TestImportedUserCanLoginWithV1Password(t *testing.T) {
 	dst := storagetest.Open(t)
-	if _, err := Run(context.Background(), dst.DB, newV1(t), false); err != nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), false); err != nil {
 		t.Fatal(err)
 	}
 	u, err := auth.NewStore(dst.DB).Authenticate(context.Background(), "anna@example.org", "geheim123")
@@ -252,11 +252,11 @@ func TestMissingTablesFailClearly(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.Close()
-	_, err := Run(context.Background(), dst.DB, path, false)
+	_, err := Run(context.Background(), dst.DB, testFiles(t), path, false)
 	if err == nil || !strings.Contains(err.Error(), "users") {
 		t.Fatalf("Fehler: %v", err)
 	}
-	if _, err := Run(context.Background(), dst.DB, filepath.Join(t.TempDir(), "gibts-nicht.sqlite"), false); err == nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), filepath.Join(t.TempDir(), "gibts-nicht.sqlite"), false); err == nil {
 		t.Fatal("fehlende Datei muss Fehler liefern")
 	}
 }

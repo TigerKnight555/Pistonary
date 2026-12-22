@@ -39,7 +39,7 @@ func TestRefuelingsImport(t *testing.T) {
 	for _, dateType := range []string{"datetime", "TEXT"} {
 		t.Run(dateType, func(t *testing.T) {
 			dst := storagetest.Open(t)
-			rep, err := Run(context.Background(), dst.DB, newV1WithRefuelings(t, dateType), false)
+			rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1WithRefuelings(t, dateType), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,10 +91,10 @@ func TestRefuelingsImport(t *testing.T) {
 func TestRefuelingsImportIdempotent(t *testing.T) {
 	dst := storagetest.Open(t)
 	path := newV1WithRefuelings(t, "datetime")
-	if _, err := Run(context.Background(), dst.DB, path, false); err != nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), path, false); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(context.Background(), dst.DB, path, false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,14 +109,14 @@ func TestRefuelingsImportIdempotent(t *testing.T) {
 
 func TestRefuelingsImportDryRunAndMissingTable(t *testing.T) {
 	dst := storagetest.Open(t)
-	if _, err := Run(context.Background(), dst.DB, newV1WithRefuelings(t, "datetime"), true); err != nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), newV1WithRefuelings(t, "datetime"), true); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, dst.DB, "refuelings"); n != 0 {
 		t.Fatalf("Probelauf hat geschrieben: %d", n)
 	}
 	// v1-Datenbank ohne Tabelle refueling: kein Fehler.
-	rep, err := Run(context.Background(), dst.DB, newV1(t), false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), newV1(t), false)
 	if err != nil || rep.RefuelingsImported != 0 {
 		t.Fatalf("ohne Tabelle: %+v %v", rep, err)
 	}

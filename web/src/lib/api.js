@@ -13,16 +13,16 @@ export function onUnauthorized(fn) {
 
 const AUTH_PROBES = ['/api/auth/me', '/api/auth/login'];
 
-// Alle Requests senden JSON; das Backend verlangt den Content-Type für
-// schreibende Requests (CSRF-Schutz).
-async function request(method, url, body) {
+// Das Backend verlangt für schreibende Requests den Content-Type JSON
+// (CSRF-Schutz); nur der Bild-Upload (file) sendet den Bildtyp.
+async function request(method, url, body, file) {
   let res;
   try {
     res = await fetch(url, {
       method,
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'Content-Type': file ? file.type : 'application/json' },
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch {
     throw new ApiError(0, 'Server nicht erreichbar.');
@@ -40,4 +40,5 @@ export const api = {
   post: (url, body = {}) => request('POST', url, body),
   put: (url, body) => request('PUT', url, body),
   del: url => request('DELETE', url),
+  upload: (url, file) => request('PUT', url, undefined, file),
 };
