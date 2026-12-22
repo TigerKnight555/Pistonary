@@ -57,7 +57,7 @@ button,input,select,textarea{font:inherit;color:inherit}
   .nav{position:fixed;inset:auto 0 0 0;height:auto;flex-direction:row;padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px));border-right:0;border-top:1px solid var(--line);z-index:20;gap:0}
   .nav .brandmark,.nav .spacer,.nav .who{display:none}
   .nav button{flex-direction:column;gap:2px;font-size:.72rem;padding:6px 2px;justify-content:center;text-align:center;min-height:48px}
-  .main{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
+  .main{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))} /* Platz für .fab (78px + 58px) */
   h1{font-size:1.45rem}
 }
 
@@ -108,9 +108,10 @@ label.f > span.req::after{content:" *";color:var(--bad)}
 .odo{display:inline-flex;gap:2px;font-family:var(--font-display);font-weight:600}
 .odo b{background:#1b1f1d;color:#f3f1e8;padding:2px 5px;border-radius:3px;min-width:1.2em;text-align:center;font-size:1.05rem}
 .odo b.dec{background:#f3f1e8;color:#1b1f1d;border:1px solid #1b1f1d}
-.dots{display:flex;gap:6px;justify-content:center;margin-top:8px}
-.dots button{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:var(--line);cursor:pointer}
-.dots button[aria-current="true"]{background:var(--brand);width:22px;border-radius:5px}
+.dots{display:flex;justify-content:center;margin-top:4px}
+.dots button{display:grid;place-items:center;min-width:28px;height:32px;border:0;padding:0 4px;background:none;cursor:pointer}
+.dots button::before{content:"";width:9px;height:9px;border-radius:5px;background:var(--line)}
+.dots button[aria-current="true"]::before{background:var(--brand);width:22px}
 @media (max-width:640px){
   .carcard{grid-template-columns:96px 1fr;gap:12px;padding:12px;align-items:start}.carcard .carimg{max-height:none!important}
   .carcard h2{font-size:1.25rem}.carcard .kpis{grid-column:1/-1;grid-template-columns:repeat(3,1fr);margin-top:0}.carcard .kpi .v{font-size:1.1rem}
@@ -122,7 +123,7 @@ label.f > span.req::after{content:" *";color:var(--bad)}
 }
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:12px}
 .kpi .v{font-family:var(--font-display);font-size:1.35rem;font-weight:600}
-@media (min-width:641px){.carcard .kpis{grid-column:2;margin-top:0}.carcard > .carimg{grid-row:span 2}}
+@media (min-width:641px){.carcard .kpis{grid-column:2;margin-top:0}.carcard:has(.kpis) > .carimg{grid-row:span 2}}
 
 /* Status widget */
 details.wid > summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px}

@@ -307,7 +307,11 @@ func Stations(refs []Refueling) []Station {
 	return out
 }
 
-// KmPerDay ist die mittlere Tagesstrecke über die Tankungen der letzten 12 Monate.
+// minKmPerDaySpan: kürzere Zeiträume sagen nichts über die Fahrleistung aus.
+const minKmPerDaySpan = 30
+
+// KmPerDay ist die mittlere Tagesstrecke über die Tankungen der letzten 12 Monate;
+// 0 = unbekannt (Tankungen über weniger als 30 Tage).
 func KmPerDay(refs []Refueling, today string) float64 {
 	start := addMonths(today, -12)
 	var f []Refueling
@@ -320,7 +324,7 @@ func KmPerDay(refs []Refueling, today string) float64 {
 		return 0
 	}
 	d := daysBetween(f[0].Date, f[len(f)-1].Date)
-	if d <= 0 {
+	if d < minKmPerDaySpan {
 		return 0
 	}
 	return (f[len(f)-1].MileageKm - f[0].MileageKm) / float64(d)

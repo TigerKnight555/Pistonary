@@ -110,6 +110,8 @@ type VisitInput struct {
 	Notes       string      `json:"notes"`
 	Items       []ItemInput `json:"items"`
 	Parts       []Part      `json:"parts"`
+	// TodoID: mit dem neuen Termin erledigte Vormerkung (nur beim Anlegen).
+	TodoID *int64 `json:"todoId,omitempty"`
 }
 
 type Item struct {

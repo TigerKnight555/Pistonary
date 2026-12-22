@@ -264,10 +264,12 @@ func TestKmPerDay(t *testing.T) {
 	rs := []Refueling{
 		ref(1, "2024-01-01", 40, 6000, 0), // zu alt
 		ref(2, "2026-01-01", 40, 6000, 10000),
-		ref(3, "2026-01-11", 40, 6000, 10500),
+		ref(3, "2026-01-31", 40, 6000, 11500),
 	}
 	near(t, "kmPerDay", KmPerDay(rs, "2026-02-01"), 50)
 	near(t, "zu wenig", KmPerDay(rs[:2], "2026-02-01"), 0)
+	short := []Refueling{ref(1, "2026-01-01", 40, 6000, 10000), ref(2, "2026-01-30", 40, 6000, 10500)}
+	near(t, "29 Tage", KmPerDay(short, "2026-02-01"), 0)
 	near(t, "leer", KmPerDay(nil, "2026-02-01"), 0)
 }
 

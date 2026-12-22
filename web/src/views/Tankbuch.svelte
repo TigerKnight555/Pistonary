@@ -2,6 +2,7 @@
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { carSelection } from '../lib/carSelection.svelte.js';
+  import { quick } from '../lib/quick.svelte.js';
   import CarSelect from '../components/CarSelect.svelte';
   import { num, eur, fdate, mileageLabelMi, MI } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
@@ -90,6 +91,7 @@
   $effect(() => {
     const id = carId;
     void version;
+    void quick.version;
     if (id != null) loadList(id);
   });
   $effect(() => {
@@ -97,6 +99,7 @@
     const v = view;
     const r = range;
     void version;
+    void quick.version;
     if (id != null) loadStats(id, v, r);
   });
 
@@ -194,7 +197,7 @@
     <div class="row">
       <span class="chip">Ø Verbrauch: <strong>{stats?.consumption != null ? `${num(stats.consumption, 2)} L/100 km` : '–'}</strong></span>
       <span class="chip">Ø Kosten: <strong>{stats?.costPer100 != null ? `${num(stats.costPer100, 2)} €/100 km` : '–'}</strong></span>
-      <span class="chip">Fahrleistung: <strong>{kmPerDay != null && kmPerDay > 0 ? `${num(kmPerDay, 1)} ${unit}/Tag` : '–'}</strong></span>
+      {#if kmPerDay != null && kmPerDay > 0}<span class="chip">Fahrleistung: <strong>{num(kmPerDay, 1)} {unit}/Tag</strong></span>{/if}
     </div>
 
     <section class="card">

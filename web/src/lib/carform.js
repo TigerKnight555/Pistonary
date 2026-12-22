@@ -1,11 +1,11 @@
 // Umwandlung zwischen Formularwerten (Strings, Anzeige-Einheiten) und API-Daten.
-import { parseDecimal, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
+import { parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
 
 export function emptyForm(year = new Date().getFullYear()) {
   return {
     manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
     engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
-    mileage: '', notes: '', unrecordedDefault: 'purchase',
+    mileage: '', notes: '', unrecordedDefault: 'purchase', tax: '', insurance: '',
   };
 }
 
@@ -25,6 +25,8 @@ export function toForm(car) {
     mileage: kmToOdo(car.mileageKm, car.odoUnit) ?? '',
     notes: car.notes,
     unrecordedDefault: car.unrecordedDefault,
+    tax: car.taxCents == null ? '' : car.taxCents / 100,
+    insurance: car.insuranceCents == null ? '' : car.insuranceCents / 100,
   };
 }
 
@@ -43,7 +45,7 @@ function powerToPs(v, unit, oldPs) {
 }
 
 // car: geladenes Fahrzeug beim Bearbeiten. Felder, die das Formular nicht
-// zeigt (Steuer, Versicherung, Kaufpreis), werden unverändert mitgeschickt.
+// zeigt (Kaufpreis), werden unverändert mitgeschickt.
 // Das Backend lehnt unbekannte Felder ab, daher nur eine feste Whitelist
 // (entspricht den JSON-Schlüsseln von cars.Input).
 export function toInput(form, car = null) {
@@ -60,8 +62,8 @@ export function toInput(form, car = null) {
     odoUnit: form.odoUnit,
     plate: String(form.plate).trim(),
     notes: form.notes,
-    taxCents: car?.taxCents ?? null,
-    insuranceCents: car?.insuranceCents ?? null,
+    taxCents: toCents(form.tax),
+    insuranceCents: toCents(form.insurance),
     purchaseDate: form.purchaseDate || null,
     purchasePriceCents: car?.purchasePriceCents ?? null,
     unrecordedDefault: form.unrecordedDefault || 'none',

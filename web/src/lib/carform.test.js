@@ -79,3 +79,11 @@ test('unrecordedDefault: neue Fahrzeuge "purchase", vorhandene bleiben beim Roun
     assert.equal(toInput(toForm(c), c).unrecordedDefault, mode);
   }
 });
+
+test('Steuer und Versicherung: Euro im Formular, Cent in der API', () => {
+  const f = { ...emptyForm(2026), tax: 120.55, insurance: null };
+  const input = toInput(f);
+  assert.equal(input.taxCents, 12055);
+  assert.equal(input.insuranceCents, null);
+  assert.equal(toForm({ ...input, unrecordedDefault: 'none' }).tax, 120.55);
+});
