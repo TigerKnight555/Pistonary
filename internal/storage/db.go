@@ -154,3 +154,18 @@ func (db *DB) BackupTo(path string) error {
 	_, err := db.Exec(`VACUUM INTO ?`, path)
 	return err
 }
+
+// LatestVersion ist die höchste Migrationsnummer, die dieses Programm kennt.
+func LatestVersion() int {
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		return 0
+	}
+	latest := 0
+	for _, e := range entries {
+		if v, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); err == nil && v > latest {
+			latest = v
+		}
+	}
+	return latest
+}
