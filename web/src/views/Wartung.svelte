@@ -1,0 +1,129 @@
+<script>
+  import { api } from '../lib/api.js';
+  import { go } from '../lib/router.svelte.js';
+  import { eur } from '../lib/format.js';
+  import { dist } from '../lib/maint.js';
+  import { store } from '../lib/storage.js';
+  import { carSelection } from '../lib/carSelection.svelte.js';
+  import PageHead from '../components/PageHead.svelte';
+  import CarSelect from '../components/CarSelect.svelte';
+  import MaintCards from './maint/MaintCards.svelte';
+  import MaintHistory from './maint/MaintHistory.svelte';
+  import VisitDialog from './maint/VisitDialog.svelte';
+  import TypesDialog from './maint/TypesDialog.svelte';
+  import IntervalsDialog from './maint/IntervalsDialog.svelte';
+
+  const VIEW_KEY = 'pistonary.wartung.view';
+
+  const sel = carSelection('wartung');
+  const car = $derived(sel.car);
+  const unit = $derived(car?.odoUnit === 'mi' ? 'mi' : 'km');
+
+  let overview = $state(null);
+  let error = $state('');
+  let view = $state(store.get(VIEW_KEY) === 'history' ? 'history' : 'cards');
+  let typeFilter = $state(null); // Art im Verlauf
+  // null | { kind: 'visit', visit, preTypeId } | { kind: 'types' } | { kind: 'intervals' }
+  let dlg = $state(null);
+
+  // Fahrzeugwechsel: nichts vom alten Fahrzeug stehen lassen.
+  let shownCar = null;
+  $effect.pre(() => {
+    const id = sel.carId;
+    if (id === shownCar) return;
+    shownCar = id;
+    overview = null;
+    dlg = null;
+    typeFilter = null;
+    error = '';
+  });
+
+  // Laufende Nummer: Antworten überholter Anfragen werden verworfen.
+  let seq = 0;
+  async function load(id) {
+    const s = ++seq;
+    try {
+      const data = await api.get(`/api/cars/${id}/maintenance`);
+      if (s !== seq) return;
+      overview = data;
+      error = '';
+    } catch (e) {
+      if (s === seq) error = e.message;
+    }
+  }
+  $effect(() => {
+    if (sel.carId != null) load(sel.carId);
+  });
+
+  function setView(v) {
+    view = v;
+    store.set(VIEW_KEY, v);
+  }
+  // Antwort einer Einstellungsänderung: komplette Übersicht des Fahrzeugs id
+  function apply(id, data) {
+    if (id !== sel.carId) return;
+    seq++;
+    overview = data;
+  }
+  const reload = () => load(sel.carId);
+  function saved() {
+    dlg = null;
+    reload();
+  }
+  const newVisit = (preTypeId = null) => (dlg = { kind: 'visit', visit: null, preTypeId });
+  function history(typeId) {
+    typeFilter = typeId;
+    setView('history');
+  }
+</script>
+
+<PageHead
+  title="Wartung"
+  sub={car ? `${car.manufacturer} ${car.model}${overview ? ` · Aktueller Stand ${dist(overview.currentMileageKm ?? 0, unit)} · Wartungskosten gesamt ${eur(overview.totalCents)}` : ''}` : ''}
+>
+  {#if car && overview}
+    <div class="seg">
+      <button type="button" aria-pressed={view === 'cards'} onclick={() => setView('cards')}>Karten</button>
+      <button type="button" aria-pressed={view === 'history'} onclick={() => setView('history')}>Verlauf</button>
+    </div>
+    <button class="btn" type="button" onclick={() => (dlg = { kind: 'types' })}>Arten auswählen</button>
+    <button class="btn" type="button" onclick={() => (dlg = { kind: 'intervals' })}>Intervalle</button>
+    <button class="btn primary" type="button" onclick={() => newVisit()}>Wartung erfassen</button>
+  {/if}
+</PageHead>
+
+{#if sel.error || error}<div class="errline">{sel.error || error}</div>{/if}
+
+{#if !sel.loaded}
+  <p class="muted">Wird geladen …</p>
+{:else if !car}
+  <div class="empty">
+    Du hast noch kein Fahrzeug. Lege zuerst eines an, dann kannst du Wartungen erfassen.
+    <div style="margin-top:12px"><button class="btn primary" type="button" onclick={() => go('/cars/new')}>Fahrzeug hinzufügen</button></div>
+  </div>
+{:else}
+  <CarSelect cars={sel.cars} value={car.id} onpick={sel.pick} />
+
+  {#if !overview}
+    {#if !error}<p class="muted">Wird geladen …</p>{/if}
+  {:else if view === 'cards'}
+    {#key car.id}
+      <MaintCards entries={overview.types} {unit} onnew={newVisit} onhistory={history} ontypes={() => (dlg = { kind: 'types' })} />
+    {/key}
+  {:else}
+    {#key car.id}
+      <MaintHistory
+        visits={overview.visits} entries={overview.types} {unit} bind:typeId={typeFilter}
+        onedit={visit => (dlg = { kind: 'visit', visit, preTypeId: null })}
+      />
+    {/key}
+  {/if}
+
+  {#if overview && dlg?.kind === 'visit'}
+    <VisitDialog {car} {overview} visit={dlg.visit} preTypeId={dlg.preTypeId} onsaved={saved} onclose={() => (dlg = null)} />
+  {:else if overview && dlg?.kind === 'types'}
+    <TypesDialog {car} entries={overview.types} onapply={apply} onclose={() => (dlg = null)} />
+  {:else if overview && dlg?.kind === 'intervals'}
+    <IntervalsDialog {car} entries={overview.types} onapply={apply} onreload={reload} oncar={sel.replace} onclose={() => (dlg = null)} />
+  {/if}
+{/if}
