@@ -82,7 +82,7 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 	if err := importCars(ctx, tx, carRows, &rep); err != nil {
 		return rep, err
 	}
-	if err := importRefuelings(ctx, tx, refRows, &rep); err != nil {
+	if err := importRefuelings(ctx, tx, carRows, refRows, &rep); err != nil {
 		return rep, err
 	}
 	if dryRun {
@@ -368,23 +368,66 @@ func berlinDate(v any, loc *time.Location) (string, bool) {
 	return t.UTC().In(loc).Format(time.DateOnly), true
 }
 
-func importRefuelings(ctx context.Context, tx *sql.Tx, rows []v1Refueling, rep *Report) error {
+// carProblem prüft ein zugeordnetes Fahrzeug, bevor Tankungen angehängt werden.
+// Ein leerer Text heißt: in Ordnung.
+func carProblem(ctx context.Context, tx *sql.Tx, carRows []v1Car, oldID, newID int64) (string, error) {
+	if newID == 0 {
+		return "wurde in v2 gelöscht", nil
+	}
+	const foreign = "ist einem Fahrzeug zugeordnet, das fehlt oder nicht zum v1-Besitzer gehört"
+	i := slices.IndexFunc(carRows, func(c v1Car) bool { return c.id.Int64 == oldID })
+	if i < 0 || !carRows[i].userID.Valid {
+		return foreign, nil
+	}
+	owner, ok, err := mapped(ctx, tx, "user", carRows[i].userID.Int64)
+	if err != nil || !ok {
+		return foreign, err
+	}
+	var actual int64
+	err = tx.QueryRowContext(ctx, `SELECT owner_id FROM cars WHERE id = ?`, newID).Scan(&actual)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && actual != owner) {
+		return foreign, nil
+	}
+	return "", err
+}
+
+func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Refueling, rep *Report) error {
 	loc, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		return fmt.Errorf("Zeitzone Europe/Berlin: %w", err)
 	}
+	problems := map[int64]string{} // je v1-Fahrzeug, einmal geprüft
+	skipped := map[int64]int{}
+	var bad []int64 // Reihenfolge für die Sammelwarnungen
 	for _, r := range rows {
+		car, carOK, err := mapped(ctx, tx, "car", r.carID.Int64)
+		if err != nil {
+			return err
+		}
+		if r.carID.Valid && carOK {
+			problem, checked := problems[r.carID.Int64]
+			if !checked {
+				if problem, err = carProblem(ctx, tx, carRows, r.carID.Int64, car); err != nil {
+					return err
+				}
+				problems[r.carID.Int64] = problem
+				if problem != "" {
+					bad = append(bad, r.carID.Int64)
+				}
+			}
+			if problem != "" {
+				skipped[r.carID.Int64]++
+				rep.RefuelingsSkipped++
+				continue
+			}
+		}
 		if _, ok, err := mapped(ctx, tx, "refueling", r.id.Int64); err != nil {
 			return err
 		} else if ok {
 			rep.RefuelingsSkipped++
 			continue
 		}
-		car, ok, err := mapped(ctx, tx, "car", r.carID.Int64)
-		if err != nil {
-			return err
-		}
-		if !r.carID.Valid || !ok {
+		if !r.carID.Valid || !carOK {
 			rep.warnf("Tankung %d übersprungen: Fahrzeug (v1-Fahrzeug %d) wurde nicht übernommen.", r.id.Int64, r.carID.Int64)
 			rep.RefuelingsSkipped++
 			continue
@@ -421,6 +464,9 @@ func importRefuelings(ctx context.Context, tx *sql.Tx, rows []v1Refueling, rep *
 			return err
 		}
 		rep.RefuelingsImported++
+	}
+	for _, id := range bad {
+		rep.warnf("v1-Fahrzeug %d %s: %d Tankung(en) übersprungen.", id, problems[id], skipped[id])
 	}
 	return nil
 }

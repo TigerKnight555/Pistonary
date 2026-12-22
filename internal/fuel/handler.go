@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -157,7 +158,16 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 // csvHeader ist die Kopfzeile des Exports.
-var csvHeader = []string{"Datum", "Liter", "Preis", "Kilometerstand", "Teiltankung", "Sorte", "Tankstelle", "Notiz"}
+var csvHeader = []string{"Datum", "Liter", "Preis", "Kilometerstand (km)", "Teiltankung", "Lücke", "Sorte", "Tankstelle", "Notiz"}
+
+// csvSafe verhindert, dass Tabellenprogramme einen Freitext als Formel ausführen.
+// Der CSV-Import im Frontend entfernt genau dieses Apostroph wieder.
+func csvSafe(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
 
 func deNum(v float64, decimals int) string {
 	return strings.Replace(strconv.FormatFloat(v, 'f', decimals, 64), ".", ",", 1)
@@ -193,8 +203,14 @@ func (h *Handler) exportCSV(w http.ResponseWriter, r *http.Request) {
 		if x.Partial {
 			partial = "ja"
 		}
+		missed := "Nein"
+		if x.Missed {
+			missed = "Ja"
+		}
+		// Höchstens 2 Nachkommastellen: genau 3 läse der Import beim km-Stand als Tausendertrenner.
+		km := math.Round(x.MileageKm*100) / 100
 		_ = cw.Write([]string{germanDate(x.Date), deNum(x.Liters, 2), deNum(float64(x.PriceCents)/100, 2),
-			deNum(x.MileageKm, -1), partial, x.Grade, x.Station, x.Notes})
+			deNum(km, -1), partial, missed, csvSafe(x.Grade), csvSafe(x.Station), csvSafe(x.Notes)})
 	}
 	cw.Flush()
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

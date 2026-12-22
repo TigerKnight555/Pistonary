@@ -317,3 +317,17 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 }
+
+func TestMileageAvgPerPeriodNumeric(t *testing.T) {
+	st, err := Compute([]Refueling{
+		ref(1, "2026-01-01", 40, 6000, 1000),
+		ref(2, "2026-04-11", 40, 6000, 3000),
+	}, "mileage", "all", "2026-05-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Period != "year" || st.AvgPerPeriodKm == nil {
+		t.Fatalf("Stats: %+v", st)
+	}
+	near(t, "avgPerPeriodKm", *st.AvgPerPeriodKm, 7305)
+}

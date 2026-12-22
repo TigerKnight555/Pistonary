@@ -181,17 +181,40 @@ func TestFuelStatsAndCSV(t *testing.T) {
 		t.Fatalf("csv Header: %d %v", csv.Code, csv.Header())
 	}
 	lines := strings.Split(strings.TrimSpace(strings.TrimPrefix(csv.Body.String(), "\xef\xbb\xbf")), "\r\n")
-	if lines[0] != "Datum;Liter;Preis;Kilometerstand;Teiltankung;Sorte;Tankstelle;Notiz" || len(lines) != 4 {
+	if lines[0] != "Datum;Liter;Preis;Kilometerstand (km);Teiltankung;Lücke;Sorte;Tankstelle;Notiz" || len(lines) != 4 {
 		t.Fatalf("csv: %q", lines)
 	}
-	if lines[2] != `10.01.2026;30,00;43,50;1500;nein;Super E10;Jet;"mit; Semikolon"` {
+	if lines[2] != `10.01.2026;30,00;43,50;1500;nein;Nein;Super E10;Jet;"mit; Semikolon"` {
 		t.Fatalf("csv Zeile: %q", lines[2])
 	}
-	if lines[3] != "20.01.2026;20,00;30,00;1700;ja;;;" {
+	if lines[3] != "20.01.2026;20,00;30,00;1700;ja;Nein;;;" {
 		t.Fatalf("csv Teiltankung: %q", lines[3])
 	}
 	other := register(t, h, "b@example.org")
 	if rec := httpxtest.Call(t, h, "GET", fmt.Sprintf("/api/cars/%d/refuelings.csv", car), nil, other); rec.Code != 404 {
 		t.Errorf("fremder CSV-Export: %d", rec.Code)
+	}
+}
+
+func TestCSVFormulaInjectionMissedAndMileage(t *testing.T) {
+	h := newServer(t)
+	a := register(t, h, "a@example.org")
+	car := createCar(t, h, a)
+	items := []any{
+		map[string]any{"date": "2026-01-01", "liters": 40, "priceCents": 6000, "mileageKm": 1609.344, "missed": true,
+			"grade": "=1+1", "station": "+49", "notes": "@x"},
+		map[string]any{"date": "2026-01-02", "liters": 40, "priceCents": 6000, "mileageKm": 1700, "grade": "-5", "station": "A=B", "notes": "'=y"},
+	}
+	if rec := httpxtest.Call(t, h, "POST", fmt.Sprintf("/api/cars/%d/refuelings/batch", car), map[string]any{"items": items}, a); rec.Code != 201 {
+		t.Fatal(rec.Body)
+	}
+	body := httpxtest.Call(t, h, "GET", fmt.Sprintf("/api/cars/%d/refuelings.csv", car), nil, a).Body.String()
+	for _, want := range []string{
+		"01.01.2026;40,00;60,00;1609,34;nein;Ja;'=1+1;'+49;'@x\r\n",
+		"02.01.2026;40,00;60,00;1700;nein;Nein;'-5;A=B;'=y\r\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("fehlt %q in %q", want, body)
+		}
 	}
 }

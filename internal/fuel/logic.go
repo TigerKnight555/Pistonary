@@ -126,13 +126,16 @@ type Station struct {
 }
 
 type Stats struct {
-	Points      []Point   `json:"points"`
-	Avg         *float64  `json:"avg"`
-	AvgLabel    string    `json:"avgLabel"`
-	Consumption *float64  `json:"consumption"` // L/100 km über alle Segmente
-	CostPer100  *float64  `json:"costPer100"`  // € je 100 km über alle Segmente
-	Stations    []Station `json:"stations"`
-	KmPerDay    float64   `json:"kmPerDay"`
+	Points   []Point  `json:"points"`
+	Avg      *float64 `json:"avg"`
+	AvgLabel string   `json:"avgLabel"`
+	// Nur mileage: Zahlenwert zu AvgLabel, damit das Frontend in Meilen formatieren kann.
+	AvgPerPeriodKm *float64  `json:"avgPerPeriodKm"`
+	Period         string    `json:"period"`      // "month", "year" oder ""
+	Consumption    *float64  `json:"consumption"` // L/100 km über alle Segmente
+	CostPer100     *float64  `json:"costPer100"`  // € je 100 km über alle Segmente
+	Stations       []Station `json:"stations"`
+	KmPerDay       float64   `json:"kmPerDay"`
 }
 
 func ValidView(v string) bool  { return slices.Contains(Views, v) }
@@ -155,6 +158,11 @@ func Compute(refs []Refueling, view, rng, today string) (Stats, error) {
 		KmPerDay:    KmPerDay(rs, today),
 	}
 	st.Points, st.Avg, st.AvgLabel = Points(rs, view, rng, today)
+	if view == "mileage" {
+		if v, period, ok := perPeriod(st.Points); ok {
+			st.AvgPerPeriodKm, st.Period = &v, period
+		}
+	}
 	return st, nil
 }
 
@@ -240,17 +248,32 @@ func Points(refs []Refueling, view, rng, today string) (pts []Point, avg *float6
 		a := sum / float64(len(pts))
 		avg = &a
 	}
-	if view == "mileage" && len(f) > 1 {
-		dd := math.Max(1, float64(daysBetween(f[0].Date, f[len(f)-1].Date)))
-		perDay := (f[len(f)-1].MileageKm - f[0].MileageKm) / dd
-		avg = nil
-		if dd <= 62 {
-			avgLabel = "Ø " + formatInt(perDay*30.44) + " km/Monat"
-		} else {
-			avgLabel = "Ø " + formatInt(perDay*365.25) + " km/Jahr"
+	if view == "mileage" {
+		if v, period, ok := perPeriod(pts); ok {
+			avg = nil
+			unit := " km/Jahr"
+			if period == "month" {
+				unit = " km/Monat"
+			}
+			avgLabel = "Ø " + formatInt(v) + unit
 		}
 	}
 	return
+}
+
+// perPeriod ist die Fahrleistung in km je Monat (bis 62 Tage Spanne) oder je Jahr,
+// aus den Punkten der Kilometerstand-Ansicht.
+func perPeriod(pts []Point) (v float64, period string, ok bool) {
+	if len(pts) < 2 {
+		return 0, "", false
+	}
+	first, last := pts[0], pts[len(pts)-1]
+	dd := math.Max(1, float64(daysBetween(first.Date, last.Date)))
+	perDay := (last.Value - first.Value) / dd
+	if dd <= 62 {
+		return perDay * 30.44, "month", true
+	}
+	return perDay * 365.25, "year", true
 }
 
 // Stations vergleicht Tankstellen nach durchschnittlichem Literpreis (günstigste zuerst).
