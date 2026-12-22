@@ -56,7 +56,7 @@ button,input,select,textarea{font:inherit;color:inherit}
   .shell{grid-template-columns:1fr}
   .nav{position:fixed;inset:auto 0 0 0;height:auto;flex-direction:row;padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px));border-right:0;border-top:1px solid var(--line);z-index:20;gap:0}
   .nav .brandmark,.nav .spacer,.nav .who{display:none}
-  .nav button{flex-direction:column;gap:2px;font-size:.72rem;padding:6px 2px;justify-content:center;text-align:center;min-height:48px}
+  .nav button{flex-direction:column;min-width:0;gap:2px;font-size:.72rem;padding:6px 2px;justify-content:center;text-align:center;min-height:48px}
   .main{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))} /* Platz für .fab (78px + 58px) */
   h1{font-size:1.45rem}
 }
@@ -163,6 +163,7 @@ tbody tr:hover{background:var(--surface-2)}
 .only-wide{display:block} .only-narrow{display:none}
 @media (max-width:760px){.only-wide{display:none}.only-narrow{display:block}}
 .swl{display:flex;flex-direction:column;gap:8px}
+@media (min-width:761px){.swl.only-narrow{display:none}} /* .swl würde .only-narrow sonst überstimmen */
 .sw{position:relative;border-radius:var(--r);overflow:hidden;background:var(--bad)}
 .sw .del{position:absolute;inset:0 0 0 auto;width:120px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .sw .face{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;touch-action:pan-y;transition:transform .18s}
