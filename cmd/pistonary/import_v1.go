@@ -51,6 +51,8 @@ func runImportV1(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "Fahrzeuge: %d übernommen, %d übersprungen\n", rep.CarsImported, rep.CarsSkipped)
 	fmt.Fprintf(out, "Tankungen: %d übernommen, %d übersprungen\n", rep.RefuelingsImported, rep.RefuelingsSkipped)
 	fmt.Fprintf(out, "Wartungen: %d übernommen, %d übersprungen\n", rep.VisitsImported, rep.VisitsSkipped)
+	fmt.Fprintf(out, "Ereignisse: %d übernommen, %d übersprungen\n", rep.EventsImported, rep.EventsSkipped)
+	fmt.Fprintf(out, "Sonstige Kosten: %d übernommen, %d übersprungen\n", rep.ExpensesImported, rep.ExpensesSkipped)
 	fmt.Fprintf(out, "Bilder: %d übernommen, %d übersprungen\n", rep.ImagesImported, rep.ImagesSkipped)
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(out, "Warnung: %s\n", w)

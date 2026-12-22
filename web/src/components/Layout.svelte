@@ -11,6 +11,7 @@
     { path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] },
     { path: '/wartung', label: 'Wartung', icon: ICON.maint, also: [] },
     { path: '/tankbuch', label: 'Tankbuch', icon: ICON.manage, also: [] },
+    { path: '/kosten', label: 'Kosten', icon: ICON.costs, also: [] },
     ...(user.isAdmin ? [{ path: '/system', label: 'System', icon: ICON.settings, also: [] }] : []),
   ]);
 

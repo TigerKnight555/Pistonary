@@ -21,6 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/TigerKnight555/Pistonary/internal/cars"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
@@ -31,6 +32,8 @@ type Report struct {
 	RefuelingsImported, RefuelingsSkipped                int
 	VisitsImported, VisitsSkipped                        int // Wartungen
 	ImagesImported, ImagesSkipped                        int // Fahrzeugbilder
+	EventsImported, EventsSkipped                        int
+	ExpensesImported, ExpensesSkipped                    int // v1: investments
 	Warnings                                             []string
 }
 
@@ -80,6 +83,11 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, fmt.Errorf("v1-Wartungen lesen: %w", err)
 	}
 
+	logRows, err := readLogbook(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Ereignisse und Ausgaben lesen: %w", err)
+	}
+
 	staged, err := stageImages(ctx, dst, src, files, carRows, dryRun)
 	// Räumt alles weg, was am Ende nicht in der Datenbank steht.
 	defer staged.discard(files)
@@ -103,6 +111,12 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, err
 	}
 	if err := importMaintenance(ctx, tx, carRows, maint, &rep); err != nil {
+		return rep, err
+	}
+	if err := importEvents(ctx, tx, carRows, logRows.events, &rep); err != nil {
+		return rep, err
+	}
+	if err := importExpenses(ctx, tx, carRows, logRows.investments, &rep); err != nil {
 		return rep, err
 	}
 	if err := importImages(ctx, tx, carRows, staged, &rep); err != nil {
@@ -167,8 +181,9 @@ type v1Car struct {
 	id, userID                                            sql.NullInt64
 	manufacturer, model, transmission, plate, fuel, notes sql.NullString
 	powerUnit, mileageUnit                                sql.NullString
-	year, power, engineSize, mileage, imageLen            sql.NullInt64
-	tax, insurance                                        sql.NullFloat64
+	imageLen                                              sql.NullInt64
+	// Zahlenspalten als float: SQLite speichert auch in INTEGER-Spalten Brüche.
+	year, power, engineSize, mileage, tax, insurance sql.NullFloat64
 }
 
 func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
@@ -289,7 +304,7 @@ func importCars(ctx context.Context, tx *sql.Tx, rows []v1Car, rep *Report) erro
 		trans := keepKnown(rep, c.id.Int64, label, "Getriebe", c.transmission.String, cars.Transmissions)
 		var mileage any
 		if c.mileage.Valid {
-			mileage = float64(c.mileage.Int64)
+			mileage = c.mileage.Float64
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO cars(owner_id, manufacturer, model, year, power_ps, power_unit,
 			fuel, transmission, engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents)
@@ -321,11 +336,12 @@ func keepKnown(rep *Report, id int64, label, what, val string, allowed []string)
 	return ""
 }
 
-func nullInt(n sql.NullInt64) any {
+// nullInt rundet auf ganze Zahlen.
+func nullInt(n sql.NullFloat64) any {
 	if !n.Valid {
 		return nil
 	}
-	return n.Int64
+	return int64(math.Round(n.Float64))
 }
 
 func cents(f sql.NullFloat64) any {
@@ -336,11 +352,11 @@ func cents(f sql.NullFloat64) any {
 }
 
 type v1Refueling struct {
-	id, carID, mileage sql.NullInt64
-	date               any // je nach Spaltentyp string oder time.Time
-	amount, price      sql.NullFloat64
-	partial            sql.NullBool
-	notes              sql.NullString
+	id, carID              sql.NullInt64
+	date                   any // je nach Spaltentyp string oder time.Time
+	amount, price, mileage sql.NullFloat64
+	partial                sql.NullBool
+	notes                  sql.NullString
 }
 
 // readRefuelings liest die v1-Tankungen; fehlt die Tabelle, gibt es nichts zu importieren.
@@ -445,10 +461,13 @@ func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v
 		switch {
 		case !ok:
 			rep.warnf("Tankung %d übersprungen: Datum %v nicht lesbar.", r.id.Int64, r.date)
+		case !dates.InRange(date, dates.NextYear):
+			rep.warnf("Tankung %d übersprungen: Datum %s liegt außerhalb des gültigen Bereichs.", r.id.Int64, date)
+			ok = false
 		case !r.amount.Valid || r.amount.Float64 <= 0:
 			rep.warnf("Tankung %d übersprungen: Menge fehlt oder ist nicht positiv.", r.id.Int64)
 			ok = false
-		case !r.mileage.Valid || r.mileage.Int64 < 0:
+		case !r.mileage.Valid || r.mileage.Float64 < 0:
 			rep.warnf("Tankung %d übersprungen: Kilometerstand fehlt oder ist negativ.", r.id.Int64)
 			ok = false
 		case r.price.Valid && r.price.Float64 < 0:
@@ -461,7 +480,7 @@ func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km, partial, notes)
 			VALUES(?, ?, ?, ?, ?, ?, ?)`, car, date, r.amount.Float64, int64(math.Round(r.price.Float64*100)),
-			float64(r.mileage.Int64), r.partial.Valid && r.partial.Bool, strings.TrimSpace(r.notes.String))
+			r.mileage.Float64, r.partial.Valid && r.partial.Bool, strings.TrimSpace(r.notes.String))
 		if err != nil {
 			return fmt.Errorf("Tankung %d anlegen: %w", r.id.Int64, err)
 		}

@@ -92,7 +92,7 @@ Die v1-Datenbank hatte strukturelle Fehler, die v2 vermeidet:
 | `visit_items` | Position eines Termins: `type_id` (FK), Kosten (Cent), Reifensaison (nur Reifenwechsel; `tire_set_id` folgt mit Phase 7), Titel (nur „Sonstiges“), Öl-Spezifikation/Menge/Norm (nur Ölwechsel), manuelle Fälligkeit (Datum/km), Notiz | 4 |
 | `visit_parts` | verbautes Teil: Name, Nummer, Preis (Cent) | 4 |
 | `todos` | Vormerkung: Titel, `type_id` (optional), bis, Notiz | 5 |
-| `events` | Ereignis: Titel, Typ, Datum, km, Kosten (Cent), Beschreibung | 6 |
+| `events` | Ereignis: Titel, Typ, Datum, km, Kosten (Cent), Beschreibung, Notiz | 6 |
 | `expenses` | sonstige Kosten: Datum, Beschreibung, Kategorie, Betrag (Cent), Notiz | 6 |
 | `tire_sets` | Reifensatz: Name, Saison, Größe, Marke, DOT, Profil + Messdatum, Lagerort, km vor Erfassung | 7 |
 | `catalog_parts` + `catalog_part_numbers` | Teilekatalog: Name, `type_id`, OEM-Nr.; Alternativnummern als eigene Zeilen (Marke, Nummer) | 7 |
@@ -161,8 +161,8 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 | `maintenance` | `visits` + `visit_items` (je Eintrag ein Termin mit einer Position) | `type` 1:1 (gleiche 22 Schlüssel; Altschlüssel `engine_oil`/`oil_filter`→`oil_change`), `lastPerformed`→Datum, `lastMileage`→km, `cost`→Cent, Reifentyp aus dem Namen („Reifenwechsel auf Winterreifen"). `nextDue`/`intervalMonths` usw. werden **nicht** übernommen, v2 rechnet selbst |
 | `maintenance_types` (`is_standard = 0`) | `maintenance_types` mit `user_id` | Standardarten nicht übernehmen (in v2 per Migration vorhanden), v1-Standardarten über ihren Namen auf die v2-Schlüssel abbilden |
 | `car_maintenance_intervals` | `car_maintenance_settings` | `is_active` → aktiv/deaktiviert, gesetzte Intervalle → `interval_custom`, Typ über `maintenance_types.name` zuordnen (auch ohne Klammerzusatz); vorhandene v2-Einstellungen bleiben |
-| `investments` | `expenses` | `amount` (€)→Cent, Kategorie, Notizen |
-| `car_event` | `events` | Typ-Schlüssel sind gleich bzw. Teilmenge, `cost`→Cent |
+| `investments` | `expenses` | `amount` (€)→Cent, `date` wie Tankungen (Europe/Berlin), Beschreibung, Kategorie, Notizen |
+| `car_event` | `events` | Typ-Schlüssel sind Teilmenge von v2 (unbekannte → `other` mit Warnung), reines Datum ohne Umrechnung, `cost`→Cent, `mileage`→km, Beschreibung, Notizen |
 | `piston` | – | nicht übernommen (Altlast ohne Bezug zu Autos) |
 
 **Nicht übernehmbar** (lag in v1 nur im Browser-`localStorage`): Farben, Dunkelmodus, Statistik-Optionen

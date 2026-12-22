@@ -8,6 +8,7 @@
   import CarForm from './views/CarForm.svelte';
   import Tankbuch from './views/Tankbuch.svelte';
   import Wartung from './views/Wartung.svelte';
+  import Kosten from './views/Kosten.svelte';
   import System from './views/System.svelte';
   import Dashboard from './views/Dashboard.svelte';
 
@@ -54,6 +55,8 @@
       <Tankbuch />
     {:else if route.path === '/wartung' || route.path.startsWith('/wartung/')}
       <Wartung />
+    {:else if route.path === '/kosten' || route.path.startsWith('/kosten/')}
+      <Kosten />
     {:else if route.path === '/system' && user.isAdmin}
       <System />
     {:else if route.path === '/garage'}

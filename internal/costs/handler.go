@@ -19,6 +19,7 @@ type Handler struct {
 
 func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/cars/{id}/costs", require(http.HandlerFunc(h.get)))
+	mux.Handle("GET /api/cars/{id}/costs/years", require(http.HandlerFunc(h.years)))
 }
 
 // today ist das heutige Kalenderdatum in Deutschland.
@@ -51,6 +52,21 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	u, _ := auth.UserFrom(r.Context())
 	out, err := h.Store.Summary(r.Context(), u.ID, carID, months, h.today())
+	if err != nil {
+		httpx.WriteAppError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) years(w http.ResponseWriter, r *http.Request) {
+	carID, ok := httpx.PathID(r, "id")
+	if !ok {
+		httpx.WriteAppError(w, apperr.ErrNotFound)
+		return
+	}
+	u, _ := auth.UserFrom(r.Context())
+	out, err := h.Store.Years(r.Context(), u.ID, carID, h.today())
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return

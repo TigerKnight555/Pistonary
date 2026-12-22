@@ -4,9 +4,9 @@ package fuel
 import (
 	"math"
 	"strings"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 // Input sind die vom Benutzer änderbaren Felder einer Tankung.
@@ -34,8 +34,8 @@ func (in *Input) Normalize() error {
 	in.Grade = strings.TrimSpace(in.Grade)
 	in.Station = strings.TrimSpace(in.Station)
 	in.Notes = strings.TrimSpace(in.Notes)
-	if _, err := time.Parse(time.DateOnly, in.Date); err != nil {
-		return apperr.Invalid("Das Datum muss im Format JJJJ-MM-TT angegeben werden.")
+	if err := dates.Check("Das Datum", in.Date, dates.NextYear); err != nil {
+		return err
 	}
 	switch {
 	case !finite(in.Liters) || in.Liters <= 0:
