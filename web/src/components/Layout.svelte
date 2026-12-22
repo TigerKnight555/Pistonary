@@ -4,9 +4,10 @@
 
   let { user, onLogout, children } = $props();
 
-  // Weitere Bereiche (Dashboard, Wartung, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
+  // Weitere Bereiche (Dashboard, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
   const nav = $derived([
     { path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] },
+    { path: '/wartung', label: 'Wartung', icon: ICON.maint, also: [] },
     { path: '/tankbuch', label: 'Tankbuch', icon: ICON.manage, also: [] },
     ...(user.isAdmin ? [{ path: '/system', label: 'System', icon: ICON.settings, also: [] }] : []),
   ]);

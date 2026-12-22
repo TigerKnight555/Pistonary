@@ -31,7 +31,10 @@ func WriteError(w http.ResponseWriter, status int, msg string) {
 // werden geloggt und nur allgemein gemeldet.
 func WriteAppError(w http.ResponseWriter, err error) {
 	var ve apperr.ValidationError
+	var ce apperr.ConflictError
 	switch {
+	case errors.As(err, &ce):
+		WriteError(w, http.StatusConflict, ce.Msg)
 	case errors.As(err, &ve):
 		WriteError(w, http.StatusBadRequest, ve.Msg)
 	case errors.Is(err, apperr.ErrNotFound):

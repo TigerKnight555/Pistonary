@@ -1,0 +1,377 @@
+package maint
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
+)
+
+// Store liest und schreibt Wartungsdaten. Fahrzeugzugriffe werden geprüft, bevor
+// eine Transaktion geöffnet wird; alle Zeilen werden vollständig gelesen, bevor
+// die nächste Abfrage beginnt (es gibt nur eine DB-Verbindung).
+type Store struct {
+	db   *sql.DB
+	cars *cars.Store
+}
+
+func NewStore(db *sql.DB, c *cars.Store) *Store { return &Store{db: db, cars: c} }
+
+// query liest alle Zeilen einer Abfrage.
+func query(ctx context.Context, db *sql.DB, scan func(*sql.Rows) error, q string, args ...any) error {
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Types liefert die Standardarten und die eigenen Arten des Benutzers.
+func (s *Store) Types(ctx context.Context, userID int64) ([]Type, error) {
+	out := []Type{}
+	err := query(ctx, s.db, func(r *sql.Rows) error {
+		var t Type
+		err := r.Scan(&t.ID, &t.Key, &t.Label, &t.Group, &t.IntervalKm, &t.IntervalMonths, &t.Custom)
+		out = append(out, t)
+		return err
+	}, `SELECT id, key, label, grp, interval_km, interval_months, user_id IS NOT NULL FROM maintenance_types
+		WHERE user_id IS NULL OR user_id = ? ORDER BY user_id IS NOT NULL, sort_order, id`, userID)
+	return out, err
+}
+
+func (s *Store) typeMap(ctx context.Context, userID int64) (map[int64]Type, error) {
+	list, err := s.Types(ctx, userID)
+	m := make(map[int64]Type, len(list))
+	for _, t := range list {
+		m[t.ID] = t
+	}
+	return m, err
+}
+
+func checkLabel(types []Type, label string, ownID int64) error {
+	if slices.ContainsFunc(types, func(t Type) bool { return t.ID != ownID && strings.EqualFold(t.Label, label) }) {
+		return apperr.Invalid("Eine Wartungsart mit diesem Namen gibt es schon.")
+	}
+	return nil
+}
+
+func (s *Store) CreateType(ctx context.Context, userID int64, in TypeInput) (Type, error) {
+	if err := in.Normalize(); err != nil {
+		return Type{}, err
+	}
+	types, err := s.Types(ctx, userID)
+	if err != nil {
+		return Type{}, err
+	}
+	if err := checkLabel(types, in.Label, 0); err != nil {
+		return Type{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Type{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO maintenance_types(key, label, grp, interval_km, interval_months, sort_order, user_id)
+		VALUES('', ?, ?, ?, ?, 1000, ?)`, in.Label, CustomGroup, in.IntervalKm, in.IntervalMonths, userID)
+	if err != nil {
+		return Type{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Type{}, err
+	}
+	key := fmt.Sprintf("custom_%d", id)
+	if _, err := tx.ExecContext(ctx, `UPDATE maintenance_types SET key = ? WHERE id = ?`, key, id); err != nil {
+		return Type{}, err
+	}
+	return Type{ID: id, Key: key, Label: in.Label, Group: CustomGroup, IntervalKm: in.IntervalKm,
+		IntervalMonths: in.IntervalMonths, Custom: true}, tx.Commit()
+}
+
+// ownType liefert eine eigene Art; Standard- und fremde Arten gelten als nicht vorhanden.
+func (s *Store) ownType(ctx context.Context, userID, id int64) (Type, []Type, error) {
+	types, err := s.Types(ctx, userID)
+	if err != nil {
+		return Type{}, nil, err
+	}
+	i := slices.IndexFunc(types, func(t Type) bool { return t.ID == id && t.Custom })
+	if i < 0 {
+		return Type{}, nil, apperr.ErrNotFound
+	}
+	return types[i], types, nil
+}
+
+func (s *Store) UpdateType(ctx context.Context, userID, id int64, in TypeInput) (Type, error) {
+	t, types, err := s.ownType(ctx, userID, id)
+	if err != nil {
+		return Type{}, err
+	}
+	if err := in.Normalize(); err != nil {
+		return Type{}, err
+	}
+	if err := checkLabel(types, in.Label, id); err != nil {
+		return Type{}, err
+	}
+	t.Label, t.IntervalKm, t.IntervalMonths = in.Label, in.IntervalKm, in.IntervalMonths
+	_, err = s.db.ExecContext(ctx, `UPDATE maintenance_types SET label = ?, interval_km = ?, interval_months = ? WHERE id = ?`,
+		t.Label, t.IntervalKm, t.IntervalMonths, id)
+	return t, err
+}
+
+func (s *Store) DeleteType(ctx context.Context, userID, id int64) error {
+	if _, _, err := s.ownType(ctx, userID, id); err != nil {
+		return err
+	}
+	var used int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM visit_items WHERE type_id = ?`, id).Scan(&used); err != nil {
+		return err
+	}
+	if used > 0 {
+		return apperr.Conflict("Diese Wartungsart wird in Einträgen verwendet und kann nicht gelöscht werden.")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// new_id 0 = "in v2 gelöscht", damit ein v1-Re-Import die Art nicht mit einer
+	// später neu vergebenen ID verwechselt oder wieder anlegt.
+	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind LIKE 'maint_type:%' AND new_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM maintenance_types WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// carType prüft Fahrzeugzugriff und dass die Art zum Besitzer gehört.
+func (s *Store) carType(ctx context.Context, userID, carID, typeID int64) error {
+	car, err := s.cars.Get(ctx, userID, carID)
+	if err != nil {
+		return err
+	}
+	types, err := s.typeMap(ctx, car.OwnerID)
+	if err != nil {
+		return err
+	}
+	if _, ok := types[typeID]; !ok {
+		return apperr.ErrNotFound
+	}
+	return nil
+}
+
+// SaveSetting ersetzt die Einstellung einer Art für ein Fahrzeug.
+func (s *Store) SaveSetting(ctx context.Context, userID, carID, typeID int64, in SettingInput) error {
+	if err := s.carType(ctx, userID, carID, typeID); err != nil {
+		return err
+	}
+	if err := in.Normalize(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, tracked, interval_custom,
+		interval_km, interval_months, active, unrecorded) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked, interval_custom = excluded.interval_custom,
+		interval_km = excluded.interval_km, interval_months = excluded.interval_months, active = excluded.active,
+		unrecorded = excluded.unrecorded`,
+		carID, typeID, in.Tracked, in.IntervalCustom, in.IntervalKm, in.IntervalMonths, in.Active == nil || *in.Active, in.Unrecorded)
+	return err
+}
+
+// SetTracked setzt die gesamte Auswahl überwachter Arten eines Fahrzeugs.
+func (s *Store) SetTracked(ctx context.Context, userID, carID int64, typeIDs []int64) error {
+	car, err := s.cars.Get(ctx, userID, carID)
+	if err != nil {
+		return err
+	}
+	types, err := s.typeMap(ctx, car.OwnerID)
+	if err != nil {
+		return err
+	}
+	selected := map[int64]bool{}
+	for _, id := range typeIDs {
+		if _, ok := types[id]; !ok {
+			return apperr.ErrNotFound
+		}
+		selected[id] = true
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id := range types {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, tracked) VALUES(?, ?, ?)
+			ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked`, carID, id, selected[id]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const visitColumns = `v.id, v.car_id, v.date, v.mileage_km, v.performed_by, v.shop, v.labor_cents, v.invoice, v.notes`
+
+// loadVisits liefert Termine samt Positionen und Teilen, neueste zuerst.
+// where bezieht sich auf die Tabelle visits (Alias v).
+func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visit, error) {
+	out := []Visit{}
+	err := query(ctx, s.db, func(r *sql.Rows) error {
+		v := Visit{Items: []Item{}, Parts: []Part{}}
+		err := r.Scan(&v.ID, &v.CarID, &v.Date, &v.MileageKm, &v.PerformedBy, &v.Shop, &v.LaborCents, &v.Invoice, &v.Notes)
+		out = append(out, v)
+		return err
+	}, `SELECT `+visitColumns+` FROM visits v WHERE `+where+` ORDER BY v.date DESC, v.mileage_km DESC, v.id DESC`, arg)
+	if err != nil {
+		return nil, err
+	}
+	index := make(map[int64]*Visit, len(out))
+	for i := range out {
+		index[out[i].ID] = &out[i]
+	}
+	err = query(ctx, s.db, func(r *sql.Rows) error {
+		var visitID int64
+		var it Item
+		err := r.Scan(&visitID, &it.ID, &it.TypeID, &it.TypeKey, &it.Label, &it.Title, &it.CostCents, &it.TireSeason,
+			&it.OilSpec, &it.OilLiters, &it.OilNorm, &it.DueDate, &it.DueKm, &it.Notes)
+		if v := index[visitID]; v != nil {
+			v.Items = append(v.Items, it)
+		}
+		return err
+	}, `SELECT i.visit_id, i.id, i.type_id, t.key, t.label, i.title, i.cost_cents, i.tire_season, i.oil_spec,
+		i.oil_liters, i.oil_norm, i.due_date, i.due_km, i.notes
+		FROM visit_items i JOIN visits v ON v.id = i.visit_id JOIN maintenance_types t ON t.id = i.type_id
+		WHERE `+where+` ORDER BY i.id`, arg)
+	if err != nil {
+		return nil, err
+	}
+	err = query(ctx, s.db, func(r *sql.Rows) error {
+		var visitID int64
+		var p Part
+		err := r.Scan(&visitID, &p.Name, &p.PartNo, &p.PriceCents)
+		if v := index[visitID]; v != nil {
+			v.Parts = append(v.Parts, p)
+		}
+		return err
+	}, `SELECT p.visit_id, p.name, p.part_no, p.price_cents FROM visit_parts p JOIN visits v ON v.id = p.visit_id
+		WHERE `+where+` ORDER BY p.id`, arg)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].sum()
+	}
+	return out, nil
+}
+
+// Visit liefert einen Termin, sofern der Benutzer Zugriff auf das Fahrzeug hat.
+func (s *Store) Visit(ctx context.Context, userID, id int64) (Visit, error) {
+	var carID int64
+	err := s.db.QueryRowContext(ctx, `SELECT car_id FROM visits WHERE id = ?`, id).Scan(&carID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Visit{}, apperr.ErrNotFound
+	}
+	if err != nil {
+		return Visit{}, err
+	}
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
+		return Visit{}, err
+	}
+	list, err := s.loadVisits(ctx, `v.id = ?`, id)
+	if err != nil {
+		return Visit{}, err
+	}
+	if len(list) == 0 {
+		return Visit{}, apperr.ErrNotFound
+	}
+	return list[0], nil
+}
+
+func (s *Store) CreateVisit(ctx context.Context, userID, carID int64, in VisitInput) (Visit, error) {
+	return s.saveVisit(ctx, userID, carID, 0, in)
+}
+
+func (s *Store) UpdateVisit(ctx context.Context, userID, id int64, in VisitInput) (Visit, error) {
+	old, err := s.Visit(ctx, userID, id)
+	if err != nil {
+		return Visit{}, err
+	}
+	return s.saveVisit(ctx, userID, old.CarID, id, in)
+}
+
+// saveVisit legt einen Termin an (id 0) oder ersetzt ihn samt Positionen und Teilen.
+func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in VisitInput) (Visit, error) {
+	car, err := s.cars.Get(ctx, userID, carID)
+	if err != nil {
+		return Visit{}, err
+	}
+	types, err := s.typeMap(ctx, car.OwnerID)
+	if err != nil {
+		return Visit{}, err
+	}
+	if err := in.normalize(types); err != nil {
+		return Visit{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Visit{}, err
+	}
+	defer tx.Rollback()
+	args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
+	if id == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
+			notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, append(args, carID)...)
+		if err != nil {
+			return Visit{}, err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return Visit{}, err
+		}
+	} else {
+		for _, q := range []string{`DELETE FROM visit_items WHERE visit_id = ?`, `DELETE FROM visit_parts WHERE visit_id = ?`} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return Visit{}, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE visits SET date = ?, mileage_km = ?, performed_by = ?, shop = ?,
+			labor_cents = ?, invoice = ?, notes = ? WHERE id = ?`, append(args, id)...); err != nil {
+			return Visit{}, err
+		}
+	}
+	for _, it := range in.Items {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_items(visit_id, type_id, title, cost_cents, tire_season,
+			oil_spec, oil_liters, oil_norm, due_date, due_km, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
+			it.DueKm, it.Notes); err != nil {
+			return Visit{}, err
+		}
+	}
+	for _, p := range in.Parts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_parts(visit_id, name, part_no, price_cents) VALUES(?, ?, ?, ?)`,
+			id, p.Name, p.PartNo, p.PriceCents); err != nil {
+			return Visit{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Visit{}, err
+	}
+	return s.Visit(ctx, userID, id)
+}
+
+func (s *Store) DeleteVisit(ctx context.Context, userID, id int64) error {
+	if _, err := s.Visit(ctx, userID, id); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM visits WHERE id = ?`, id)
+	return err
+}

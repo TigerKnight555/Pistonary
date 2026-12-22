@@ -1,7 +1,8 @@
 <script>
-  import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
-  import { go, route } from '../lib/router.svelte.js';
+  import { go } from '../lib/router.svelte.js';
+  import { carSelection } from '../lib/carSelection.svelte.js';
+  import CarSelect from '../components/CarSelect.svelte';
   import { num, eur, fdate, mileageLabelMi, MI } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
   import FuelChart from '../components/FuelChart.svelte';
@@ -17,28 +18,7 @@
     amount: ['Menge', 'L', '#2b6cb0'],
   };
   const RANGES = { month: 'Letzter Monat', ytd: 'Seit Jahresbeginn', year: 'Letzte 12 Monate', all: 'Gesamt' };
-  const STORE_KEY = 'pistonary.tankbuch.car';
-
-  const store = {
-    get() {
-      try {
-        return localStorage.getItem(STORE_KEY);
-      } catch {
-        return null;
-      }
-    },
-    set(v) {
-      try {
-        localStorage.setItem(STORE_KEY, String(v));
-      } catch {
-        // ohne Speicher läuft alles weiter, nur ohne Merken
-      }
-    },
-  };
-
-  let cars = $state([]);
-  let loaded = $state(false);
-  let error = $state('');
+  const sel = carSelection('tankbuch');
   let listError = $state('');
   let statsError = $state('');
   let notice = $state('');
@@ -64,30 +44,9 @@
   // null = geschlossen, {r} = Dialog (r = Tankung oder null für neu), 'csv' = Import
   let dlg = $state(null);
 
-  const routeId = $derived(Number(route.path.match(/^\/tankbuch\/(\d+)$/)?.[1]) || null);
-  const carId = $derived.by(() => {
-    if (!cars.length) return null;
-    const has = id => cars.some(c => c.id === id);
-    if (routeId && has(routeId)) return routeId;
-    const saved = Number(store.get());
-    if (saved && has(saved)) return saved;
-    return cars[0].id;
-  });
-  const car = $derived(cars.find(c => c.id === carId) ?? null);
+  const carId = $derived(sel.carId);
+  const car = $derived(sel.car);
   const unit = $derived(car?.odoUnit === 'mi' ? 'mi' : 'km');
-
-  onMount(async () => {
-    try {
-      cars = await api.get('/api/cars');
-    } catch (e) {
-      error = e.message;
-    }
-    loaded = true;
-  });
-
-  $effect(() => {
-    if (carId != null) store.set(carId);
-  });
 
   // Fahrzeugwechsel (Auswahl, Zurück-Knopf, Hash): nichts vom alten Fahrzeug stehen lassen.
   let shownCar = null;
@@ -99,7 +58,7 @@
     loadedStats = null;
     dlg = null;
     page = 0;
-    error = listError = statsError = notice = '';
+    listError = statsError = notice = '';
   });
 
   // Laufende Nummern: Antworten überholter Anfragen werden verworfen.
@@ -140,10 +99,6 @@
     void version;
     if (id != null) loadStats(id, v, r);
   });
-
-  function pickCar(e) {
-    go(`/tankbuch/${Number(e.currentTarget.value)}`);
-  }
 
   function saved() {
     dlg = null;
@@ -221,9 +176,9 @@
   {/if}
 </PageHead>
 
-{#if error || listError || statsError}<div class="errline">{error || listError || statsError}</div>{/if}
+{#if sel.error || listError || statsError}<div class="errline">{sel.error || listError || statsError}</div>{/if}
 
-{#if !loaded}
+{#if !sel.loaded}
   <p class="muted">Wird geladen …</p>
 {:else if !car}
   <div class="empty">
@@ -232,14 +187,7 @@
   </div>
 {:else}
   <div class="tb">
-    {#if cars.length > 1}
-      <label class="f" style="max-width:320px">
-        <span>Fahrzeug</span>
-        <select value={car.id} onchange={pickCar}>
-          {#each cars as c (c.id)}<option value={c.id}>{c.manufacturer} {c.model}{c.plate ? ` (${c.plate})` : ''}</option>{/each}
-        </select>
-      </label>
-    {/if}
+    <CarSelect cars={sel.cars} value={car.id} onpick={sel.pick} />
 
     {#if notice}<div class="row"><span class="chip ok">{notice}</span></div>{/if}
 

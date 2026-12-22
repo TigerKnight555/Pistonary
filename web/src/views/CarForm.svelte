@@ -4,6 +4,7 @@
   import { go } from '../lib/router.svelte.js';
   import { parseDecimal, ps2kw, kw2ps, MI } from '../lib/format.js';
   import { emptyForm, toForm, toInput } from '../lib/carform.js';
+  import { UNREC } from '../lib/maint.js';
   import PageHead from '../components/PageHead.svelte';
 
   let { id } = $props(); // 'new' oder ID als String
@@ -123,6 +124,12 @@
       <input bind:value={f.mileage} type="number" min="0" step="any">
     </label>
   </div>
+  <label class="f">
+    <span>Wartungen ohne Eintrag</span>
+    <select bind:value={f.unrecordedDefault}>
+      {#each Object.entries(UNREC) as [k, l]}<option value={k}>{l}</option>{/each}
+    </select>
+  </label>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
   <div class="errline">{error}</div>
   <div class="row">

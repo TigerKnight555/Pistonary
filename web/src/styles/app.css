@@ -76,7 +76,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .icon-btn{border:0;background:none;cursor:pointer;padding:6px 8px;border-radius:6px;color:var(--muted)}
 .icon-btn:hover{background:var(--surface-2);color:var(--text)}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg{flex-shrink:0;display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:6px 12px;cursor:pointer;font-weight:600;color:var(--muted);font-size:.88rem}
 .seg button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink)}
 select,input[type=text],input[type=number],input[type=date],input[type=email],input[type=password],input[type=search],textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;width:100%}

@@ -44,7 +44,7 @@ func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 
 const columns = `id, owner_id, manufacturer, model, year, power_ps, power_unit, fuel, transmission,
 	engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents, purchase_date,
-	purchase_price_cents, created_at`
+	purchase_price_cents, unrecorded_default, created_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -52,7 +52,8 @@ func scanCar(row scanner) (Car, error) {
 	var c Car
 	err := row.Scan(&c.ID, &c.OwnerID, &c.Manufacturer, &c.Model, &c.Year, &c.PowerPS, &c.PowerUnit,
 		&c.Fuel, &c.Transmission, &c.EngineCCM, &c.MileageKm, &c.OdoUnit, &c.Plate, &c.Notes,
-		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents, &c.CreatedAt)
+		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents,
+		&c.UnrecordedDefault, &c.CreatedAt)
 	return c, err
 }
 
@@ -89,11 +90,12 @@ func (s *Store) Create(ctx context.Context, userID int64, in Input) (Car, error)
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO cars(owner_id, manufacturer, model, year, power_ps,
 		power_unit, fuel, transmission, engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents,
-		insurance_cents, purchase_date, purchase_price_cents)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		insurance_cents, purchase_date, purchase_price_cents,
+		unrecorded_default)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
-		in.PurchaseDate, in.PurchasePriceCents)
+		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault)
 	if err != nil {
 		return Car{}, err
 	}
@@ -112,16 +114,24 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 	if role != RoleOwner {
 		return Car{}, apperr.ErrForbidden
 	}
+	// Fehlt das Feld (z. B. älterer Client), bleibt der gespeicherte Wert.
+	if in.UnrecordedDefault == "" {
+		cur, err := s.Get(ctx, userID, carID)
+		if err != nil {
+			return Car{}, err
+		}
+		in.UnrecordedDefault = cur.UnrecordedDefault
+	}
 	if err := in.Normalize(); err != nil {
 		return Car{}, err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE cars SET manufacturer = ?, model = ?, year = ?, power_ps = ?,
 		power_unit = ?, fuel = ?, transmission = ?, engine_ccm = ?, mileage_km = ?, odo_unit = ?,
 		plate = ?, notes = ?, tax_cents = ?, insurance_cents = ?, purchase_date = ?,
-		purchase_price_cents = ? WHERE id = ?`,
+		purchase_price_cents = ?, unrecorded_default = ? WHERE id = ?`,
 		in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
-		in.PurchaseDate, in.PurchasePriceCents, carID)
+		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault, carID)
 	if err != nil {
 		return Car{}, err
 	}
