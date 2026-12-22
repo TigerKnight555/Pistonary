@@ -13,6 +13,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/importv1"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
+	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
 // runImportV1 führt `pistonary import-v1 [--dry-run] <v1.sqlite>` aus.
@@ -42,7 +43,7 @@ func runImportV1(args []string, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "Backup: %s\n", backup)
 	}
-	rep, err := importv1.Run(context.Background(), db.DB, fs.Arg(0), *dryRun)
+	rep, err := importv1.Run(context.Background(), db.DB, uploads.In(cfg.DataDir), fs.Arg(0), *dryRun)
 	if err != nil {
 		return err
 	}
@@ -50,6 +51,7 @@ func runImportV1(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "Fahrzeuge: %d übernommen, %d übersprungen\n", rep.CarsImported, rep.CarsSkipped)
 	fmt.Fprintf(out, "Tankungen: %d übernommen, %d übersprungen\n", rep.RefuelingsImported, rep.RefuelingsSkipped)
 	fmt.Fprintf(out, "Wartungen: %d übernommen, %d übersprungen\n", rep.VisitsImported, rep.VisitsSkipped)
+	fmt.Fprintf(out, "Bilder: %d übernommen, %d übersprungen\n", rep.ImagesImported, rep.ImagesSkipped)
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(out, "Warnung: %s\n", w)
 	}

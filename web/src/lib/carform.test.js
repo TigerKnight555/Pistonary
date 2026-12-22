@@ -87,3 +87,9 @@ test('Steuer und Versicherung: Euro im Formular, Cent in der API', () => {
   assert.equal(input.insuranceCents, null);
   assert.equal(toForm({ ...input, unrecordedDefault: 'none' }).tax, 120.55);
 });
+
+test('toInput schickt die schreibgeschützte imageVersion nicht zurück', () => {
+  const withImage = { ...car, imageVersion: '0123456789abcdef' };
+  assert.ok(!('imageVersion' in toForm(withImage)));
+  assert.ok(!('imageVersion' in toInput(toForm(withImage), withImage)));
+});

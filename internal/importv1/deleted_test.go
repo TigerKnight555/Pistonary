@@ -16,7 +16,7 @@ func importedCar(t *testing.T) (dst *storage.DB, path string, carID, owner int64
 	t.Helper()
 	dst = storagetest.Open(t)
 	path = newV1WithRefuelings(t, "datetime")
-	if _, err := Run(context.Background(), dst.DB, path, false); err != nil {
+	if _, err := Run(context.Background(), dst.DB, testFiles(t), path, false); err != nil {
 		t.Fatal(err)
 	}
 	err := dst.QueryRow(`SELECT c.id, c.owner_id FROM import_map m JOIN cars c ON c.id = m.new_id
@@ -53,7 +53,7 @@ func TestReimportAfterCarDeleted(t *testing.T) {
 	}
 	before := count(t, dst.DB, "cars")
 	addV1Refueling(t, path)
-	rep, err := Run(ctx, dst.DB, path, false)
+	rep, err := Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestReimportReusedCarIDOfOtherUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	addV1Refueling(t, path)
-	rep, err := Run(ctx, dst.DB, path, false)
+	rep, err := Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil || rep.RefuelingsImported != 0 {
 		t.Fatalf("fehlendes Fahrzeug: %+v %v", rep, err)
 	}
@@ -88,7 +88,7 @@ func TestReimportReusedCarIDOfOtherUser(t *testing.T) {
 	if _, err := dst.Exec(`INSERT INTO cars(id, owner_id, manufacturer, model) VALUES(?, ?, 'VW', 'Golf')`, carID, other); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = Run(ctx, dst.DB, path, false)
+	rep, err = Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}

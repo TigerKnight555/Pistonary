@@ -21,6 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/TigerKnight555/Pistonary/internal/cars"
+	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
 const source = "v1"
@@ -29,6 +30,7 @@ type Report struct {
 	UsersCreated, UsersLinked, CarsImported, CarsSkipped int
 	RefuelingsImported, RefuelingsSkipped                int
 	VisitsImported, VisitsSkipped                        int // Wartungen
+	ImagesImported, ImagesSkipped                        int // Fahrzeugbilder
 	Warnings                                             []string
 }
 
@@ -38,9 +40,11 @@ func (r *Report) warnf(format string, a ...any) {
 
 // Run liest die v1-Datenbank srcPath (nur lesend) und schreibt in dst. Alles
 // geschieht in einer Transaktion auf dst; bei dryRun wird sie am Ende
-// zurückgerollt. dst hat nur eine Verbindung: dst darf während der laufenden
+// zurückgerollt und es entstehen keine Dateien. Die Bilder werden vor der
+// Transaktion einzeln nach files verarbeitet; ohne Commit werden sie wieder
+// gelöscht. dst hat nur eine Verbindung: dst darf während der laufenden
 // Transaktion nicht direkt benutzt werden.
-func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report, error) {
+func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dryRun bool) (Report, error) {
 	var rep Report
 	abs, err := filepath.Abs(srcPath)
 	if err != nil {
@@ -76,6 +80,13 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 		return rep, fmt.Errorf("v1-Wartungen lesen: %w", err)
 	}
 
+	staged, err := stageImages(ctx, dst, src, files, carRows, dryRun)
+	// Räumt alles weg, was am Ende nicht in der Datenbank steht.
+	defer staged.discard(files)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Fahrzeugbilder verarbeiten: %w", err)
+	}
+
 	tx, err := dst.BeginTx(ctx, nil)
 	if err != nil {
 		return rep, err
@@ -94,10 +105,17 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 	if err := importMaintenance(ctx, tx, carRows, maint, &rep); err != nil {
 		return rep, err
 	}
+	if err := importImages(ctx, tx, carRows, staged, &rep); err != nil {
+		return rep, err
+	}
 	if dryRun {
 		return rep, tx.Rollback()
 	}
-	return rep, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return rep, err
+	}
+	staged.keep()
+	return rep, nil
 }
 
 // sourceDSN baut eine file:-URI, die unter Windows (C:/…) und Linux funktioniert.
@@ -146,16 +164,16 @@ func readUsers(ctx context.Context, src *sql.DB) ([]v1User, error) {
 }
 
 type v1Car struct {
-	id, userID                                                   sql.NullInt64
-	manufacturer, model, transmission, plate, fuel, image, notes sql.NullString
-	powerUnit, mileageUnit                                       sql.NullString
-	year, power, engineSize, mileage                             sql.NullInt64
-	tax, insurance                                               sql.NullFloat64
+	id, userID                                            sql.NullInt64
+	manufacturer, model, transmission, plate, fuel, notes sql.NullString
+	powerUnit, mileageUnit                                sql.NullString
+	year, power, engineSize, mileage, imageLen            sql.NullInt64
+	tax, insurance                                        sql.NullFloat64
 }
 
 func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
 	rows, err := src.QueryContext(ctx, `SELECT id, userId, manufacturer, model, transmission, licensePlate, fuel,
-		image, notes, powerUnit, mileageUnit, year, power, engineSize, mileage, taxCosts, insuranceCosts
+		LENGTH(TRIM(image)), notes, powerUnit, mileageUnit, year, power, engineSize, mileage, taxCosts, insuranceCosts
 		FROM car ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -165,7 +183,7 @@ func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
 	for rows.Next() {
 		var c v1Car
 		if err := rows.Scan(&c.id, &c.userID, &c.manufacturer, &c.model, &c.transmission, &c.plate, &c.fuel,
-			&c.image, &c.notes, &c.powerUnit, &c.mileageUnit, &c.year, &c.power, &c.engineSize, &c.mileage,
+			&c.imageLen, &c.notes, &c.powerUnit, &c.mileageUnit, &c.year, &c.power, &c.engineSize, &c.mileage,
 			&c.tax, &c.insurance); err != nil {
 			return nil, err
 		}
@@ -269,9 +287,6 @@ func importCars(ctx context.Context, tx *sql.Tx, rows []v1Car, rep *Report) erro
 		}
 		fuel := keepKnown(rep, c.id.Int64, label, "Kraftstoff", c.fuel.String, cars.Fuels)
 		trans := keepKnown(rep, c.id.Int64, label, "Getriebe", c.transmission.String, cars.Transmissions)
-		if strings.TrimSpace(c.image.String) != "" {
-			rep.warnf("Fahrzeugbild von %s (v1-Fahrzeug %d) wird mit Phase 2 übernommen.", label, c.id.Int64)
-		}
 		var mileage any
 		if c.mileage.Valid {
 			mileage = float64(c.mileage.Int64)
