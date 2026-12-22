@@ -14,7 +14,7 @@ export function onUnauthorized(fn) {
 const AUTH_PROBES = ['/api/auth/me', '/api/auth/login'];
 
 // Das Backend verlangt für schreibende Requests den Content-Type JSON
-// (CSRF-Schutz); nur der Bild-Upload (file) sendet den Bildtyp.
+// (CSRF-Schutz); nur Uploads (file) senden den Typ der Datei.
 async function request(method, url, body, file) {
   let res;
   try {
@@ -41,4 +41,6 @@ export const api = {
   put: (url, body) => request('PUT', url, body),
   del: url => request('DELETE', url),
   upload: (url, file) => request('PUT', url, undefined, file),
+  // Sicherung hochladen; der Typ steht fest, weil Browser .zip verschieden melden.
+  uploadZip: (url, file) => request('POST', url, undefined, new Blob([file], { type: 'application/zip' })),
 };

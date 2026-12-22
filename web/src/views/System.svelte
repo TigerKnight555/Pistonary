@@ -3,6 +3,7 @@
   import { api } from '../lib/api.js';
   import { waitForVersion } from '../lib/update.js';
   import PageHead from '../components/PageHead.svelte';
+  import BackupCard from './system/BackupCard.svelte';
 
   let s = $state(null);
   let error = $state('');
@@ -65,7 +66,7 @@
   }
 </script>
 
-<PageHead title="System" sub="Version und Updates" />
+<PageHead title="System" sub="Version, Updates und Sicherung" />
 {#if error}<div class="errline">{error}</div>{/if}
 
 {#if s}
@@ -106,3 +107,5 @@
     </section>
   {/if}
 {/if}
+
+<BackupCard />

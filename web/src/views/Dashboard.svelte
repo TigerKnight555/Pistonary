@@ -4,6 +4,7 @@
   import { carSelection } from '../lib/carSelection.svelte.js';
   import { resource } from '../lib/resource.svelte.js';
   import PageHead from '../components/PageHead.svelte';
+  import BackupBanner from './dash/BackupBanner.svelte';
   import Hero from './dash/Hero.svelte';
   import NextCard from './dash/NextCard.svelte';
   import TodoCard from './dash/TodoCard.svelte';
@@ -33,6 +34,7 @@
   sub={sel.cars.length > 1 ? `Fahrzeug ${index + 1} von ${sel.cars.length}` : ''}
 />
 
+{#if user.isAdmin}<BackupBanner />{/if}
 {#if sel.error}<div class="errline">{sel.error}</div>{/if}
 
 {#if !sel.loaded}
