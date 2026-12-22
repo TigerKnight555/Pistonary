@@ -1,27 +1,31 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { num, parseDecimal, odoToKm, MI } from '../lib/format.js';
-  import { emptyRefuelForm, refuelToForm, recalc, toRefuelInput, validateRefuel } from '../lib/refuel.js';
+  import { emptyRefuelForm, refuelToForm, recalc, toRefuelInput, validateRefuel, refuelHint } from '../lib/refuel.js';
   import Dialog from '../components/Dialog.svelte';
 
   // refuel = bestehende Tankung (Bearbeiten) oder null (neu). refuelings = alle Tankungen des Fahrzeugs.
   let { car, refuel, refuelings, onsaved, onclose } = $props();
 
   const today = new Date().toLocaleDateString('sv-SE');
-  const last = refuelings.length ? refuelings[refuelings.length - 1] : null;
-  const unit = car.odoUnit;
-  let f = $state(refuel ? refuelToForm(refuel, unit) : emptyRefuelForm(today, last));
+  // Der Dialog wird je Tankung neu aufgebaut; Startwerte bewusst nur einmal lesen.
+  const last = untrack(() => (refuelings.length ? refuelings[refuelings.length - 1] : null));
+  const unit = untrack(() => car.odoUnit);
+  let f = $state(untrack(() => (refuel ? refuelToForm(refuel, unit) : emptyRefuelForm(today, last))));
   let order = ['ppl', 'l', 'p']; // zuletzt bearbeitet = hinten
   let error = $state('');
   let busy = $state(false);
   let open = $state(true);
 
-  const grades = [...new Set(refuelings.map(r => r.grade).filter(Boolean))];
-  const stations = [...new Set(refuelings.map(r => r.station).filter(Boolean))];
+  const grades = $derived([...new Set(refuelings.map(r => r.grade).filter(Boolean))]);
+  const stations = $derived([...new Set(refuelings.map(r => r.station).filter(Boolean))]);
   const kmHint = $derived.by(() => {
     const v = parseDecimal(f.mileage);
     return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, refuel?.mileageKm), 1)} km` : '';
   });
+
+  const hint = $derived(refuelHint(toRefuelInput(f, unit, refuel?.mileageKm ?? null), refuelings, refuel?.id ?? null, unit));
 
   function calc(which) {
     order = recalc(f, order, which);
@@ -65,7 +69,7 @@
 
 <Dialog {open} title={refuel ? 'Tankung bearbeiten' : 'Neue Tankung'} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">
-    {car.manufacturer} {car.model}{#if !refuel && last}{' · zuletzt '}{num(last.mileageKm, 0)} km am {last.date.slice(8)}.{last.date.slice(5, 7)}.{last.date.slice(0, 4)}{/if}
+    {car.manufacturer} {car.model}{#if !refuel && last}{' · zuletzt '}{num(unit === 'mi' ? last.mileageKm / MI : last.mileageKm, 0)} {unit === 'mi' ? 'mi' : 'km'} am {last.date.slice(8)}.{last.date.slice(5, 7)}.{last.date.slice(0, 4)}{/if}
   </p>
   <div class="fgrid">
     <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
@@ -75,6 +79,7 @@
       {#if kmHint}<span class="small muted">{kmHint}</span>{/if}
     </label>
   </div>
+  {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <div class="three">
     <label class="f"><span class="req">Liter</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.liters} oninput={() => calc('l')}></label>
     <label class="f"><span>€ pro Liter</span><input type="number" min="0" step="0.001" inputmode="decimal" bind:value={f.ppl} oninput={() => calc('ppl')}></label>

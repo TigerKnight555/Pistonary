@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eur, num, parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm, powerText, fuelColor } from './format.js';
+import { eur, num, parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm, powerText, fuelColor, mileageLabelMi } from './format.js';
 
 test('eur formatiert Cent-Beträge deutsch', () => {
   assert.equal(eur(123450), '1.234,50 €');
@@ -56,4 +56,10 @@ test('fdate: ISO zu deutschem Datum', async () => {
   const { fdate } = await import('./format.js');
   assert.equal(fdate('2026-01-10'), '10.01.2026');
   assert.equal(fdate(''), '–');
+});
+
+test('mileageLabelMi: Fahrleistung in Meilen', () => {
+  assert.equal(mileageLabelMi(1609.344, 'month'), 'Ø 1.000 mi/Monat');
+  assert.equal(mileageLabelMi(16093.44, 'year'), 'Ø 10.000 mi/Jahr');
+  assert.equal(mileageLabelMi(null, ''), '');
 });

@@ -35,6 +35,10 @@ export function odoToKm(v, unit, oldKm = null) {
   return unit === 'mi' ? v * MI : v;
 }
 
+// Fahrleistung der Meilen-Ansicht aus dem km-Wert der API (period: 'month' | 'year').
+export const mileageLabelMi = (km, period) =>
+  km == null ? '' : `Ø ${num(km / MI, 0)} mi/${period === 'month' ? 'Monat' : 'Jahr'}`;
+
 export function powerText(car) {
   if (car.powerPs == null) return '–';
   return car.powerUnit === 'kW' ? `${num(ps2kw(car.powerPs))} kW` : `${num(car.powerPs)} PS`;

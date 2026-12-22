@@ -1,7 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { num, eur, fdate } from '../lib/format.js';
-  import { parseRefuelings } from '../lib/csv.js';
+  import { parseRefuelings, dropDuplicates } from '../lib/csv.js';
   import Dialog from '../components/Dialog.svelte';
 
   let { car, onimported, onclose } = $props();
@@ -19,9 +19,14 @@
     if (!file) return;
     fileName = file.name;
     try {
-      parsed = parseRefuelings(await file.text(), car.odoUnit);
-    } catch {
-      error = 'Die Datei konnte nicht gelesen werden.';
+      const res = parseRefuelings(await file.text(), car.odoUnit);
+      if (!res.error) {
+        // Frisch laden, damit die Liste sicher zu diesem Fahrzeug gehört.
+        Object.assign(res, dropDuplicates(res.items, await api.get(`/api/cars/${car.id}/refuelings`)));
+      }
+      parsed = res;
+    } catch (err) {
+      error = err.status ? err.message : 'Die Datei konnte nicht gelesen werden.';
     }
   }
 
@@ -53,6 +58,9 @@
     <p style="margin:0">
       <strong>{parsed.items.length}</strong> von {parsed.total} Zeilen aus {fileName} werden zu {car.manufacturer} {car.model} hinzugefügt.
     </p>
+    {#if parsed.skipped}
+      <p class="small muted" style="margin:0">{parsed.skipped} schon vorhandene übersprungen</p>
+    {/if}
     {#if parsed.errors.length}
       <div class="warnline">
         {parsed.errors.length} {parsed.errors.length === 1 ? 'Zeile wird' : 'Zeilen werden'} übersprungen:
@@ -76,7 +84,7 @@
       </div>
       {#if parsed.items.length > 10}<p class="small muted" style="margin:0">… und {parsed.items.length - 10} weitere</p>{/if}
     {/if}
-    <p class="small muted" style="margin:0">Tachostände werden als {car.odoUnit === 'mi' ? 'Meilen' : 'Kilometer'} gelesen (Tacho-Einheit des Fahrzeugs) und in km gespeichert.</p>
+    <p class="small muted" style="margin:0">Tachostände werden als {car.odoUnit === 'mi' && !parsed.kmHeader ? 'Meilen' : 'Kilometer'} gelesen ({parsed.kmHeader ? 'laut Kopfzeile' : 'Tacho-Einheit des Fahrzeugs'}) und in km gespeichert.</p>
   {/if}
   <div class="errline">{error}</div>
   {#snippet actions()}

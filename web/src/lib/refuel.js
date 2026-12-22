@@ -1,5 +1,5 @@
 // Formularlogik für Tankungen: Umrechnung zwischen Anzeige-Strings und API-Daten.
-import { parseDecimal, toCents, kmToOdo, odoToKm } from './format.js';
+import { parseDecimal, toCents, kmToOdo, odoToKm, num, fdate, MI } from './format.js';
 
 export function emptyRefuelForm(today, last = null) {
   return {
@@ -62,5 +62,22 @@ export function validateRefuel(input) {
   if (input.liters == null || input.liters <= 0 || input.priceCents == null) {
     return 'Bitte zwei der Werte Liter, Preis pro Liter und Gesamtpreis angeben.';
   }
+  return '';
+}
+
+// Nicht blockierender Hinweis zu Datum und km-Stand (wie refCalc im Prototyp); '' = alles plausibel.
+// editId = die gerade bearbeitete Tankung, sie zählt nicht mit.
+export function refuelHint({ date, mileageKm }, refuelings, editId = null, odoUnit = 'km') {
+  if (!date || mileageKm == null) return '';
+  const others = refuelings
+    .filter(r => r.id !== editId)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.mileageKm - b.mileageKm);
+  const same = r => Math.abs(r.mileageKm - mileageKm) < 0.5;
+  if (others.some(r => r.date === date && same(r))) return 'Achtung: Eine Tankung mit diesem Datum und Kilometerstand gibt es schon.';
+  const dist = km => `${num(odoUnit === 'mi' ? km / MI : km, 0)} ${odoUnit === 'mi' ? 'mi' : 'km'}`;
+  const prev = others.filter(r => r.date <= date && !same(r)).pop();
+  const next = others.find(r => r.date > date);
+  if (prev && mileageKm < prev.mileageKm) return `Hinweis: Kleiner als bei der Tankung am ${fdate(prev.date)} (${dist(prev.mileageKm)}).`;
+  if (next && mileageKm > next.mileageKm) return `Hinweis: Größer als bei der späteren Tankung am ${fdate(next.date)} (${dist(next.mileageKm)}).`;
   return '';
 }

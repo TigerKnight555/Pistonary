@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { parseDecimal, ps2kw, kw2ps, MI } from '../lib/format.js';
@@ -14,7 +14,7 @@
   let car = null; // geladener Datensatz beim Bearbeiten
   let error = $state('');
   let busy = $state(false);
-  let loaded = $state(id === 'new'); // Formular erst nach erfolgreichem Laden zeigen
+  let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
   let title = $state('Fahrzeug anlegen');
 
   onMount(async () => {

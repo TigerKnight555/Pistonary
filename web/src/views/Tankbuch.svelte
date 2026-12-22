@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { go, route } from '../lib/router.svelte.js';
-  import { num, eur, fdate, MI } from '../lib/format.js';
+  import { num, eur, fdate, mileageLabelMi, MI } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
   import FuelChart from '../components/FuelChart.svelte';
   import RefuelDialog from './RefuelDialog.svelte';
@@ -39,9 +39,14 @@
   let cars = $state([]);
   let loaded = $state(false);
   let error = $state('');
+  let listError = $state('');
+  let statsError = $state('');
   let notice = $state('');
   let refuelings = $state([]);
-  let stats = $state(null);
+  // Statistik samt Ansicht, zu der sie geladen wurde: { data, view }
+  let loadedStats = $state(null);
+  const stats = $derived(loadedStats?.data ?? null);
+  const shownView = $derived(loadedStats?.view ?? view);
   let version = $state(0);
 
   let view = $state('cons');
@@ -84,50 +89,60 @@
     if (carId != null) store.set(carId);
   });
 
+  // Fahrzeugwechsel (Auswahl, Zurück-Knopf, Hash): nichts vom alten Fahrzeug stehen lassen.
+  let shownCar = null;
+  $effect.pre(() => {
+    const id = carId;
+    if (id === shownCar) return;
+    shownCar = id;
+    refuelings = [];
+    loadedStats = null;
+    dlg = null;
+    page = 0;
+    error = listError = statsError = notice = '';
+  });
+
+  // Laufende Nummern: Antworten überholter Anfragen werden verworfen.
+  let listSeq = 0;
+  let statsSeq = 0;
   async function loadList(id) {
+    const seq = ++listSeq;
     try {
       const rows = await api.get(`/api/cars/${id}/refuelings`);
-      if (carId === id) refuelings = rows;
+      if (seq !== listSeq) return;
+      refuelings = rows;
+      listError = '';
     } catch (e) {
-      error = e.message;
+      if (seq === listSeq) listError = e.message;
     }
   }
   async function loadStats(id, v, r) {
+    const seq = ++statsSeq;
     try {
-      const s = await api.get(`/api/cars/${id}/fuel/stats?view=${v}&range=${r}`);
-      if (carId === id && view === v && range === r) stats = s;
+      const data = await api.get(`/api/cars/${id}/fuel/stats?view=${v}&range=${r}`);
+      if (seq !== statsSeq) return;
+      loadedStats = { data, view: v };
+      statsError = '';
     } catch (e) {
-      error = e.message;
+      if (seq === statsSeq) statsError = e.message;
     }
   }
 
   $effect(() => {
     const id = carId;
     void version;
-    if (id == null) {
-      refuelings = [];
-      return;
-    }
-    loadList(id);
+    if (id != null) loadList(id);
   });
   $effect(() => {
     const id = carId;
     const v = view;
     const r = range;
     void version;
-    if (id == null) {
-      stats = null;
-      return;
-    }
-    loadStats(id, v, r);
+    if (id != null) loadStats(id, v, r);
   });
 
   function pickCar(e) {
-    const id = Number(e.currentTarget.value);
-    refuelings = [];
-    stats = null;
-    page = 0;
-    go(`/tankbuch/${id}`);
+    go(`/tankbuch/${Number(e.currentTarget.value)}`);
   }
 
   function saved() {
@@ -144,19 +159,19 @@
     if (r) dlg = { r };
   }
 
-  // Diagramm
-  const meta = $derived(VIEWS[view]);
-  const miles = $derived(view === 'mileage' && unit === 'mi');
+  // Diagramm: Ansicht und Einheit gehören zu den geladenen Daten, nicht zur gerade gewählten.
+  const meta = $derived(VIEWS[shownView]);
+  const miles = $derived(shownView === 'mileage' && unit === 'mi');
   const chartUnit = $derived(miles ? 'mi' : meta[1]);
-  const decimals = $derived(view === 'ppl' ? 3 : view === 'mileage' ? 0 : 2);
+  const decimals = $derived(shownView === 'ppl' ? 3 : shownView === 'mileage' ? 0 : 2);
   const points = $derived(
     (stats?.points ?? []).map(p => (miles ? { ...p, value: p.value / MI } : p)),
   );
   const oddCount = $derived(points.filter(p => p.odd).length);
-  const hasPartialPoints = $derived(view !== 'cons' && view !== 'cost' && points.some(p => p.partialCount > 0));
-  const avgText = $derived(
-    stats?.avgLabel && !miles ? stats.avgLabel : stats?.avg != null ? `Ø ${num(stats.avg, decimals)} ${chartUnit}` : '',
-  );
+  const hasPartialPoints = $derived(shownView !== 'cons' && shownView !== 'cost' && points.some(p => p.partialCount > 0));
+  const avg = $derived(miles && stats?.avg != null ? stats.avg / MI : (stats?.avg ?? null));
+  const avgLabel = $derived(miles ? mileageLabelMi(stats?.avgPerPeriodKm, stats?.period) : (stats?.avgLabel ?? ''));
+  const avgText = $derived(avgLabel || (avg != null ? `Ø ${num(avg, decimals)} ${chartUnit}` : ''));
 
   // Liste
   const rows = $derived.by(() => {
@@ -206,7 +221,7 @@
   {/if}
 </PageHead>
 
-{#if error}<div class="errline">{error}</div>{/if}
+{#if error || listError || statsError}<div class="errline">{error || listError || statsError}</div>{/if}
 
 {#if !loaded}
   <p class="muted">Wird geladen …</p>
@@ -261,14 +276,14 @@
         <div class="empty">Noch keine Tankungen. Erfasse die erste Tankung oder importiere eine CSV-Datei.</div>
       {:else if points.length === 0}
         <div class="empty">
-          {view === 'cons' || view === 'cost'
+          {shownView === 'cons' || shownView === 'cost'
             ? 'Zu wenige Daten. Für den Verbrauch braucht es mindestens zwei Volltankungen in diesem Zeitraum.'
             : 'Keine Tankungen in diesem Zeitraum.'}
         </div>
       {:else}
         <FuelChart
-          {points} type={chartType} color={meta[2]} avg={miles ? null : stats.avg} avgLabel={miles ? '' : stats.avgLabel}
-          {view} unit={chartUnit} {decimals} onpick={openEdit}
+          {points} type={chartType} color={meta[2]} {avg} {avgLabel}
+          view={shownView} unit={chartUnit} {decimals} onpick={openEdit}
         />
         {#if oddCount}
           <p class="small" style="margin:6px 0 0;color:var(--bad)">
@@ -277,7 +292,7 @@
         {/if}
         {#if hasPartialPoints}
           <p class="small muted" style="margin:6px 0 0">Gestrichelte Punkte sind Teiltankungen.</p>
-        {:else if view === 'cons' || view === 'cost'}
+        {:else if shownView === 'cons' || shownView === 'cost'}
           <p class="small muted" style="margin:6px 0 0">Verbrauch wird von Volltankung zu Volltankung gerechnet. Teiltankungen zählen zur nächsten Volltankung.</p>
         {/if}
         <div class="row small muted" style="justify-content:space-between;margin-top:6px">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, deDate, parseNum, parseRefuelings } from './csv.js';
+import { parseCsv, deDate, parseNum, parseRefuelings, dropDuplicates } from './csv.js';
 
 test('deDate: deutsche und ISO-Daten', () => {
   assert.equal(deDate('10.01.2026'), '2026-01-10');
@@ -10,13 +10,20 @@ test('deDate: deutsche und ISO-Daten', () => {
   assert.equal(deDate('quatsch'), null);
 });
 
-test('parseNum: deutsch und englisch', () => {
-  assert.equal(parseNum('1.234,56', true), 1234.56);
-  assert.equal(parseNum('43,5 €', true), 43.5);
-  assert.equal(parseNum('43.5', false), 43.5);
-  assert.equal(parseNum('105.000', false, true), 105000);
-  assert.equal(parseNum('abc', true), null);
-  assert.equal(parseNum('', true), null);
+test('parseNum: letzter Trenner ist das Dezimalzeichen', () => {
+  assert.equal(parseNum('40.5'), 40.5);
+  assert.equal(parseNum('40,5'), 40.5);
+  assert.equal(parseNum('40.500'), 40.5);
+  assert.equal(parseNum('1.234,56'), 1234.56);
+  assert.equal(parseNum('1,234.56'), 1234.56);
+  assert.equal(parseNum('43,5 €'), 43.5);
+  assert.equal(parseNum('123.456', true), 123456);
+  assert.equal(parseNum('123,456', true), 123456);
+  assert.equal(parseNum('1.234.567', true), 1234567);
+  assert.equal(parseNum('1609,34', true), 1609.34);
+  assert.equal(parseNum('abc'), null);
+  assert.equal(parseNum('1,2.3,4'), null);
+  assert.equal(parseNum(''), null);
 });
 
 test('parseCsv: BOM, Anführungszeichen, Trenner', () => {
@@ -65,4 +72,28 @@ test('Ungültige Zeile wird mit Zeilennummer gemeldet', () => {
 test('Unbekannte Spalten ergeben einen Fehler', () => {
   const r = parseRefuelings('foo;bar\n1;2\n');
   assert.match(r.error, /Spalten/);
+});
+
+const HEAD = 'Datum;Liter;Preis;Kilometerstand (km);Teiltankung;Lücke;Sorte;Tankstelle;Notiz\r\n';
+
+test('Rundlauf mit Meilen-Fahrzeug: km-Kopfzeile wird nicht umgerechnet, nichts doppelt', () => {
+  const existing = [{ date: '2026-01-01', mileageKm: 1609.344 }];
+  const r = parseRefuelings('\ufeff' + HEAD + '01.01.2026;40,00;60,00;1609,34;nein;Ja;;;\r\n', 'mi');
+  assert.equal(r.items[0].mileageKm, 1609.34);
+  assert.equal(r.items[0].missed, true);
+  assert.equal(r.kmHeader, true);
+  assert.deepEqual(dropDuplicates(r.items, existing), { items: [], skipped: 1 });
+});
+
+test('Duplikate: vorhanden (nach Umrechnung) oder doppelt in der Datei', () => {
+  const r = parseRefuelings('Datum;Kilometerstand;Liter;Preis\n01.02.2026;1000;10;15\n02.02.2026;1100;10;15\n02.02.2026;1100;10;15\n', 'mi');
+  const d = dropDuplicates(r.items, [{ date: '2026-02-01', mileageKm: 1609.344 }]);
+  assert.equal(d.skipped, 2);
+  assert.deepEqual(d.items.map(i => i.date), ['2026-02-02']);
+});
+
+test('Formelschutz wird genau einmal entfernt', () => {
+  const r = parseRefuelings(HEAD + "01.01.2026;40;60;5;nein;Nein;'=1+1;'-x;''@y\r\n02.01.2026;40;60;6;nein;Nein;'normal;'+1;'@z\r\n");
+  assert.deepEqual([r.items[0].grade, r.items[0].station, r.items[0].notes], ['=1+1', '-x', "''@y"]);
+  assert.deepEqual([r.items[1].grade, r.items[1].station, r.items[1].notes], ["'normal", '+1', '@z']);
 });

@@ -62,21 +62,48 @@ export function deDate(s) {
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
-// comma=true: deutsches Format (Punkt = Tausender). Sonst ist der Punkt ein Dezimalpunkt,
-// außer beim km-Stand ("105.000").
-export function parseNum(s, comma, km = false) {
+// Entscheidet je Wert: Das letzte von ',' und '.' ist das Dezimalzeichen, frühere sind Tausendertrenner.
+// Ein einzelner Trenner vor genau drei Ziffern gilt nur beim km-Stand (km=true) als Tausendertrenner.
+export function parseNum(s, km = false) {
   s = String(s ?? '').trim().replace(/[€\s]/g, '');
-  if (!s) return null;
-  if (comma) s = s.replace(/\./g, '').replace(',', '.');
-  else if (km && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const seps = s.match(/[.,]/g) ?? [];
+  if (seps.length) {
+    const last = seps[seps.length - 1];
+    const count = seps.filter(x => x === last).length;
+    const oneKind = count === seps.length;
+    if (oneKind && (count > 1 || (km && /^-?[1-9]\d{0,2}[.,]\d{3}$/.test(s)))) {
+      if (!/^-?\d{1,3}([.,]\d{3})+$/.test(s)) return null;
+      s = s.replace(/[.,]/g, '');
+    } else {
+      if (count > 1) return null;
+      const i = s.lastIndexOf(last);
+      s = s.slice(0, i).replace(/[.,]/g, '') + '.' + s.slice(i + 1);
+    }
+  }
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   return parseFloat(s);
+}
+
+// Der Export stellt Freitexten, die wie Formeln aussehen, ein Apostroph voran.
+const unguard = s => s.replace(/^'(?=[=+\-@\t\r])/, '');
+
+// Entfernt Zeilen, die es (Datum und gerundete km) schon gibt oder die in der Datei doppelt stehen.
+export function dropDuplicates(items, existing) {
+  const key = r => `${r.date}|${Math.round(r.mileageKm)}`;
+  const seen = new Set(existing.map(key));
+  const out = items.filter(r => {
+    if (seen.has(key(r))) return false;
+    seen.add(key(r));
+    return true;
+  });
+  return { items: out, skipped: items.length - out.length };
 }
 
 const YES = ['ja', 'yes', '1', 'true', 'x'];
 
 // Liest eine Tankungs-CSV. odoUnit: Einheit der Kilometerangaben ('km' oder 'mi').
-// Ergebnis: { error } bei nicht erkennbaren Spalten, sonst { items, errors, total }.
+// Nennt die Kopfzeile selbst "(km)" (wie unser Export), wird nicht umgerechnet.
+// Ergebnis: { error } bei nicht erkennbaren Spalten, sonst { items, errors, total, kmHeader }.
 export function parseRefuelings(text, odoUnit = 'km') {
   const rows = parseCsv(text);
   if (rows.length < 2) return { error: 'Die Datei enthält keine Daten.' };
@@ -103,17 +130,18 @@ export function parseRefuelings(text, odoUnit = 'km') {
   }
   const cell = (r, i) => (i >= 0 ? String(r[i] ?? '').trim() : '');
   const body = rows.slice(1);
-  const comma = body.some(r => [ci.l, ci.p, ci.ppl].some(i => /\d,\d/.test(cell(r, i))));
+  const kmHeader = /[([]\s*km\s*[)\]]/.test(h[ci.km]);
+  const miles = odoUnit === 'mi' && !kmHeader;
   const items = [];
   const errors = [];
   body.forEach((r, idx) => {
     const n = idx + 1;
     const date = deDate(cell(r, ci.date));
-    const km = parseNum(cell(r, ci.km), comma, true);
-    const liters = parseNum(cell(r, ci.l), comma);
-    let price = ci.p >= 0 ? parseNum(cell(r, ci.p), comma) : null;
+    const km = parseNum(cell(r, ci.km), true);
+    const liters = parseNum(cell(r, ci.l));
+    let price = ci.p >= 0 ? parseNum(cell(r, ci.p)) : null;
     if (price == null && ci.ppl >= 0 && liters) {
-      const ppl = parseNum(cell(r, ci.ppl), comma);
+      const ppl = parseNum(cell(r, ci.ppl));
       if (ppl != null) price = ppl * liters;
     }
     let problem = '';
@@ -134,13 +162,13 @@ export function parseRefuelings(text, odoUnit = 'km') {
       date,
       liters,
       priceCents: Math.round(price * 100),
-      mileageKm: odoUnit === 'mi' ? Math.round(km * MI * 10) / 10 : km,
+      mileageKm: miles ? Math.round(km * MI * 10) / 10 : km,
       partial,
       missed: YES.includes(cell(r, ci.miss).toLowerCase()),
-      grade: cell(r, ci.grade),
-      station: cell(r, ci.st),
-      notes: cell(r, ci.notes),
+      grade: unguard(cell(r, ci.grade)),
+      station: unguard(cell(r, ci.st)),
+      notes: unguard(cell(r, ci.notes)),
     });
   });
-  return { items, errors, total: body.length };
+  return { items, errors, total: body.length, kmHeader };
 }
