@@ -5,6 +5,7 @@
   import { dist } from '../lib/maint.js';
   import { store } from '../lib/storage.js';
   import { carSelection } from '../lib/carSelection.svelte.js';
+  import { quick } from '../lib/quick.svelte.js';
   import PageHead from '../components/PageHead.svelte';
   import CarSelect from '../components/CarSelect.svelte';
   import MaintCards from './maint/MaintCards.svelte';
@@ -58,6 +59,7 @@
     }
   }
   $effect(() => {
+    void quick.version;
     if (sel.carId != null) load(sel.carId);
   });
 

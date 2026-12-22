@@ -1,4 +1,4 @@
-// Fahrzeugauswahl für Tankbuch und Wartung: Hash-Route (#/<bereich>/<id>), sonst
+// Fahrzeugauswahl für Dashboard, Tankbuch und Wartung: Hash-Route (#/<bereich>/<id>), sonst
 // zuletzt gewähltes, sonst erstes Fahrzeug. Nur beim Aufbau einer Komponente aufrufen.
 import { onMount } from 'svelte';
 import { api } from './api.js';
@@ -6,6 +6,12 @@ import { go, route } from './router.svelte.js';
 import { store } from './storage.js';
 
 const KEY = 'pistonary.tankbuch.car';
+
+// Zuletzt gewähltes Fahrzeug, sonst das erste (cars darf nicht leer sein).
+export function selectedCarId(cars) {
+  const saved = Number(store.get(KEY));
+  return cars.some(c => c.id === saved) ? saved : cars[0].id;
+}
 
 export function carSelection(section) {
   let cars = $state([]);
@@ -15,11 +21,8 @@ export function carSelection(section) {
   const routeId = $derived(Number(route.path.match(new RegExp(`^/${section}/(\\d+)$`))?.[1]) || null);
   const carId = $derived.by(() => {
     if (!cars.length) return null;
-    const has = id => cars.some(c => c.id === id);
-    if (routeId && has(routeId)) return routeId;
-    const saved = Number(store.get(KEY));
-    if (saved && has(saved)) return saved;
-    return cars[0].id;
+    if (routeId && cars.some(c => c.id === routeId)) return routeId;
+    return selectedCarId(cars);
   });
   const car = $derived(cars.find(c => c.id === carId) ?? null);
 
