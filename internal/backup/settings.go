@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -48,9 +49,52 @@ type Result struct {
 	Size        int64      `json:"lastSize"`
 	Error       string     `json:"lastError"`
 	Warning     string     `json:"lastWarning"`
-	SecondError string     `json:"secondError"`
 	FailDay     string     `json:"failDay"` // Ortsdatum der gezählten Fehlversuche
 	Failures    int        `json:"failures"`
+
+	// Own sind die Sicherungen, die diese Installation im Hauptziel angelegt hat.
+	// Nur sie löscht die Aufbewahrung.
+	Own []string `json:"own,omitempty"`
+	// Counts ist der Vergleichswert für auffällig geschrumpfte Daten, HoldUntil das
+	// Ende der Schonfrist, in der dann keine alte Sicherung gelöscht wird.
+	Counts    *Counts    `json:"counts,omitempty"`
+	HoldUntil *time.Time `json:"holdUntil,omitempty"`
+}
+
+// fail zählt einen Fehlversuch am Ortstag von now.
+func (r *Result) fail(now time.Time, msg string) {
+	at, day := now.UTC(), now.Format(time.DateOnly)
+	if r.FailDay != day {
+		r.FailDay, r.Failures = day, 0
+	}
+	r.LastAttempt, r.Error = &at, msg
+	r.Failures++
+}
+
+const holdFor = 30 * 24 * time.Hour
+
+// plausible vergleicht mit der vorigen Sicherung. Sind auf einmal weniger als
+// halb so viele Benutzer oder Fahrzeuge da, bleiben alte Sicherungen 30 Tage
+// lang liegen; danach gilt der neue Umfang als gewollt.
+func (r *Result) plausible(c Counts, now time.Time) bool {
+	if r.Counts != nil && (c.Users*2 < r.Counts.Users || c.Cars*2 < r.Counts.Cars) {
+		end := now.Add(holdFor).UTC()
+		if r.HoldUntil == nil || r.HoldUntil.After(end) {
+			r.HoldUntil = &end
+		}
+		if now.Before(*r.HoldUntil) {
+			return false
+		}
+	}
+	r.Counts, r.HoldUntil = &c, nil
+	return true
+}
+
+// secondState ist der Stand des zweiten Ziels. Er steht getrennt von Result,
+// weil die Kopie läuft, während schon die nächste Sicherung beginnen darf.
+type secondState struct {
+	Error string   `json:"error"`
+	Own   []string `json:"own,omitempty"` // dorthin kopierte Dateien
 }
 
 const (
@@ -58,7 +102,11 @@ const (
 	keyTime    = "backup.time"
 	keyKeep    = "backup.keep"
 	keyResult  = "backup.result"
+	keySecond  = "backup.second"
+	keyPrefix  = "backup."
 )
+
+const noSettings = "no such table: app_settings"
 
 type store struct{ db *sql.DB }
 
@@ -85,7 +133,7 @@ func (s store) load(ctx context.Context) (Settings, Result, error) {
 	set, res := defaultSettings(), Result{}
 	values, err := s.all(ctx)
 	// Die Kommandozeile sichert auch Datenbanken von vor Migration 0010.
-	if err != nil && !strings.Contains(err.Error(), "no such table: app_settings") {
+	if err != nil && !strings.Contains(err.Error(), noSettings) {
 		return set, res, err
 	}
 	if v, ok := values[keyEnabled]; ok {
@@ -103,7 +151,7 @@ func (s store) load(ctx context.Context) (Settings, Result, error) {
 			set.Keep = n
 		}
 	}
-	if v, ok := values[keyResult]; ok {
+	if v, ok := values[keyResult]; ok && v != "" {
 		if err := json.Unmarshal([]byte(v), &res); err != nil {
 			log.Printf("Sicherung: letzter Stand unlesbar: %v", err)
 			res = Result{}
@@ -119,16 +167,24 @@ func (s store) saveSettings(ctx context.Context, set Settings) error {
 	if err := set.Validate(); err != nil {
 		return err
 	}
+	return s.put(ctx, map[string]string{
+		keyEnabled: strconv.FormatBool(set.Enabled),
+		keyTime:    set.Time,
+		keyKeep:    strconv.Itoa(set.Keep),
+	})
+}
+
+// put schreibt alle Werte oder keinen.
+func (s store) put(ctx context.Context, values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for k, v := range map[string]string{
-		keyEnabled: strconv.FormatBool(set.Enabled),
-		keyTime:    set.Time,
-		keyKeep:    strconv.Itoa(set.Keep),
-	} {
+	for k, v := range values {
 		if _, err := tx.ExecContext(ctx, upsert, k, v); err != nil {
 			return err
 		}
@@ -136,11 +192,46 @@ func (s store) saveSettings(ctx context.Context, set Settings) error {
 	return tx.Commit()
 }
 
-func (s store) saveResult(ctx context.Context, res Result) error {
-	b, err := json.Marshal(res)
+func (s store) saveJSON(ctx context.Context, key string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, upsert, keyResult, string(b))
+	_, err = s.db.ExecContext(ctx, upsert, key, string(b))
 	return err
+}
+
+func (s store) saveResult(ctx context.Context, res Result) error {
+	return s.saveJSON(ctx, keyResult, res)
+}
+
+func (s store) loadSecond(ctx context.Context) (st secondState, err error) {
+	values, err := s.all(ctx)
+	if err != nil {
+		if strings.Contains(err.Error(), noSettings) {
+			err = nil
+		}
+		return st, err
+	}
+	if v := values[keySecond]; v != "" {
+		if err := json.Unmarshal([]byte(v), &st); err != nil {
+			log.Printf("Sicherung: Stand des zweiten Ziels unlesbar: %v", err)
+			st = secondState{}
+		}
+	}
+	return st, nil
+}
+
+// own liefert alle backup.*-Werte. Sie gehören zur Installation und überstehen
+// eine Wiederherstellung.
+func (s store) own(ctx context.Context) (map[string]string, error) {
+	values, err := s.all(ctx)
+	maps.DeleteFunc(values, func(k, _ string) bool { return !strings.HasPrefix(k, keyPrefix) })
+	return values, err
+}
+
+// hasUsers: Vor der ersten Registrierung gibt es nichts zu sichern.
+func (s store) hasUsers(ctx context.Context) (ok bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&ok)
+	return ok, err
 }

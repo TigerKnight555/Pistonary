@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,12 +11,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
 )
 
 // Eine anstehende Wiederherstellung liegt unter <Daten>/restore:
 //
 //	pending.json   Marker mit Fortschritt
+//	rollback.json  vorbereiteter Marker für den Rückweg
 //	staged-*/      geprüfter neuer Stand
 //	old/           beiseite gelegter alter Stand
 //	result.json    Ausgang der letzten Wiederherstellung
@@ -23,22 +26,8 @@ import (
 // ApplyPending läuft vor dem Öffnen der Datenbank. Jeder Schritt ist ein
 // Umbenennen; der Marker sagt, in welche Richtung nach einem Abbruch
 // weitergearbeitet wird. So bleibt immer entweder der alte oder der neue Stand
-// vollständig erhalten.
-
-const (
-	phaseStart    = ""         // noch nichts verschoben
-	phaseOld      = "old"      // alten Stand beiseite legen
-	phaseNew      = "new"      // neuen Stand einsetzen
-	phaseRollback = "rollback" // alten Stand zurückholen
-	phaseDone     = "done"     // nur noch aufräumen
-)
-
-type marker struct {
-	Staged string          `json:"staged"` // Ordnername unter restore/
-	Phase  string          `json:"phase"`
-	Had    map[string]bool `json:"had,omitempty"` // was vorher vorhanden war
-	Error  string          `json:"error,omitempty"`
-}
+// vollständig erhalten. Umbenennen und Löschen brauchen keinen Speicherplatz;
+// alles, was welchen braucht, darf scheitern.
 
 // RestoreResult ist der Ausgang der letzten Wiederherstellung.
 type RestoreResult struct {
@@ -47,36 +36,18 @@ type RestoreResult struct {
 	Message string    `json:"message"`
 }
 
-// items ist der Stand, den eine Wiederherstellung ersetzt. -wal und -shm
-// gehören zur alten Datenbank und werden nur beiseite gelegt.
-var items = []string{dbName, dbName + "-wal", dbName + "-shm", "uploads"}
-
-// Für Tests: rename simuliert Fehler, step Abbrüche.
+// Für Tests: rename und writeFile simulieren Fehler, step Abbrüche, clock die Uhr.
 var (
-	rename = os.Rename
-	step   = func(string) {}
+	rename    = os.Rename
+	writeFile = writeAtomic
+	step      = func(string) {}
+	clock     = time.Now
 )
 
-func restoreDir(dataDir string) string { return filepath.Join(dataDir, "restore") }
-func markerPath(dataDir string) string { return filepath.Join(restoreDir(dataDir), "pending.json") }
+const uploadsDir = "uploads"
 
-// Pending meldet, ob eine Wiederherstellung noch nicht abgeschlossen ist.
-func Pending(dataDir string) bool {
-	_, err := os.Stat(markerPath(dataDir))
-	return !errors.Is(err, fs.ErrNotExist)
-}
-
-func writeMarker(dataDir string, m marker) error {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	if err := writeAtomic(markerPath(dataDir), b); err != nil {
-		return err
-	}
-	step("marker:" + m.Phase)
-	return nil
-}
+// dbFiles gehören zusammen. -wal und -shm werden nur beiseite gelegt.
+var dbFiles = []string{dbName, dbName + "-wal", dbName + "-shm"}
 
 func readRestoreResult(dataDir string) *RestoreResult {
 	b, err := os.ReadFile(filepath.Join(restoreDir(dataDir), "result.json"))
@@ -106,126 +77,209 @@ func move(from, to string) error {
 
 // ApplyPending spielt eine bestätigte Wiederherstellung ein, falls eine
 // ansteht. Scheitert das Einspielen, kommt der alte Stand zurück und der Fehler
-// steht in result.json. Ein Rückgabefehler heißt: Die Datenbank darf nicht
-// geöffnet werden.
+// steht in result.json. Ein Rückgabefehler heißt: Es liegt kein vollständiger
+// Stand am Platz, die Datenbank darf nicht geöffnet werden.
+//
+// Der Aufrufer hält die exklusive Sperre.
 func ApplyPending(dataDir string) error {
-	b, err := os.ReadFile(markerPath(dataDir))
-	if errors.Is(err, fs.ErrNotExist) {
-		cleanRestoreDir(dataDir)
-		return nil
-	}
+	m, err := readMarker(dataDir)
 	if err != nil {
 		return err
 	}
-	var m marker
-	if err := json.Unmarshal(b, &m); err != nil || m.Staged != filepath.Base(m.Staged) {
-		return fmt.Errorf("Marker der Wiederherstellung ist unlesbar (%s)", markerPath(dataDir))
+	if m == nil {
+		cleanRestoreDir(dataDir)
+		return nil
 	}
-	staged := filepath.Join(restoreDir(dataDir), m.Staged)
-	old := filepath.Join(restoreDir(dataDir), "old")
+	return newApplier(dataDir, *m).run()
+}
 
-	if m.Phase != phaseRollback && m.Phase != phaseDone {
-		if err := forward(dataDir, staged, old, &m); err != nil {
-			log.Printf("Wiederherstellung fehlgeschlagen, alter Stand wird zurückgeholt: %v", err)
-			m.Error = publicError(err)
-			if m.Phase == phaseStart {
-				// Noch nichts verschoben.
-				return finish(dataDir, m, staged, old)
+type applier struct {
+	dataDir, staged, old string
+	m                    marker
+	resumed              bool   // ein früherer Lauf wurde unterbrochen
+	rescue               string // Ordner mit unerwarteten Dateien; "" = keine
+}
+
+func newApplier(dataDir string, m marker) *applier {
+	return &applier{
+		dataDir: dataDir,
+		staged:  filepath.Join(restoreDir(dataDir), m.Staged),
+		old:     filepath.Join(restoreDir(dataDir), "old"),
+		m:       m,
+		resumed: m.Phase != phaseStart,
+	}
+}
+
+// items ist der Stand, den die Wiederherstellung ersetzt.
+func (a *applier) items() []string {
+	if a.m.KeepUploads {
+		return dbFiles
+	}
+	return append(dbFiles[:len(dbFiles):len(dbFiles)], uploadsDir)
+}
+
+func (a *applier) current(item string) string  { return filepath.Join(a.dataDir, item) }
+func (a *applier) previous(item string) string { return filepath.Join(a.old, item) }
+
+// enter hält den nächsten Abschnitt fest; erst danach gilt er.
+func (a *applier) enter(phase string) error {
+	next := a.m
+	next.Phase = phase
+	if err := writeMarker(a.dataDir, next); err != nil {
+		return err
+	}
+	a.m = next
+	return nil
+}
+
+func (a *applier) run() error {
+	if a.m.Phase != phaseRollback && a.m.Phase != phaseDone {
+		if err := a.forward(); err != nil {
+			log.Printf("Wiederherstellung fehlgeschlagen, der alte Stand bleibt: %v", err)
+			if a.m.Phase == phaseStart {
+				a.giveUp(publicError(err))
+				return nil
 			}
-			m.Phase = phaseRollback
-			if err := writeMarker(dataDir, m); err != nil {
-				return err
+			a.m.Error = publicError(err)
+			if err := a.turnBack(); err != nil {
+				return fmt.Errorf("Rückweg der Wiederherstellung nicht gespeichert, nächster Start versucht es erneut: %w", err)
 			}
 		}
 	}
-	if m.Phase == phaseRollback {
-		if err := rollback(dataDir, old, m); err != nil {
+	if a.m.Phase == phaseRollback {
+		if err := a.rollback(); err != nil {
 			return fmt.Errorf("alten Stand zurückholen: %w", err)
 		}
 	}
-	return finish(dataDir, m, staged, old)
+	a.finish()
+	return nil
 }
 
-func forward(dataDir, staged, old string, m *marker) error {
-	if m.Phase == phaseStart {
-		if !exists(filepath.Join(staged, dbName)) || !exists(filepath.Join(staged, "uploads")) {
-			return errors.New("der geprüfte Stand ist nicht mehr vorhanden")
-		}
-		if err := os.RemoveAll(old); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(old, 0o700); err != nil {
-			return err
-		}
-		m.Had = map[string]bool{}
-		for _, item := range items {
-			m.Had[item] = exists(filepath.Join(dataDir, item))
-		}
-		next := *m
-		next.Phase = phaseOld
-		if err := writeMarker(dataDir, next); err != nil {
-			return err
-		}
-		*m = next
+// giveUp beendet eine Wiederherstellung, von der noch nichts eingespielt ist.
+func (a *applier) giveUp(reason string) {
+	a.m.Error = reason
+	a.finish()
+}
+
+// turnBack macht den Rückweg dauerhaft, notfalls mit dem vorbereiteten Marker.
+func (a *applier) turnBack() error {
+	err := a.enter(phaseRollback)
+	if err == nil {
+		return nil
 	}
-	if m.Phase == phaseOld {
-		for _, item := range items {
-			from, to := filepath.Join(dataDir, item), filepath.Join(old, item)
-			if m.Had[item] && !exists(to) && exists(from) {
+	if e := rename(preparedPath(a.dataDir), markerPath(a.dataDir)); e != nil {
+		return errors.Join(err, e)
+	}
+	if e := syncDir(restoreDir(a.dataDir)); e != nil {
+		return errors.Join(err, e)
+	}
+	a.m.Phase = phaseRollback
+	step("prepared")
+	return nil
+}
+
+// outdated nennt den Grund, warum eine Vormerkung nicht mehr gilt.
+func (a *applier) outdated() string {
+	if age := clock().Sub(a.m.CreatedAt); age > markerTTL || age < -markerTTL {
+		return "Die Bestätigung ist älter als eine Stunde."
+	}
+	ctx, path := context.Background(), a.current(dbName)
+	if inUse(ctx, path) {
+		return "Ein anderer Prozess benutzt die Datenbank."
+	}
+	if a.m.Fingerprint != "" {
+		if now, err := fingerprint(ctx, path); err != nil || now != a.m.Fingerprint {
+			return "Die Daten wurden nach der Bestätigung noch geändert."
+		}
+	}
+	return ""
+}
+
+func (a *applier) forward() error {
+	if a.m.Phase == phaseStart {
+		if err := a.begin(); err != nil {
+			return err
+		}
+	}
+	if err := a.rescueUnexpected(); err != nil {
+		return err
+	}
+	if a.m.Phase == phaseOld {
+		for _, item := range a.items() {
+			from, to := a.current(item), a.previous(item)
+			if a.m.Had[item] && !exists(to) && exists(from) {
 				if err := move(from, to); err != nil {
 					return err
 				}
 			}
 		}
-		next := *m
-		next.Phase = phaseNew
-		if err := writeMarker(dataDir, next); err != nil {
+		if err := a.enter(phaseNew); err != nil {
 			return err
 		}
-		*m = next
 	}
-	for _, item := range []string{"uploads", dbName} {
-		if from := filepath.Join(staged, item); exists(from) {
-			if err := move(from, filepath.Join(dataDir, item)); err != nil {
+	// Die Datenbank kommt zuletzt: Liegt sie am Platz, ist der Stand vollständig.
+	for _, item := range []string{uploadsDir, dbName} {
+		if from := filepath.Join(a.staged, item); exists(from) {
+			if err := move(from, a.current(item)); err != nil {
 				return err
 			}
 		}
 	}
 	// storage.Open legte sonst eine leere Datenbank an.
-	if !exists(filepath.Join(dataDir, dbName)) {
+	if !exists(a.current(dbName)) {
 		return errors.New("die wiederhergestellte Datenbank fehlt")
 	}
 	// Migrationen sofort anwenden: Scheitern sie, ist der alte Stand noch da.
-	db, err := storage.Open(filepath.Join(dataDir, dbName))
+	db, err := storage.Open(a.current(dbName))
 	if err != nil {
 		return err
 	}
-	if err := db.Close(); err != nil {
+	err = store{db.DB}.put(context.Background(), a.m.Settings)
+	if err := errors.Join(err, db.Close()); err != nil {
 		return err
 	}
 	step("opened")
-	next := *m
-	next.Phase = phaseDone
-	if err := writeMarker(dataDir, next); err != nil {
-		return err
-	}
-	*m = next
-	return nil
+	return a.enter(phaseDone)
 }
 
-func rollback(dataDir, old string, m marker) error {
-	for _, item := range items {
-		current, previous := filepath.Join(dataDir, item), filepath.Join(old, item)
-		// Liegt nichts in old/, steht das Original noch (oder wieder) am Platz.
-		if m.Had[item] && !exists(previous) {
+// begin prüft die Vormerkung und bereitet alles vor, was Platz braucht. Bis zum
+// Marker am Ende ist noch nichts verschoben.
+func (a *applier) begin() error {
+	if reason := a.outdated(); reason != "" {
+		return apperr.Invalid(reason)
+	}
+	if !exists(filepath.Join(a.staged, dbName)) || exists(filepath.Join(a.staged, uploadsDir)) == a.m.KeepUploads {
+		return apperr.Invalid("Der geprüfte Stand ist nicht mehr vorhanden.")
+	}
+	if err := os.RemoveAll(a.old); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(a.old, 0o700); err != nil {
+		return err
+	}
+	a.m.Had = map[string]bool{}
+	for _, item := range a.items() {
+		a.m.Had[item] = exists(a.current(item))
+	}
+	back := a.m
+	back.Phase, back.Error = phaseRollback, "Beim Einspielen trat ein Fehler auf, Details im Server-Protokoll."
+	if err := writeJSON(preparedPath(a.dataDir), back); err != nil {
+		return err
+	}
+	return a.enter(phaseOld)
+}
+
+// rescueUnexpected: Liegt am Platz etwas, obwohl der alte Stand schon beiseite
+// und der neue noch nicht eingesetzt ist, hat es ein anderes Programm angelegt
+// (etwa eine ältere Version nach einem Abbruch). Es wird aufgehoben.
+func (a *applier) rescueUnexpected() error {
+	for item, files := range map[string][]string{dbName: dbFiles, uploadsDir: {uploadsDir}} {
+		if !exists(a.current(item)) || !exists(filepath.Join(a.staged, item)) ||
+			(a.m.Phase == phaseOld && a.m.Had[item] && !exists(a.previous(item))) {
 			continue
 		}
-		if err := os.RemoveAll(current); err != nil {
-			return err
-		}
-		step("removed:" + item)
-		if m.Had[item] {
-			if err := move(previous, current); err != nil {
+		for _, f := range files {
+			if err := a.keepAside(f); err != nil {
 				return err
 			}
 		}
@@ -233,29 +287,116 @@ func rollback(dataDir, old string, m marker) error {
 	return nil
 }
 
-func finish(dataDir string, m marker, staged, old string) error {
-	res := RestoreResult{At: time.Now().UTC(), OK: m.Error == "", Message: "Sicherung wiederhergestellt."}
-	if !res.OK {
-		res.Message = "Wiederherstellung fehlgeschlagen, der bisherige Stand wurde behalten: " + m.Error
+func (a *applier) keepAside(item string) error {
+	if !exists(a.current(item)) {
+		return nil
 	}
-	b, err := json.Marshal(res)
-	if err != nil {
+	if a.rescue == "" {
+		base := a.current("rettung-" + clock().Format(stampLayout))
+		dir := base
+		for i := 2; exists(dir); i++ {
+			dir = fmt.Sprintf("%s-%d", base, i)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+		a.rescue = dir
+	}
+	log.Printf("Wiederherstellung: unerwartet vorhanden, nach %s verschoben: %s", a.rescue, item)
+	return move(a.current(item), filepath.Join(a.rescue, item))
+}
+
+// clear räumt den Platz für den alten Stand. Nach einem Abbruch kann dort etwas
+// anderes liegen als das, was wir eingesetzt haben: dann aufheben statt löschen.
+func (a *applier) clear(item string) error {
+	if a.resumed {
+		return a.keepAside(item)
+	}
+	if err := os.RemoveAll(a.current(item)); err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(restoreDir(dataDir), "result.json"), b); err != nil {
-		return err
-	}
-	step("result")
-	if err := os.Remove(markerPath(dataDir)); err != nil {
-		return err
-	}
-	step("unmarked")
-	if err := syncDir(restoreDir(dataDir)); err != nil {
-		return err
-	}
-	log.Print(res.Message)
-	cleanRestoreDir(dataDir)
+	step("removed:" + item)
 	return nil
+}
+
+// rollback ist wiederholbar. Fehlt old/, ist er schon fertig.
+func (a *applier) rollback() error {
+	if !exists(a.old) {
+		return nil
+	}
+	// Steht die alte Datenbank (wieder) am Platz, gehören -wal und -shm zu ihr.
+	dbBack := a.m.Had[dbName] && !exists(a.previous(dbName))
+	for _, item := range a.items() {
+		if exists(a.previous(item)) || (!a.m.Had[item] && !(dbBack && item != uploadsDir)) {
+			if err := a.clear(item); err != nil {
+				return err
+			}
+		}
+	}
+	for _, item := range a.items() {
+		if exists(a.previous(item)) {
+			if err := move(a.previous(item), a.current(item)); err != nil {
+				return err
+			}
+		}
+	}
+	if err := os.Remove(a.old); err != nil {
+		log.Printf("Wiederherstellung abschließen: %v", err)
+	}
+	step("restored")
+	return syncDir(restoreDir(a.dataDir))
+}
+
+// finish läuft nur, wenn ein vollständiger Stand am Platz liegt. Darum hält kein
+// Fehler hier den Start auf. Ein liegen gebliebener Marker schadet nicht: Bei
+// "done" wird nur aufgeräumt, beim Rückweg fehlt old/, am Anfang fehlt staged.
+func (a *applier) finish() {
+	note := func(err error) {
+		if err != nil {
+			log.Printf("Wiederherstellung abschließen: %v", err)
+		}
+	}
+	ok := a.m.Error == ""
+	if ok {
+		note(a.carryTrash())
+	}
+	// Zuerst Platz schaffen.
+	note(os.RemoveAll(a.staged))
+	if a.m.Phase == phaseDone {
+		note(os.RemoveAll(a.old))
+	}
+	step("freed")
+
+	res := RestoreResult{At: clock().UTC(), OK: ok, Message: "Sicherung wiederhergestellt."}
+	if !ok {
+		res.Message = "Wiederherstellung fehlgeschlagen, der bisherige Stand wurde behalten: " + a.m.Error
+	} else if a.m.Safety != "" {
+		res.Message += " Der vorherige Stand liegt in " + a.m.Safety + "."
+	}
+	if a.rescue != "" {
+		res.Message += " Unerwartet vorhandene Dateien liegen im Datenordner unter " + filepath.Base(a.rescue) + "."
+	}
+	note(writeJSON(filepath.Join(restoreDir(a.dataDir), "result.json"), res))
+	step("result")
+	note(dropMarker(a.dataDir))
+	step("unmarked")
+	log.Print(res.Message)
+	if ok {
+		pruneSafety(filepath.Join(a.dataDir, "backups"), preRestoreName, a.m.Safety)
+	}
+	if !Pending(a.dataDir) {
+		cleanRestoreDir(a.dataDir)
+	}
+}
+
+// carryTrash nimmt den Papierkorb der Bilder in den neuen Stand mit; Sicherungen
+// enthalten ihn nicht.
+func (a *applier) carryTrash() error {
+	from, to := filepath.Join(a.previous(uploadsDir), ".trash"), filepath.Join(a.current(uploadsDir), ".trash")
+	if !exists(from) || exists(to) {
+		return nil
+	}
+	return move(from, to)
 }
 
 // cleanRestoreDir entfernt ohne Marker alles außer result.json.

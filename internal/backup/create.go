@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
@@ -36,6 +37,8 @@ type created struct {
 	name     string
 	size     int64
 	manifest Manifest
+	note     string // Einschränkung beim Wiederherstellen, für den Benutzer
+	usable   bool   // hat die Prüfung der Wiederherstellung bestanden
 }
 
 // create schreibt eine Sicherung: unter vorläufigem Namen schreiben, fsync,
@@ -57,19 +60,23 @@ func create(ctx context.Context, o createOpts) (created, error) {
 	}
 	defer os.RemoveAll(work)
 
-	snapshot := filepath.Join(work, dbName)
-	m, images, err := takeSnapshot(ctx, source, snapshot)
-	if err != nil {
-		return created{}, err
-	}
-	m.Format, m.AppVersion, m.CreatedAt = formatVersion, o.version, o.now.UTC().Truncate(time.Second)
-
 	tmp := filepath.Join(work, "backup.zip")
-	if err := writeZip(ctx, tmp, snapshot, filepath.Join(o.dataDir, "uploads"), images, &m); err != nil {
+	m, err := snapshotToZip(ctx, o, source, work, tmp)
+	// Wurde inzwischen ein Bild ersetzt, passt ein neuer Schnappschuss.
+	if err == nil && len(m.MissingImages) > 0 && replaced(ctx, source, m.MissingImages) {
+		if err = os.Remove(tmp); err == nil {
+			m, err = snapshotToZip(ctx, o, source, work, tmp)
+		}
+	}
+	if err != nil {
 		return created{}, err
 	}
 	if err := verifyZip(ctx, tmp, m); err != nil {
 		return created{}, fmt.Errorf("Prüfung der Sicherung: %w", err)
+	}
+	note, usable, err := rehearse(ctx, tmp, work)
+	if err != nil {
+		return created{}, err
 	}
 	info, err := os.Stat(tmp)
 	if err != nil {
@@ -85,7 +92,75 @@ func create(ctx context.Context, o createOpts) (created, error) {
 	if err := syncDir(o.dir); err != nil {
 		return created{}, err
 	}
-	return created{name: name, size: info.Size(), manifest: m}, nil
+	return created{name: name, size: info.Size(), manifest: m, note: note, usable: usable}, nil
+}
+
+// snapshotToZip schreibt einen Schnappschuss samt Bildern; die Kopie der
+// Datenbank wird danach nicht mehr gebraucht.
+func snapshotToZip(ctx context.Context, o createOpts, source, work, zipPath string) (Manifest, error) {
+	snapshot := filepath.Join(work, dbName)
+	m, images, err := takeSnapshot(ctx, source, snapshot)
+	if err != nil {
+		return m, err
+	}
+	step("snapshot")
+	m.Format, m.AppVersion, m.CreatedAt = formatVersion, o.version, o.now.UTC().Truncate(time.Second)
+	if err := writeZip(ctx, zipPath, snapshot, filepath.Join(o.dataDir, uploadsDir), images, &m); err != nil {
+		return m, err
+	}
+	return m, os.Remove(snapshot)
+}
+
+// replaced: Auf mindestens eines der fehlenden Bilder verweist die laufende
+// Datenbank nicht mehr.
+func replaced(ctx context.Context, source string, missing []string) bool {
+	db, err := openSQLite(source, "")
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	for _, name := range missing {
+		var known bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM attachments WHERE file_name = ?)`, name).Scan(&known)
+		if err == nil && !known {
+			return true
+		}
+	}
+	return false
+}
+
+// rehearse spielt die Prüfung einer Wiederherstellung an der fertigen Sicherung
+// durch. Ein Befund macht sie nicht wertlos, aber der Benutzer muss ihn kennen.
+func rehearse(ctx context.Context, path, work string) (note string, usable bool, err error) {
+	try := func(lim limits) error {
+		dir, err := os.MkdirTemp(work, "check-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		_, err = unpack(ctx, path, dir, lim, false)
+		return err
+	}
+	err = try(uiLimits)
+	if errors.Is(err, errTooBig) {
+		note = "Diese Sicherung ist zu groß für die Oberfläche und lässt sich nur auf der Kommandozeile wiederherstellen (siehe README)."
+		err = try(noLimits)
+	}
+	var ve apperr.ValidationError
+	switch {
+	case err == nil:
+		return note, true, nil
+	case ctx.Err() != nil:
+		return "", false, err
+	case errors.Is(err, errNewer):
+		note = "Die Datenbank stammt aus einer neueren Version von Pistonary. Diese Sicherung lässt sich nur mit der neueren Version wiederherstellen."
+	case errors.As(err, &ve):
+		note = "Diese Sicherung ließe sich nicht wiederherstellen: " + ve.Msg
+	default:
+		log.Printf("Sicherung prüfen: %v", err)
+		note = "Es ließ sich nicht prüfen, ob diese Sicherung wiederherstellbar ist: " + publicError(err)
+	}
+	return note, false, nil
 }
 
 // freeName vergibt den Namen zur Ortszeit; gibt es ihn schon, eine Sekunde später.
@@ -152,11 +227,24 @@ func takeSnapshot(ctx context.Context, source, target string) (Manifest, []strin
 	if _, err := db.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
 		return m, nil, err
 	}
+	names, err := tables(ctx, db)
+	if err != nil {
+		return m, nil, err
+	}
+	if slices.Contains(names, "app_settings") {
+		// Der Stand der Läufe („gerade begonnen“) hat in der Sicherung nichts verloren.
+		if _, err := db.ExecContext(ctx, `DELETE FROM app_settings WHERE key = ?`, keyResult); err != nil {
+			return m, nil, err
+		}
+	}
 	if err := integrityCheck(ctx, db); err != nil {
 		return m, nil, err
 	}
-	if m.Schema, m.Counts, err = describe(ctx, db); err != nil {
+	if m.Schema, m.Counts, err = describe(ctx, db, names); err != nil {
 		return m, nil, err
+	}
+	if !slices.Contains(names, "attachments") {
+		return m, nil, db.Close()
 	}
 	rows, err := db.QueryContext(ctx, `SELECT file_name FROM attachments ORDER BY file_name`)
 	if err != nil {
@@ -188,13 +276,21 @@ func integrityCheck(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// describe liest Schema-Stand und Zähler. Images bleibt 0 (zählt die Zip-Datei).
-func describe(ctx context.Context, db *sql.DB) (schema int, c Counts, err error) {
-	err = db.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(version), 0) FROM schema_migrations),
-		(SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM cars),
-		(SELECT COUNT(*) FROM refuelings), (SELECT COUNT(*) FROM visits)`).
-		Scan(&schema, &c.Users, &c.Cars, &c.Refuelings, &c.Maintenance)
-	return schema, c, err
+// describe liest Schema-Stand und Zähler; ältere Datenbanken haben noch nicht
+// alle Tabellen. Images bleibt 0 (zählt die Zip-Datei).
+func describe(ctx context.Context, db *sql.DB, names []string) (schema int, c Counts, err error) {
+	if err = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&schema); err != nil {
+		return schema, c, err
+	}
+	for table, n := range map[string]*int{"users": &c.Users, "cars": &c.Cars, "refuelings": &c.Refuelings, "visits": &c.Maintenance} {
+		if !slices.Contains(names, table) {
+			continue
+		}
+		if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(n); err != nil {
+			return schema, c, err
+		}
+	}
+	return schema, c, nil
 }
 
 // ctxReader bricht lange Kopien beim Herunterfahren ab.

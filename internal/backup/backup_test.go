@@ -136,7 +136,7 @@ func TestCreate(t *testing.T) {
 			t.Errorf("Bild komprimiert: %s", f.Name)
 		}
 	}
-	m, err := readManifest(z.File[len(z.File)-1])
+	m, err := readManifest(z.File[len(z.File)-1], uiLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestVerifyDetectsDamage(t *testing.T) {
 	e := newEnv(t, "Alt", imgA)
 	path := e.run()
 	z, _ := zip.OpenReader(path)
-	m, _ := readManifest(z.File[len(z.File)-1])
+	m, _ := readManifest(z.File[len(z.File)-1], uiLimits)
 	z.Close()
 	if err := verifyZip(context.Background(), path, m); err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestErrorsHideServerPaths(t *testing.T) {
 
 func TestRetention(t *testing.T) {
 	e := newEnv(t, "Alt", "")
-	var keep []string
+	var keep, own []string
 	for i := range 8 {
 		day := time.Date(2026, 1, 1+i, 2, 30, 0, 0, time.UTC).Format(stampLayout)
 		for _, name := range []string{
@@ -232,7 +232,11 @@ func TestRetention(t *testing.T) {
 			"pre-import-v1-" + day + ".123.db",
 		} {
 			e.write("backups/"+name, "x")
-			if (strings.HasPrefix(name, "pistonary") && i >= 6) || (!strings.HasPrefix(name, "pistonary") && i >= 3) {
+			if strings.HasPrefix(name, "pistonary") {
+				own = append(own, name)
+			}
+			// pre-restore-* räumt nur eine gelungene Wiederherstellung auf.
+			if (strings.HasPrefix(name, "pistonary") && i >= 6) || (strings.HasPrefix(name, "pre-restore") || !strings.HasPrefix(name, "pistonary") && i >= 3) {
 				keep = append(keep, name)
 			}
 		}
@@ -240,6 +244,12 @@ func TestRetention(t *testing.T) {
 	foreign := []string{"pistonary-20200101-000000.zip.bak", "pistonary-alt.zip", "notizen.txt", "pre-update-x.db"}
 	for _, name := range foreign {
 		e.write("backups/"+name, "x")
+	}
+	// Eine fremde Sicherung (nicht von dieser Installation) bleibt immer liegen.
+	foreign = append(foreign, "pistonary-20250101-000000.zip")
+	e.write("backups/pistonary-20250101-000000.zip", "x")
+	if err := e.s.store.saveResult(context.Background(), Result{Own: own}); err != nil {
+		t.Fatal(err)
 	}
 	if err := e.s.SaveSettings(context.Background(), Settings{Enabled: true, Time: "02:30", Keep: 3}); err != nil {
 		t.Fatal(err)

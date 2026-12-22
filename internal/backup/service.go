@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -39,7 +39,11 @@ type Service struct {
 
 	op        sync.Mutex // hält während Sicherung, Prüfung und Wiederherstellung
 	running   atomic.Bool
-	restoring bool // unter op: Wiederherstellung steht an, nichts mehr starten
+	copying   atomic.Bool  // Kopie ins zweite Ziel; hängt sie, bleibt es dabei
+	uploading atomic.Bool  // höchstens ein Upload
+	frozen    atomic.Bool  // schreibende Anfragen abweisen (siehe Guard)
+	writes    sync.RWMutex // gelesen von jeder schreibenden Anfrage
+	restoring bool         // unter op: Wiederherstellung steht an, nichts mehr starten
 	staged    *staged
 	wake      chan struct{}
 	started   time.Time
@@ -47,22 +51,18 @@ type Service struct {
 
 // New: ctx endet beim Herunterfahren und bricht laufende Sicherungen ab.
 func New(ctx context.Context, db *sql.DB, dataDir, secondDir, version string) *Service {
-	s := &Service{
+	return &Service{
 		DataDir: dataDir, SecondDir: secondDir, Version: version,
 		Now: time.Now, Location: time.Local,
 		ctx: ctx, store: store{db}, wake: make(chan struct{}, 1), started: time.Now(),
 	}
-	removeStale(s.Dir())
-	if secondDir != "" {
-		removeStale(secondDir)
-	}
-	return s
 }
 
 // Dir ist der Ordner der Sicherungen.
 func (s *Service) Dir() string { return filepath.Join(s.DataDir, "backups") }
 
-// Wait wartet, bis kein Vorgang mehr läuft.
+// Wait wartet, bis kein Vorgang mehr läuft. Eine Kopie ins zweite Ziel zählt
+// nicht; sie berührt die Datenbank nicht.
 func (s *Service) Wait() {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -81,18 +81,37 @@ func (s *Service) lock() (func(), error) {
 
 func (s *Service) now() time.Time { return s.Now().In(s.Location) }
 
-// Run legt jetzt eine Sicherung an und hält das Ergebnis fest. Ein Fehler des
-// zweiten Ziels steht nur im Status.
+// Run legt jetzt eine Sicherung an, hält das Ergebnis fest und kopiert sie ins
+// zweite Ziel. Dessen Fehler steht nur im Status.
 func (s *Service) Run(ctx context.Context) error {
-	_, err := s.backup(ctx)
+	_, _, err := s.backup(ctx)
 	return err
 }
 
-func (s *Service) backup(ctx context.Context) (Result, error) {
-	var none Result
+// backup liefert zusätzlich den Fehlertext des zweiten Ziels.
+func (s *Service) backup(ctx context.Context) (Result, string, error) {
+	res, p, err := s.primary(ctx)
+	if s.SecondDir == "" || p.name == "" {
+		return res, "", err
+	}
+	// Ohne Sperre: Ein hängendes Netzlaufwerk hält sonst alles andere auf.
+	return res, s.copySecond(ctx, p.name, p.keep, p.mayPrune), err
+}
+
+// primaryRun beschreibt eine angelegte Sicherung im Hauptziel.
+type primaryRun struct {
+	name     string
+	keep     int
+	mayPrune bool // alte Sicherungen dürfen weichen
+}
+
+// primary legt die Sicherung im Hauptziel an. Ist nur ihr Eintrag im Status
+// gescheitert, kommt sie zusammen mit errNotRecorded zurück.
+func (s *Service) primary(ctx context.Context) (Result, primaryRun, error) {
+	var none primaryRun
 	unlock, err := s.lock()
 	if err != nil {
-		return none, err
+		return Result{}, none, err
 	}
 	defer unlock()
 	s.running.Store(true)
@@ -100,78 +119,68 @@ func (s *Service) backup(ctx context.Context) (Result, error) {
 
 	set, res, err := s.store.load(ctx)
 	if err != nil {
-		return none, err
+		return Result{}, none, err
 	}
-	now := s.now()
-	attempt := now.UTC()
-	res.LastAttempt = &attempt
+	now, before := s.now(), res
+	// Der Versuch zählt schon vorher als gescheitert: Beendet er den Server (zu
+	// wenig Speicher), wiederholte ihn sonst jeder Neustart.
+	res.fail(now, "Die Sicherung wurde nicht beendet (Pistonary wurde währenddessen beendet).")
+	if err := s.store.saveResult(ctx, res); err != nil {
+		log.Printf("Sicherung: Beginn nicht gespeichert: %v", err)
+	}
 
 	c, err := create(ctx, createOpts{dataDir: s.DataDir, dir: s.Dir(), prefix: prefixBackup, version: s.Version, now: now})
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return none, err // Herunterfahren ist kein Fehlschlag
+			// Herunterfahren ist kein Fehlschlag.
+			if e := s.store.saveResult(context.WithoutCancel(ctx), before); e != nil {
+				log.Printf("Sicherung: Abbruch nicht gespeichert: %v", e)
+			}
+			return before, none, err
 		}
 		log.Printf("Sicherung fehlgeschlagen: %v", err)
 		res.Error = publicError(err)
-		if day := now.Format(time.DateOnly); res.FailDay != day {
-			res.FailDay, res.Failures = day, 0
-		}
-		res.Failures++
 		if e := s.store.saveResult(ctx, res); e != nil {
-			return res, errors.Join(errNotRecorded, e, err)
+			return res, none, errors.Join(errNotRecorded, e, err)
 		}
-		return res, err
+		return res, none, err
 	}
-	res.LastSuccess, res.File, res.Size = &attempt, c.name, c.size
-	res.Error, res.Warning, res.SecondError, res.FailDay, res.Failures = "", "", "", "", 0
+
+	var warnings []string
 	if n := len(c.manifest.MissingImages); n > 0 {
-		res.Warning = fmt.Sprintf("%d Bild(er) fehlen auf der Festplatte und sind nicht in der Sicherung.", n)
+		warnings = append(warnings, fmt.Sprintf("%d Bild(er) fehlen auf der Festplatte und sind nicht in der Sicherung.", n))
 	}
-	pruneAll(s.Dir(), set.Keep)
-	if s.SecondDir != "" {
-		if err := copyTo(ctx, filepath.Join(s.Dir(), c.name), s.SecondDir, c.name); err != nil {
-			log.Printf("Sicherung: zweites Ziel: %v", err)
-			res.SecondError = publicError(err)
-		} else {
-			prune(s.SecondDir, backupName, set.Keep)
-		}
+	if c.note != "" {
+		warnings = append(warnings, c.note)
+	}
+	mayPrune := c.usable && res.plausible(c.manifest.Counts, now)
+	switch {
+	case !c.usable:
+		warnings = append(warnings, "Ältere Sicherungen werden so lange nicht gelöscht.")
+	case !mayPrune:
+		warnings = append(warnings, fmt.Sprintf("Es sind deutlich weniger Benutzer oder Fahrzeuge gespeichert als zuvor. "+
+			"Ältere Sicherungen werden deshalb bis zum %s nicht gelöscht.", res.HoldUntil.In(s.Location).Format("02.01.2006")))
+	}
+	at := now.UTC()
+	res.LastSuccess, res.File, res.Size = &at, c.name, c.size
+	res.Error, res.FailDay, res.Failures, res.Warning = "", "", 0, strings.Join(warnings, " ")
+	res.Own = append(res.Own, c.name)
+	if left, err := present(s.Dir(), res.Own); err == nil {
+		res.Own = left
 	}
 	log.Printf("Sicherung %s angelegt (%d Bytes)", c.name, c.size)
+	run := primaryRun{name: c.name, keep: set.Keep, mayPrune: mayPrune}
 	if err := s.store.saveResult(ctx, res); err != nil {
-		return res, errors.Join(errNotRecorded, err)
+		// Ohne Eintrag folgt bald die nächste Sicherung. Sie darf keine verdrängen.
+		run.mayPrune = false
+		return res, run, errors.Join(errNotRecorded, err)
 	}
-	return res, nil
-}
-
-// copyTo kopiert vollständig oder gar nicht. Der Zielordner wird nicht angelegt:
-// fehlt er, ist vermutlich das Netzlaufwerk nicht eingehängt.
-func copyTo(ctx context.Context, from, dir, name string) error {
-	if info, err := os.Stat(dir); err != nil {
-		return err
-	} else if !info.IsDir() {
-		return errors.New("zweites Ziel ist kein Ordner")
+	if mayPrune {
+		pruneOwn(s.Dir(), res.Own, set.Keep, c.name)
+		pruneSafety(s.Dir(), preUpdateName, "")
+		pruneSafety(s.Dir(), preImportName, "")
 	}
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.CreateTemp(dir, tmpPrefix+"*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(out.Name()) // nach dem Umbenennen ohne Wirkung
-	defer out.Close()
-	if _, err := io.Copy(out, ctxReader{ctx, in}); err != nil {
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	return os.Rename(out.Name(), filepath.Join(dir, name))
+	return res, run, nil
 }
 
 // publicError übersetzt Fehler ohne Serverpfade für die Oberfläche.
@@ -265,6 +274,7 @@ type Status struct {
 	NextRun      *time.Time     `json:"nextRun"`
 	Running      bool           `json:"running"`
 	SecondTarget bool           `json:"secondTarget"`
+	SecondError  string         `json:"secondError"`
 	Restore      *RestoreResult `json:"restore"`
 	Files        []Entry        `json:"files"`
 }
@@ -278,7 +288,20 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{Settings: set, Result: res, Running: s.running.Load(), SecondTarget: s.SecondDir != "",
+	second := secondState{}
+	if s.SecondDir != "" {
+		if second, err = s.store.loadSecond(ctx); err != nil {
+			return Status{}, err
+		}
+		if second.Error == msgUnfinish && s.copying.Load() {
+			second.Error = "" // läuft gerade
+		}
+	}
+	res.Own = nil // nur intern
+	if s.running.Load() {
+		res.Error = "" // ein laufender Versuch ist vorsorglich als gescheitert vermerkt
+	}
+	st := Status{Settings: set, Result: res, Running: s.running.Load(), SecondTarget: s.SecondDir != "", SecondError: second.Error,
 		Restore: readRestoreResult(s.DataDir), Files: files}
 	if next := s.next(set, res); !next.IsZero() {
 		if now := s.Now(); next.Before(now) {

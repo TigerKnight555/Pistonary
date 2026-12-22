@@ -12,7 +12,8 @@ const (
 	overdue    = 26 * time.Hour
 	retryAfter = time.Hour
 	maxPerDay  = 3
-	poll       = time.Minute // fängt Uhrsprünge und Zeitumstellungen ab
+	poll       = time.Minute     // fängt Uhrsprünge und Zeitumstellungen ab
+	clockSkew  = 5 * time.Minute // kleine Korrekturen der Uhr sind normal
 )
 
 // after ist die Zeitschaltuhr; Tests ersetzen sie.
@@ -41,13 +42,19 @@ func (s *Service) next(set Settings, res Result) time.Time {
 		return time.Time{}
 	}
 	now, earliest := s.Now(), s.started.Add(startDelay)
+	if s.started.After(now) {
+		earliest = now // die Uhr ging beim Start vor
+	}
+	// Zeitpunkte aus der Zukunft stammen von einer falschen Uhr und zählen nicht;
+	// sonst ruhte die Sicherung bis dahin.
+	known := func(t *time.Time) bool { return t != nil && t.Sub(now) < clockSkew }
 	notBefore := func(t time.Time) time.Time {
 		if t.Before(earliest) {
 			return earliest
 		}
 		return t
 	}
-	if res.Error != "" && res.LastAttempt != nil {
+	if res.Error != "" && known(res.LastAttempt) {
 		if res.Failures >= maxPerDay && res.FailDay == now.In(s.Location).Format(time.DateOnly) {
 			y, m, d := now.In(s.Location).Date()
 			return occurrence(time.Date(y, m, d+1, 0, 0, 0, 0, s.Location).Add(-time.Nanosecond), hour, minute, s.Location)
@@ -58,7 +65,7 @@ func (s *Service) next(set Settings, res Result) time.Time {
 		// Am Folgetag nach drei Fehlversuchen: zur gewohnten Zeit.
 		return notBefore(occurrence(*res.LastAttempt, hour, minute, s.Location))
 	}
-	if res.LastSuccess == nil || now.Sub(*res.LastSuccess) > overdue {
+	if !known(res.LastSuccess) || now.Sub(*res.LastSuccess) > overdue {
 		return earliest
 	}
 	return notBefore(occurrence(*res.LastSuccess, hour, minute, s.Location))
@@ -66,21 +73,30 @@ func (s *Service) next(set Settings, res Result) time.Time {
 
 // Schedule führt die Sicherungen aus, bis ctx endet.
 func (s *Service) Schedule(ctx context.Context) {
-	var hold time.Time // nach einem Lauf, dessen Ausgang nicht gespeichert wurde
+	removeStale(s.Dir())
+	// Nach einem Lauf, dessen Ausgang nicht gespeichert wurde, sagt der Stand in der
+	// Datenbank nichts mehr. Dann gilt diese Pause.
+	var held time.Time
+	var pause time.Duration
+	holding := func() bool { d := s.Now().Sub(held); return d >= 0 && d < pause }
 	for ctx.Err() == nil {
+		s.dropExpired()
 		wait := poll
 		set, res, err := s.store.load(ctx)
 		if err != nil {
 			log.Printf("Sicherung: Einstellungen lesen: %v", err)
-		} else if next := s.next(set, res); !next.IsZero() && !s.Now().Before(hold) {
+		} else if next := s.next(set, res); !next.IsZero() && !holding() && s.hasUsers(ctx) {
 			if d := next.Sub(s.Now()); d <= 0 {
 				// Fehler stehen im Status; ErrBusy wird in einer Minute erneut geprüft.
-				err := s.Run(ctx)
+				res, _, err := s.backup(ctx)
 				if err == nil {
 					continue
 				}
 				if errors.Is(err, errNotRecorded) {
-					hold = s.Now().Add(retryAfter)
+					held, pause = s.Now(), retryAfter
+					if res.Error == "" {
+						pause = 24 * time.Hour // die Sicherung selbst ist da
+					}
 				}
 			} else if d < wait {
 				wait = d
@@ -92,4 +108,13 @@ func (s *Service) Schedule(ctx context.Context) {
 		case <-after(wait):
 		}
 	}
+}
+
+func (s *Service) hasUsers(ctx context.Context) bool {
+	ok, err := s.store.hasUsers(ctx)
+	if err != nil {
+		log.Printf("Sicherung: Benutzer zählen: %v", err)
+		return true
+	}
+	return ok
 }

@@ -2,10 +2,9 @@
 package server
 
 import (
+	"crypto/rand"
 	"io/fs"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/auth"
 	"github.com/TigerKnight555/Pistonary/internal/backup"
@@ -70,7 +69,7 @@ func New(d Deps) http.Handler {
 	}
 	// instance ändert sich mit jedem Start: daran erkennt die Oberfläche den
 	// Neustart nach einer Wiederherstellung (auch ohne Sitzung).
-	instance := strconv.FormatInt(time.Now().UnixNano(), 36)
+	instance := rand.Text()
 	mux.HandleFunc("GET /api/system/instance", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"instance": instance})
@@ -83,5 +82,9 @@ func New(d Deps) http.Handler {
 		// Die SPA nutzt Hash-Routing (#/garage), daher reicht ein Dateiserver.
 		mux.Handle("/", http.FileServerFS(d.Frontend))
 	}
-	return httpx.JSONOnly(mux)
+	var h http.Handler = mux
+	if d.Backup != nil {
+		h = d.Backup.Guard(h)
+	}
+	return httpx.JSONOnly(h)
 }

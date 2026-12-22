@@ -39,6 +39,9 @@ func TestNext(t *testing.T) {
 		{"Wiederholung", "2026-06-01 00:00", "2026-06-02 02:31", Result{LastAttempt: ptr("2026-06-02 02:30"), Error: "x", Failures: 1, FailDay: "2026-06-02"}, "2026-06-02 03:30"},
 		{"dreimal gescheitert", "2026-06-01 00:00", "2026-06-02 05:00", Result{LastAttempt: ptr("2026-06-02 04:30"), Error: "x", Failures: 3, FailDay: "2026-06-02"}, "2026-06-03 02:30"},
 		{"Folgetag", "2026-06-01 00:00", "2026-06-03 02:31", Result{LastAttempt: ptr("2026-06-02 04:30"), Error: "x", Failures: 3, FailDay: "2026-06-02"}, "2026-06-03 02:30"},
+		{"Erfolg in der Zukunft", "2026-06-01 00:00", "2026-06-01 12:00", Result{LastSuccess: ptr("2030-06-01 02:30")}, "2026-06-01 00:03"},
+		{"Fehlversuch in der Zukunft", "2026-06-01 00:00", "2026-06-01 12:00", Result{LastSuccess: ptr("2026-06-01 02:30"), LastAttempt: ptr("2030-06-01 02:30"), Error: "x", Failures: 3, FailDay: "2030-06-01"}, "2026-06-02 02:30"},
+		{"Uhr beim Start vor", "2030-06-01 00:00", "2026-06-01 12:00", Result{}, "2026-06-01 12:00"},
 		{"Sommerzeit: 02:30 fehlt", "2027-03-27 00:00", "2027-03-27 12:00", Result{LastSuccess: ptr("2027-03-27 02:30")}, "2027-03-28 03:30"},
 		{"nach der Lücke", "2027-03-27 00:00", "2027-03-28 12:00", Result{LastSuccess: ptr("2027-03-28 03:30")}, "2027-03-29 02:30"},
 	} {

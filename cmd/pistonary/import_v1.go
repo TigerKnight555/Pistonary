@@ -31,6 +31,11 @@ func runImportV1(args []string, out io.Writer) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
 	}
+	release, err := backup.Share(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if backup.Pending(cfg.DataDir) {
 		return errors.New("eine Wiederherstellung steht an; zuerst den Server starten")
 	}

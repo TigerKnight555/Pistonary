@@ -143,8 +143,14 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		tooLarge()
 		return
 	}
+	end, err := h.Service.beginUpload(r.ContentLength)
+	if err != nil {
+		httpx.WriteAppError(w, err)
+		return
+	}
+	defer end()
 	deadlines(w, time.Now().Add(idle), time.Time{})
-	path, err := h.Service.SaveUpload(idleReader{w, http.MaxBytesReader(w, r.Body, MaxUpload)})
+	path, err := h.Service.SaveUpload(h.Service.ctx, idleReader{w, http.MaxBytesReader(w, r.Body, MaxUpload)})
 	var max *http.MaxBytesError
 	if errors.As(err, &max) {
 		tooLarge()
@@ -173,7 +179,11 @@ func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) answer(w http.ResponseWriter, check func(context.Context) (Staged, error), r *http.Request) {
-	st, err := check(r.Context())
+	// Endet mit der Anfrage, spätestens aber beim Herunterfahren.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(h.Service.ctx, cancel)()
+	st, err := check(ctx)
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return

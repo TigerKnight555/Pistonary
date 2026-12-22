@@ -3,11 +3,14 @@
 package backup
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -81,14 +84,34 @@ func openSQLite(path, params string) (*sql.DB, error) {
 	return db, nil
 }
 
-// syncDir sichert Umbenennungen. Windows kann Ordner nicht synchronisieren.
+// tables nennt die Tabellen einer Datenbank.
+func tables(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// syncDir sichert Umbenennungen. Windows und manche Netzlaufwerke können Ordner
+// nicht synchronisieren.
 func syncDir(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := f.Sync(); err != nil && runtime.GOOS != "windows" {
+	err = f.Sync()
+	if err != nil && runtime.GOOS != "windows" && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
 		return err
 	}
 	return nil

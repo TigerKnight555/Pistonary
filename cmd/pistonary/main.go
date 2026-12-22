@@ -66,10 +66,13 @@ func run() error {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
 	}
-	// Vor dem Öffnen der Datenbank: eine bestätigte Wiederherstellung einspielen.
-	if err := backup.ApplyPending(cfg.DataDir); err != nil {
+	// Vor dem Öffnen der Datenbank: eine bestätigte Wiederherstellung einspielen
+	// und anmelden, dass dieser Prozess die Daten benutzt.
+	release, err := backup.Prepare(cfg.DataDir)
+	if err != nil {
 		return fmt.Errorf("Wiederherstellung: %w", err)
 	}
+	defer release()
 	db, err := storage.Open(filepath.Join(cfg.DataDir, "pistonary.db"))
 	if err != nil {
 		return fmt.Errorf("Datenbank: %w", err)

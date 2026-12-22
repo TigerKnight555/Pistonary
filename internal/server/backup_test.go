@@ -126,8 +126,16 @@ func TestBackupAPI(t *testing.T) {
 	if rec = httpxtest.Call(t, h, "DELETE", file, nil, admin); rec.Code != 409 {
 		t.Fatalf("delete während Wiederherstellung: %d", rec.Code)
 	}
-	if rec = httpxtest.Call(t, h, "GET", "/api/system/instance", nil, nil); !strings.Contains(rec.Body.String(), "instance") {
-		t.Fatalf("instance: %s", rec.Body)
+	if rec = httpxtest.Call(t, h, "POST", "/api/cars", map[string]any{"manufacturer": "Toyota", "model": "Celica"}, admin); rec.Code != 503 {
+		t.Fatalf("Schreiben während Wiederherstellung: %d", rec.Code)
+	}
+	instance := func(h http.Handler) string {
+		return httpxtest.Call(t, h, "GET", "/api/system/instance", nil, nil).Body.String()
+	}
+	other, _ := backupServer(t)
+	// Zufällig, keine Startzeit: mindestens 26 Zeichen.
+	if a, b := instance(h), instance(other); a == b || len(a) < len(`{"instance":""}`)+26 {
+		t.Fatalf("instance: %s %s", a, b)
 	}
 }
 

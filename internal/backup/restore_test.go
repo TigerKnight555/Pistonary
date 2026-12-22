@@ -159,7 +159,7 @@ func TestRejectsBombs(t *testing.T) {
 	z.Close()
 	many := filepath.Join(t.TempDir(), "viele.zip")
 	os.WriteFile(many, buf.Bytes(), 0o600)
-	if _, err := e.s.CheckFile(context.Background(), many); err != errNotBackup {
+	if _, err := e.s.CheckFile(context.Background(), many); err != errTooBig {
 		t.Errorf("Inhaltsverzeichnis: %v", err)
 	}
 
@@ -197,6 +197,16 @@ func prepare(t *testing.T) *env {
 	}
 	e.db.Close()
 	return e
+}
+
+// clone kopiert den Datenordner; Service und Datenbank gehören nicht dazu.
+func (e *env) clone() *env {
+	e.t.Helper()
+	dir := e.t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(e.dir)); err != nil {
+		e.t.Fatal(err)
+	}
+	return &env{t: e.t, dir: dir}
 }
 
 // check verlangt einen vollständigen Stand: Datenbank und Bilder passen zusammen.
@@ -274,8 +284,9 @@ func applyUntil(t *testing.T, dir string, n int) (crashed string) {
 }
 
 func TestInterruptedRestore(t *testing.T) {
+	base := prepare(t)
 	for n := 1; ; n++ {
-		e := prepare(t)
+		e := base.clone()
 		at := applyUntil(t, e.dir, n)
 		if at == "" {
 			if n < 8 {
@@ -320,9 +331,10 @@ func TestFailedRestoreRollsBack(t *testing.T) {
 			return os.Rename(from, to)
 		},
 	}
+	base := prepare(t)
 	for name, fail := range failures {
 		for n := 1; ; n++ {
-			e := prepare(t)
+			e := base.clone()
 			rename = fail
 			at := applyUntil(t, e.dir, n)
 			// Nach dem Abbruch besteht der Fehler weiter.
