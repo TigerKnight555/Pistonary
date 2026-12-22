@@ -1,0 +1,135 @@
+package maint
+
+import (
+	"context"
+	"database/sql"
+)
+
+type TypeRef struct {
+	ID    int64  `json:"id"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Group string `json:"group"`
+}
+
+type DefaultInterval struct {
+	Km     *int64 `json:"km"`
+	Months *int64 `json:"months"`
+}
+
+type Unrecorded struct {
+	Mode string  `json:"mode"` // wirksame Annahme
+	Own  *string `json:"own"`  // Wert dieser Art, nil = Fahrzeug-Standard
+}
+
+type Last struct {
+	VisitID    int64    `json:"visitId"`
+	Date       string   `json:"date"`
+	MileageKm  *float64 `json:"mileageKm"`
+	TireSeason *string  `json:"tireSeason"`
+}
+
+type TypeStatus struct {
+	Type       TypeRef `json:"type"`
+	Tracked    bool    `json:"tracked"`
+	Applicable bool    `json:"applicable"` // passt zu Kraftstoff und Getriebe
+	Status
+	Interval        Interval        `json:"interval"`
+	DefaultInterval DefaultInterval `json:"defaultInterval"`
+	Unrecorded      Unrecorded      `json:"unrecorded"`
+	Last            *Last           `json:"last"`
+	Count           int             `json:"count"`
+}
+
+type Overview struct {
+	CurrentMileageKm float64      `json:"currentMileageKm"`
+	Types            []TypeStatus `json:"types"`
+	Visits           []Visit      `json:"visits"`
+	TotalCents       int64        `json:"totalCents"`
+}
+
+// Overview berechnet den Wartungsstand eines Fahrzeugs.
+func (s *Store) Overview(ctx context.Context, userID, carID int64, today string) (Overview, error) {
+	car, err := s.cars.Get(ctx, userID, carID)
+	if err != nil {
+		return Overview{}, err
+	}
+	types, err := s.Types(ctx, car.OwnerID)
+	if err != nil {
+		return Overview{}, err
+	}
+	settings := map[int64]*Setting{}
+	err = query(ctx, s.db, func(r *sql.Rows) error {
+		var id int64
+		var st Setting
+		err := r.Scan(&id, &st.Tracked, &st.IntervalCustom, &st.IntervalKm, &st.IntervalMonths, &st.Active, &st.Unrecorded)
+		settings[id] = &st
+		return err
+	}, `SELECT type_id, tracked, interval_custom, interval_km, interval_months, active, unrecorded
+		FROM car_maintenance_settings WHERE car_id = ?`, carID)
+	if err != nil {
+		return Overview{}, err
+	}
+	visits, err := s.loadVisits(ctx, `v.car_id = ?`, carID)
+	if err != nil {
+		return Overview{}, err
+	}
+	var points []Point
+	err = query(ctx, s.db, func(r *sql.Rows) error {
+		var p Point
+		err := r.Scan(&p.Date, &p.MileageKm)
+		points = append(points, p)
+		return err
+	}, `SELECT date, mileage_km FROM refuelings WHERE car_id = ?`, carID)
+	if err != nil {
+		return Overview{}, err
+	}
+
+	out := Overview{Types: []TypeStatus{}, Visits: visits}
+	records := map[int64][]Record{}
+	for _, v := range visits {
+		points = append(points, Point{Date: v.Date, MileageKm: v.MileageKm})
+		out.TotalCents += v.TotalCents
+		for _, it := range v.Items {
+			season := ""
+			if it.TireSeason != nil {
+				season = *it.TireSeason
+			}
+			records[it.TypeID] = append(records[it.TypeID], Record{VisitID: v.ID, Date: v.Date, MileageKm: v.MileageKm,
+				TireSeason: season, DueDate: it.DueDate, DueKm: it.DueKm})
+		}
+	}
+	facts := CarFacts{Fuel: car.Fuel, Transmission: car.Transmission, MileageKm: car.MileageKm, OdoUnit: car.OdoUnit,
+		PurchaseDate: car.PurchaseDate, UnrecordedDefault: car.UnrecordedDefault}
+	out.CurrentMileageKm = CurrentMileage(facts, points)
+
+	for _, t := range types {
+		set, recs := settings[t.ID], records[t.ID]
+		// Eigene Arten haben nie den Sonderschlüssel einer Standardart.
+		ts := TypeStatus{
+			Type:            TypeRef{t.ID, t.Key, t.Label, t.Group},
+			Tracked:         Tracked(facts, t.Key, set, len(recs) > 0),
+			Applicable:      Applicable(car.Fuel, car.Transmission, t.Key),
+			Interval:        EffectiveInterval(t.IntervalKm, t.IntervalMonths, set),
+			DefaultInterval: DefaultInterval{t.IntervalKm, t.IntervalMonths},
+			Unrecorded:      Unrecorded{Mode: Mode(facts, set)},
+			Status:          Status{Status: StatusNone},
+			Count:           len(recs),
+		}
+		if set != nil {
+			ts.Unrecorded.Own = set.Unrecorded
+		}
+		if ts.Tracked || len(recs) > 0 {
+			ts.Status = Evaluate(Evaluation{Car: facts, Key: t.Key, Interval: ts.Interval, Mode: ts.Unrecorded.Mode,
+				Records: recs, Points: points, Today: today})
+		}
+		if r := latest(recs); r != nil {
+			ts.Last = &Last{VisitID: r.VisitID, Date: r.Date, MileageKm: r.MileageKm}
+			if r.TireSeason != "" {
+				ts.Last.TireSeason = &r.TireSeason
+			}
+		}
+		out.Types = append(out.Types, ts)
+	}
+	return out, nil
+}
