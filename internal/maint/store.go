@@ -140,8 +140,20 @@ func (s *Store) DeleteType(ctx context.Context, userID, id int64) error {
 	if used > 0 {
 		return apperr.Conflict("Diese Wartungsart wird in Einträgen verwendet und kann nicht gelöscht werden.")
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM maintenance_types WHERE id = ?`, id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// new_id 0 = "in v2 gelöscht", damit ein v1-Re-Import die Art nicht mit einer
+	// später neu vergebenen ID verwechselt oder wieder anlegt.
+	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind LIKE 'maint_type:%' AND new_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM maintenance_types WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // carType prüft Fahrzeugzugriff und dass die Art zum Besitzer gehört.

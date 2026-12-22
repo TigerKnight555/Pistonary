@@ -49,6 +49,7 @@ func runImportV1(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "Benutzer: %d angelegt, %d bestehenden Konten zugeordnet\n", rep.UsersCreated, rep.UsersLinked)
 	fmt.Fprintf(out, "Fahrzeuge: %d übernommen, %d übersprungen\n", rep.CarsImported, rep.CarsSkipped)
 	fmt.Fprintf(out, "Tankungen: %d übernommen, %d übersprungen\n", rep.RefuelingsImported, rep.RefuelingsSkipped)
+	fmt.Fprintf(out, "Wartungen: %d übernommen, %d übersprungen\n", rep.VisitsImported, rep.VisitsSkipped)
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(out, "Warnung: %s\n", w)
 	}
