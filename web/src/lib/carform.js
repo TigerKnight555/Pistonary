@@ -5,7 +5,7 @@ export function emptyForm(year = new Date().getFullYear()) {
   return {
     manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
     engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
-    mileage: '', notes: '',
+    mileage: '', notes: '', unrecordedDefault: 'purchase',
   };
 }
 
@@ -24,6 +24,7 @@ export function toForm(car) {
     odoUnit: car.odoUnit,
     mileage: kmToOdo(car.mileageKm, car.odoUnit) ?? '',
     notes: car.notes,
+    unrecordedDefault: car.unrecordedDefault,
   };
 }
 
@@ -63,5 +64,6 @@ export function toInput(form, car = null) {
     insuranceCents: car?.insuranceCents ?? null,
     purchaseDate: form.purchaseDate || null,
     purchasePriceCents: car?.purchasePriceCents ?? null,
+    unrecordedDefault: form.unrecordedDefault || 'none',
   };
 }

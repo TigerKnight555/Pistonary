@@ -67,7 +67,15 @@ test('toInput schickt nur die Input-Felder der API (Whitelist)', () => {
   const i = toInput(toForm(extra), extra);
   assert.deepEqual(Object.keys(i).sort(), [
     'engineCcm', 'fuel', 'insuranceCents', 'manufacturer', 'mileageKm', 'model', 'notes', 'odoUnit',
-    'plate', 'powerPs', 'powerUnit', 'purchaseDate', 'purchasePriceCents', 'taxCents', 'transmission', 'year',
+    'plate', 'powerPs', 'powerUnit', 'purchaseDate', 'purchasePriceCents', 'taxCents', 'transmission', 'unrecordedDefault', 'year',
   ]);
   assert.deepEqual(Object.keys(toInput(emptyForm(2020))).sort(), Object.keys(i).sort());
+});
+
+test('unrecordedDefault: neue Fahrzeuge "purchase", vorhandene bleiben beim Round-Trip erhalten', () => {
+  assert.equal(toInput(emptyForm(2020)).unrecordedDefault, 'purchase');
+  for (const mode of ['purchase', 'due', 'none']) {
+    const c = { ...car, unrecordedDefault: mode };
+    assert.equal(toInput(toForm(c), c).unrecordedDefault, mode);
+  }
 });

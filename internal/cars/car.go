@@ -12,6 +12,8 @@ import (
 var (
 	Fuels         = []string{"Benzin", "Diesel", "Elektro", "Hybrid", "Wasserstoff", "Erdgas"}
 	Transmissions = []string{"Manuell", "Automatik", "CVT", "Doppelkupplung"}
+	// UnrecordedModes: Umgang mit Wartungsarten ohne Eintrag (internal/maint).
+	UnrecordedModes = []string{"purchase", "due", "none"}
 )
 
 // Input sind die vom Benutzer änderbaren Felder eines Fahrzeugs.
@@ -32,6 +34,7 @@ type Input struct {
 	InsuranceCents     *int64   `json:"insuranceCents"`
 	PurchaseDate       *string  `json:"purchaseDate"`
 	PurchasePriceCents *int64   `json:"purchasePriceCents"`
+	UnrecordedDefault  string   `json:"unrecordedDefault"` // purchase, due oder none
 }
 
 type Car struct {
@@ -53,6 +56,9 @@ func (in *Input) Normalize() error {
 	if in.OdoUnit == "" {
 		in.OdoUnit = "km"
 	}
+	if in.UnrecordedDefault == "" {
+		in.UnrecordedDefault = "none"
+	}
 	if in.PurchaseDate != nil && strings.TrimSpace(*in.PurchaseDate) == "" {
 		in.PurchaseDate = nil
 	}
@@ -67,6 +73,8 @@ func (in *Input) Normalize() error {
 		return apperr.Invalid("Leistungseinheit muss PS oder kW sein.")
 	case in.OdoUnit != "km" && in.OdoUnit != "mi":
 		return apperr.Invalid("Tacho-Einheit muss km oder mi sein.")
+	case !slices.Contains(UnrecordedModes, in.UnrecordedDefault):
+		return apperr.Invalid("Unbekannte Annahme für Wartungen ohne Eintrag.")
 	case in.Year != nil && (*in.Year < 1885 || *in.Year > 2100):
 		return apperr.Invalid("Das Baujahr ist ungültig.")
 	case anyNegative(in.PowerPS, in.EngineCCM, in.TaxCents, in.InsuranceCents, in.PurchasePriceCents),
