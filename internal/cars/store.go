@@ -114,6 +114,14 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 	if role != RoleOwner {
 		return Car{}, apperr.ErrForbidden
 	}
+	// Fehlt das Feld (z. B. älterer Client), bleibt der gespeicherte Wert.
+	if in.UnrecordedDefault == "" {
+		cur, err := s.Get(ctx, userID, carID)
+		if err != nil {
+			return Car{}, err
+		}
+		in.UnrecordedDefault = cur.UnrecordedDefault
+	}
 	if err := in.Normalize(); err != nil {
 		return Car{}, err
 	}
