@@ -6,7 +6,8 @@
   import Dialog from '../../components/Dialog.svelte';
   import VisitPosition from './VisitPosition.svelte';
 
-  let { car, overview, visit, preTypeId, onsaved, onclose } = $props();
+  // todo: Vormerkung, die mit dem neuen Termin erledigt wird.
+  let { car, overview, visit, preTypeId, todo = null, onsaved, onclose } = $props();
 
   // Der Dialog wird je Termin neu aufgebaut; Startwerte bewusst nur einmal lesen.
   const unit = untrack(() => car.odoUnit);
@@ -14,7 +15,7 @@
   let addId = $state('');
   let f = $state(untrack(() => visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
-    lastVisit: overview.visits[0], today,
+    lastVisit: overview.visits[0], today, todo,
   })));
   let error = $state('');
   let partsNote = $state('');
@@ -75,7 +76,7 @@
     const input = toVisitInput(f, unit);
     error = validateVisit(input);
     if (error) return;
-    run(() => (visit ? api.put(`/api/visits/${visit.id}`, input) : api.post(`/api/cars/${car.id}/visits`, input)));
+    run(() => (visit ? api.put(`/api/visits/${visit.id}`, input) : api.post(`/api/cars/${car.id}/visits`, todo ? { ...input, todoId: todo.id } : input)));
   }
 
   function remove() {
@@ -85,6 +86,7 @@
 
 <Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}</p>
+  {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
   <div class="fgrid">
     <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
     <label class="f">

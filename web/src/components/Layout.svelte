@@ -1,18 +1,20 @@
 <script>
   import { route, go } from '../lib/router.svelte.js';
   import { ICON, LOGO } from '../lib/icons.js';
+  import QuickHost from './QuickHost.svelte';
 
   let { user, onLogout, children } = $props();
 
-  // Weitere Bereiche (Dashboard, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
+  // Weitere Bereiche (Verwalten, Einstellungen) kommen in ihren Phasen dazu.
   const nav = $derived([
+    { path: '/dashboard', label: 'Dashboard', icon: ICON.dash, also: [] },
     { path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] },
     { path: '/wartung', label: 'Wartung', icon: ICON.maint, also: [] },
     { path: '/tankbuch', label: 'Tankbuch', icon: ICON.manage, also: [] },
     ...(user.isAdmin ? [{ path: '/system', label: 'System', icon: ICON.settings, also: [] }] : []),
   ]);
 
-  const section = $derived('/' + (route.path.split('/')[1] || 'garage'));
+  const section = $derived('/' + (route.path.split('/')[1] || 'dashboard'));
   const isCurrent = item => section === item.path || item.also.includes(section);
 </script>
 
@@ -31,4 +33,5 @@
     </div>
   </nav>
   <main class="main"><div class="wrap">{@render children()}</div></main>
+  <QuickHost />
 </div>

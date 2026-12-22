@@ -9,6 +9,7 @@
   import Tankbuch from './views/Tankbuch.svelte';
   import Wartung from './views/Wartung.svelte';
   import System from './views/System.svelte';
+  import Dashboard from './views/Dashboard.svelte';
 
   let user = $state(null);
   let loading = $state(true);
@@ -29,7 +30,7 @@
 
   function loggedIn(u) {
     user = u;
-    go('/garage');
+    go('/');
   }
 
   async function logout() {
@@ -55,8 +56,10 @@
       <Wartung />
     {:else if route.path === '/system' && user.isAdmin}
       <System />
-    {:else}
+    {:else if route.path === '/garage'}
       <Garage />
+    {:else}
+      <Dashboard {user} />
     {/if}
   </Layout>
 {/if}
