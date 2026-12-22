@@ -1,10 +1,12 @@
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { parseDecimal, ps2kw, kw2ps, MI } from '../lib/format.js';
   import { emptyForm, toForm, toInput } from '../lib/carform.js';
   import { UNREC } from '../lib/maint.js';
+  import { carImageUrl, saveNewCar, shrinkImage } from '../lib/image.js';
+  import CarImage from '../components/CarImage.svelte';
   import PageHead from '../components/PageHead.svelte';
 
   let { id } = $props(); // 'new' oder ID als String
@@ -18,12 +20,61 @@
   let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
   let title = $state('Fahrzeug anlegen');
 
+  // Beim Bearbeiten wird ein Bild sofort gespeichert. Beim Anlegen wartet es
+  // in pending, bis das Fahrzeug existiert.
+  let imageId = $state(null);
+  let pending = $state(null); // { blob, url }
+  let imageBusy = $state(false);
+  let imageError = $state('');
+  let createdId = null; // angelegt, aber der Bild-Upload schlug fehl
+  const preview = $derived(pending?.url ?? carImageUrl({ id, imageId }));
+
+  function setPending(blob) {
+    if (pending) URL.revokeObjectURL(pending.url);
+    pending = blob ? { blob, url: URL.createObjectURL(blob) } : null;
+  }
+  onDestroy(() => setPending(null));
+
+  async function pickImage(e) {
+    const input = e.currentTarget;
+    const file = input.files[0];
+    input.value = ''; // dieselbe Datei darf erneut gewählt werden
+    if (!file) return;
+    imageError = '';
+    imageBusy = true;
+    try {
+      const blob = await shrinkImage(file);
+      if (isNew) setPending(blob);
+      else imageId = (await api.upload(`/api/cars/${id}/image`, blob)).imageId;
+    } catch (err) {
+      imageError = err.message;
+    } finally {
+      imageBusy = false;
+    }
+  }
+
+  async function removeImage() {
+    if (!confirm('Fahrzeugbild entfernen?')) return;
+    imageError = '';
+    if (isNew) return setPending(null);
+    imageBusy = true;
+    try {
+      await api.del(`/api/cars/${id}/image`);
+      imageId = null;
+    } catch (err) {
+      imageError = err.message;
+    } finally {
+      imageBusy = false;
+    }
+  }
+
   onMount(async () => {
     try {
       options = await api.get('/api/cars/options');
       if (!isNew) {
         car = await api.get(`/api/cars/${id}`);
         f = toForm(car);
+        imageId = car.imageId;
         title = `${car.manufacturer} ${car.model}`;
       }
       loaded = true;
@@ -52,10 +103,11 @@
     busy = true;
     try {
       const input = toInput(f, car);
-      if (isNew) await api.post('/api/cars', input);
+      if (isNew) await saveNewCar(api, { id: createdId, input, image: pending?.blob });
       else await api.put(`/api/cars/${id}`, input);
       go('/garage');
     } catch (err) {
+      createdId = err.carId ?? createdId;
       error = err.message;
     } finally {
       busy = false;
@@ -82,6 +134,19 @@
   <div class="errline">{error}</div>
 {:else}
 <form class="card" style="display:flex;flex-direction:column;gap:14px" novalidate onsubmit={save}>
+  <div class="imgfield">
+    <CarImage src={preview} alt={`${f.manufacturer} ${f.model}`.trim() || 'Fahrzeugbild'} />
+    <div class="row">
+      <label class="btn filebtn" class:disabled={imageBusy || busy}>
+        {imageBusy ? 'Bild wird verarbeitet …' : 'Bild wählen'}
+        <input type="file" accept="image/*" disabled={imageBusy || busy} onchange={pickImage}>
+      </label>
+      {#if preview}
+        <button type="button" class="btn danger" disabled={imageBusy || busy} onclick={removeImage}>Bild entfernen</button>
+      {/if}
+    </div>
+    <div class="errline" role="alert">{imageError}</div>
+  </div>
   <div class="fgrid">
     <label class="f"><span class="req">Hersteller</span><input bind:value={f.manufacturer} type="text"></label>
     <label class="f"><span class="req">Modell</span><input bind:value={f.model} type="text"></label>
@@ -135,7 +200,7 @@
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
   <div class="errline">{error}</div>
   <div class="row">
-    <button class="btn primary" type="submit" disabled={busy}>{isNew ? 'Fahrzeug anlegen' : 'Änderungen speichern'}</button>
+    <button class="btn primary" type="submit" disabled={busy || imageBusy}>{isNew ? 'Fahrzeug anlegen' : 'Änderungen speichern'}</button>
     {#if !isNew}
       <button type="button" class="btn danger" style="margin-left:auto" onclick={remove}>Fahrzeug löschen</button>
     {/if}

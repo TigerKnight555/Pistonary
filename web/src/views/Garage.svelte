@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
-  import { ICON } from '../lib/icons.js';
+  import { carImageUrl } from '../lib/image.js';
+  import CarImage from '../components/CarImage.svelte';
   import { powerText, fuelColor } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
 
@@ -23,7 +24,7 @@
 <div class="cars">
   {#each cars as c (c.id)}
     <button class="carbox" onclick={() => go(`/cars/${c.id}`)}>
-      <div class="carimg" aria-hidden="true">{@html ICON.car}</div>
+      <CarImage src={carImageUrl(c)} alt="{c.manufacturer} {c.model}" lazy />
       <div>
         <h3>{c.manufacturer} {c.model}</h3>
         {#if c.plate}<span class="plate" style="margin-top:6px">{c.plate}</span>{/if}
