@@ -1,7 +1,7 @@
 <script>
   import { tick, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { dateTime } from '../../lib/backup.js';
+  import { confirmRestore, dateTime } from '../../lib/backup.js';
   import { waitForVersion } from '../../lib/update.js';
 
   // selected = { file } aus der Liste; jede Auswahl ist ein neues Objekt.
@@ -61,10 +61,13 @@
     const instance = async () => (await api.get('/api/system/instance')).instance;
     try {
       const before = await instance();
-      await api.post('/api/system/backup/restore/confirm', { token: found.token, confirm: word });
+      const sure = await confirmRestore(() =>
+        api.post('/api/system/backup/restore/confirm', { token: found.token, confirm: word }));
       waiting = true;
       await waitForVersion(instance, before, {
-        timeoutMessage: 'Pistonary ist noch nicht wieder erreichbar. Bitte den Container auf dem Server prüfen (docker compose logs pistonary).',
+        timeoutMessage: sure
+          ? 'Pistonary ist noch nicht wieder erreichbar. Bitte den Container auf dem Server prüfen (docker compose logs pistonary).'
+          : 'Die Antwort des Servers ging verloren und er ist seitdem nicht neu gestartet. Vermutlich wurde nichts wiederhergestellt; bitte die Seite neu laden und das Protokoll prüfen (docker compose logs pistonary).',
       });
       // Nach dem Neustart sind alle Sitzungen weg: die Seite zeigt die Anmeldung.
       location.reload();

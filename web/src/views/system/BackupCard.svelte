@@ -38,7 +38,7 @@
     {/if}
     <dl class="kv" style="max-width:420px">
       <dt>Letzte erfolgreiche Sicherung</dt>
-      <dd>{dateTime(s.lastSuccess)}{#if s.lastSuccess && s.lastSize} ({fileSize(s.lastSize)}){/if}</dd>
+      <dd>{dateTime(s.lastSuccess)}{s.lastSuccess && s.lastSize ? ` (${fileSize(s.lastSize)})` : ''}</dd>
       <dt>Nächster Lauf</dt>
       <dd>{s.enabled ? dateTime(s.nextRun) : 'abgeschaltet'}</dd>
     </dl>

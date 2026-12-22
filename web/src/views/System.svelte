@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { waitForVersion } from '../lib/update.js';
+  import Markdown from '../components/Markdown.svelte';
   import PageHead from '../components/PageHead.svelte';
   import BackupCard from './system/BackupCard.svelte';
 
@@ -103,7 +104,7 @@
   {#if s.newer && s.latest.notes}
     <section class="card">
       <header><h2>Neu in {s.latest.tag}</h2>{#if s.latest.url?.startsWith('https://')}<a class="small" href={s.latest.url} target="_blank" rel="noopener noreferrer">auf GitHub</a>{/if}</header>
-      <p style="white-space:pre-wrap;margin:0">{s.latest.notes}</p>
+      <Markdown source={s.latest.notes} />
     </section>
   {/if}
 {/if}
