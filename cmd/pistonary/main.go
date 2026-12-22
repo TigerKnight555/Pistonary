@@ -9,10 +9,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/auth"
+	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/server"
@@ -26,16 +28,36 @@ var version = "dev"
 
 func main() {
 	var err error
-	if len(os.Args) > 1 && os.Args[1] == "import-v1" {
+	command := ""
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	switch command {
+	case "import-v1":
 		err = runImportV1(os.Args[2:], os.Stdout)
-	} else {
+	case "backup":
+		err = runBackup(os.Args[2:], os.Stdout)
+	case "restore":
+		err = runRestore(os.Args[2:], os.Stdout)
+	default:
 		err = run()
+	}
+	if errors.Is(err, errRestart) {
+		log.Print(err)
+		os.Exit(restartCode)
 	}
 	if err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
 }
+
+// restartCode: Der Server beendet sich für eine Wiederherstellung. Docker startet
+// ihn mit "restart: unless-stopped" neu; ohne Aufsicht (lokale Entwicklung) muss
+// er von Hand gestartet werden.
+const restartCode = 3
+
+var errRestart = errors.New("Neustart für die Wiederherstellung (ohne Docker bitte von Hand neu starten)")
 
 // run enthält die gesamte Programmlogik. Fehler werden zurückgegeben, damit
 // die deferred Aufrufe (db.Close, stop) auch im Fehlerfall ausgeführt werden.
@@ -44,14 +66,20 @@ func run() error {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
 	}
+	// Vor dem Öffnen der Datenbank: eine bestätigte Wiederherstellung einspielen.
+	if err := backup.ApplyPending(cfg.DataDir); err != nil {
+		return fmt.Errorf("Wiederherstellung: %w", err)
+	}
 	db, err := storage.Open(filepath.Join(cfg.DataDir, "pistonary.db"))
 	if err != nil {
 		return fmt.Errorf("Datenbank: %w", err)
 	}
 	defer db.Close()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, shutdown := context.WithCancel(signals)
+	defer shutdown()
 
 	if err := auth.NewStore(db.DB).PruneSessions(ctx); err != nil {
 		log.Printf("abgelaufene Sessions aufräumen: %v", err)
@@ -75,9 +103,27 @@ func run() error {
 	}
 	go checker.Run(ctx, 6*time.Hour)
 
+	backups := backup.New(ctx, db.DB, cfg.DataDir, cfg.BackupDir, version)
+	var restart atomic.Bool
+	backups.Restart = func() {
+		restart.Store(true)
+		shutdown()
+	}
+	scheduled := make(chan struct{})
+	go func() {
+		defer close(scheduled)
+		backups.Schedule(ctx)
+	}()
+	// Vor db.Close auf Zeitplan und laufende Sicherung warten.
+	defer func() {
+		shutdown()
+		<-scheduled
+		backups.Wait()
+	}()
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater}),
+		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater, Backup: backups}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -102,5 +148,8 @@ func run() error {
 	// ListenAndServe kehrt mit ErrServerClosed sofort zurück, während Shutdown
 	// noch Requests abwartet. Erst danach darf die DB geschlossen werden.
 	<-done
+	if restart.Load() {
+		return errRestart
+	}
 	return nil
 }
