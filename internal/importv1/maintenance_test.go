@@ -2,6 +2,8 @@ package importv1
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/TigerKnight555/Pistonary/internal/storage/storagetest"
@@ -24,6 +26,7 @@ func newV1WithMaintenance(t *testing.T) string {
 			(4,10,'other','Klimaservice',NULL,'2025-05-02 12:00:00.000',2,NULL,NULL,NULL,3),
 			(5,999,'coolant','x',NULL,'2025-05-02 12:00:00.000',2,NULL,NULL,NULL,NULL)`,
 		`INSERT INTO car_maintenance_intervals VALUES(1,10,1,36,30000,1),(2,10,2,NULL,NULL,0),(3,10,3,12,NULL,1)`,
+		`UPDATE car SET useIndividualIntervals = 1 WHERE id = 10`,
 	} {
 		if _, err := src.Exec(s); err != nil {
 			t.Fatal(err)
@@ -99,5 +102,72 @@ func TestMaintenanceImport(t *testing.T) {
 	rep, err = Run(ctx, dst.DB, path, false)
 	if err != nil || rep.VisitsImported != 0 || rep.VisitsSkipped != 5 || count(t, dst.DB, "visits") != 0 {
 		t.Fatalf("gelöschtes Fahrzeug: %v %+v", err, rep)
+	}
+}
+
+// runWith importiert die Wartungs-Fixture nach zusätzlichen v1-Änderungen.
+func runWith(t *testing.T, stmts ...string) (*sql.DB, Report) {
+	t.Helper()
+	path := newV1WithMaintenance(t)
+	src := openSQLite(t, path)
+	for _, s := range stmts {
+		if _, err := src.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src.Close()
+	dst := storagetest.Open(t)
+	rep, err := Run(context.Background(), dst.DB, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst.DB, rep
+}
+
+func warnings(rep Report, part string) (n int) {
+	for _, w := range rep.Warnings {
+		if strings.Contains(w, part) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestIntervalsOnlyWithIndividualFlag(t *testing.T) {
+	for name, stmt := range map[string]string{
+		"aus":          `UPDATE car SET useIndividualIntervals = 0`,
+		"Spalte fehlt": `ALTER TABLE car DROP COLUMN useIndividualIntervals`,
+	} {
+		db, rep := runWith(t, stmt)
+		if n := count(t, db, "car_maintenance_settings"); n != 0 || warnings(rep, "individuelle Intervalle") != 1 {
+			t.Errorf("%s: %d Einstellungen, %q", name, n, rep.Warnings)
+		}
+	}
+}
+
+func TestIntervalsOfUnknownCarWarnOnce(t *testing.T) {
+	_, rep := runWith(t, `INSERT INTO car_maintenance_intervals VALUES(4,999,1,36,30000,1),(5,999,2,36,30000,1)`)
+	if warnings(rep, "Intervalle von v1-Fahrzeug 999") != 1 {
+		t.Errorf("%q", rep.Warnings)
+	}
+}
+
+func TestDefaultIntervalIsNotCustom(t *testing.T) {
+	db, _ := runWith(t, `UPDATE car_maintenance_intervals SET time_interval = 48, mileage_interval = 60000, is_active = 0 WHERE id = 1`)
+	var got string
+	if err := db.QueryRow(`SELECT s.interval_custom || ':' || ifnull(s.interval_km,'-') || ':' || ifnull(s.interval_months,'-')
+		|| ':' || s.active FROM car_maintenance_settings s JOIN maintenance_types t ON t.id = s.type_id
+		WHERE t.label = 'Zündkerzen'`).Scan(&got); err != nil || got != "0:-:-:0" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+func TestCustomTypeMatchIgnoresUmlautCase(t *testing.T) {
+	db, _ := runWith(t,
+		`INSERT INTO maintenance_types VALUES(4,'Ölservice',12,NULL,0,NULL),(5,'ÖLSERVICE',12,NULL,0,NULL)`,
+		`INSERT INTO car_maintenance_intervals VALUES(4,10,4,6,NULL,1),(5,10,5,6,NULL,1)`)
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM maintenance_types WHERE label IN ('Ölservice', 'ÖLSERVICE')`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("Arten: %d %v", n, err)
 	}
 }

@@ -35,6 +35,8 @@ type v1Maint struct {
 	entries   []v1Maintenance
 	types     []v1MaintType
 	intervals []v1Interval
+	// individual: v1-Fahrzeuge mit eingeschalteten eigenen Intervallen.
+	individual map[int64]bool
 }
 
 // readTable liest alle Zeilen; fehlt die Tabelle, gibt es nichts zu importieren.
@@ -88,7 +90,29 @@ func readMaintenance(ctx context.Context, src *sql.DB) (v1Maint, error) {
 		m.intervals = append(m.intervals, i)
 		return err
 	})
+	if err != nil {
+		return m, err
+	}
+	m.individual, err = readIndividualFlags(ctx, src)
 	return m, err
+}
+
+// readIndividualFlags liest car.useIndividualIntervals; fehlt die Spalte, gilt
+// die Einstellung überall als aus.
+func readIndividualFlags(ctx context.Context, src *sql.DB) (map[int64]bool, error) {
+	flags := map[int64]bool{}
+	var n int
+	if err := src.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('car')
+		WHERE name = 'useIndividualIntervals'`).Scan(&n); err != nil || n == 0 {
+		return flags, err
+	}
+	err := readTable(ctx, src, "car", `SELECT id FROM car WHERE useIndividualIntervals = 1`, func(r *sql.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		flags[id] = true
+		return err
+	})
+	return flags, err
 }
 
 // positive liefert nil für fehlende oder nicht positive Werte.
@@ -152,8 +176,10 @@ func (m *maintImporter) customType(ctx context.Context, owner int64, t v1MaintTy
 			return stdID, remember(ctx, m.tx, kind, t.id, stdID)
 		}
 	}
-	err = m.tx.QueryRowContext(ctx, `SELECT id FROM maintenance_types WHERE user_id = ? AND label = ?`, owner, t.name).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if id, err = m.ownType(ctx, owner, t.name); err != nil {
+		return 0, err
+	}
+	if id == 0 {
 		res, err := m.tx.ExecContext(ctx, `INSERT INTO maintenance_types(key, label, grp, interval_km, interval_months,
 			sort_order, user_id) VALUES('', ?, 'Eigene Wartungen', ?, ?, 1000, ?)`, t.name, positive(t.km), positive(t.months), owner)
 		if err != nil {
@@ -165,10 +191,29 @@ func (m *maintImporter) customType(ctx context.Context, owner int64, t v1MaintTy
 		if _, err := m.tx.ExecContext(ctx, `UPDATE maintenance_types SET key = ? WHERE id = ?`, fmt.Sprintf("custom_%d", id), id); err != nil {
 			return 0, err
 		}
-	} else if err != nil {
-		return 0, err
 	}
 	return id, remember(ctx, m.tx, kind, t.id, id)
+}
+
+// ownType sucht eine eigene Art des Besitzers ohne Rücksicht auf Groß- und
+// Kleinschreibung (auch Umlaute, das kann SQLite nicht). 0 = keine.
+func (m *maintImporter) ownType(ctx context.Context, owner int64, name string) (int64, error) {
+	rows, err := m.tx.QueryContext(ctx, `SELECT id, label FROM maintenance_types WHERE user_id = ? ORDER BY id`, owner)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return 0, err
+		}
+		if strings.EqualFold(label, name) {
+			return id, nil
+		}
+	}
+	return 0, rows.Err()
 }
 
 func (m *maintImporter) owner(ctx context.Context, car int64) (int64, error) {
@@ -251,7 +296,7 @@ func importMaintenance(ctx context.Context, tx *sql.Tx, carRows []v1Car, data v1
 		return err
 	}
 	gate.warn(rep, "Wartung(en)")
-	return m.settings(ctx, newCarGate(carRows), data.intervals, rep)
+	return m.settings(ctx, newCarGate(carRows), data, rep)
 }
 
 // visits übernimmt je v1-Wartung einen Termin mit einer Position. Fälligkeiten
@@ -345,16 +390,30 @@ func (m *maintImporter) visits(ctx context.Context, gate *carGate, entries []v1M
 	return nil
 }
 
-// settings übernimmt die v1-Intervalle je Fahrzeug, sofern v2 noch keine
-// Einstellung für diese Art hat.
-func (m *maintImporter) settings(ctx context.Context, gate *carGate, intervals []v1Interval, rep *Report) error {
-	for _, i := range intervals {
-		car, carOK, _, err := gate.check(ctx, m.tx, i.carID)
+// settings übernimmt die v1-Intervalle je Fahrzeug mit eigenen Intervallen,
+// sofern v2 noch keine Einstellung für diese Art hat.
+func (m *maintImporter) settings(ctx context.Context, gate *carGate, data v1Maint, rep *Report) error {
+	warned := map[int64]bool{} // je v1-Fahrzeug nur eine Warnung
+	warnOnce := func(car int64, format string) {
+		if !warned[car] {
+			warned[car] = true
+			rep.warnf(format, car)
+		}
+	}
+	for _, i := range data.intervals {
+		car, carOK, skip, err := gate.check(ctx, m.tx, i.carID)
 		if err != nil {
 			return err
 		}
 		t, known := m.v1Types[i.typeID.Int64]
 		if !carOK {
+			if !skip { // sonst meldet gate.warn das Fahrzeug
+				warnOnce(i.carID.Int64, "Intervalle von v1-Fahrzeug %d nicht übernommen: Fahrzeug wurde nicht übernommen.")
+			}
+			continue
+		}
+		if !data.individual[i.carID.Int64] {
+			warnOnce(i.carID.Int64, "Intervalle von v1-Fahrzeug %d nicht übernommen: individuelle Intervalle waren in v1 ausgeschaltet.")
 			continue
 		}
 		var typeID int64
@@ -377,12 +436,18 @@ func (m *maintImporter) settings(ctx context.Context, gate *carGate, intervals [
 			rep.warnf("Intervall von v1-Fahrzeug %d nicht übernommen: Wartungsart %d %q unbekannt.", i.carID.Int64, i.typeID.Int64, t.name)
 			continue
 		}
+		// Eigenes Intervall nur, wenn es vom v1-Standard der Art abweicht.
 		km, months := positive(i.km), positive(i.months)
+		custom := (km != nil || months != nil) && (km != positive(t.km) || months != positive(t.months))
+		if !custom {
+			km, months = nil, nil
+		}
 		if _, err := m.tx.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, interval_custom,
 			interval_km, interval_months, active) VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(car_id, type_id) DO NOTHING`,
-			car, typeID, km != nil || months != nil, km, months, !i.active.Valid || i.active.Bool); err != nil {
+			car, typeID, custom, km, months, !i.active.Valid || i.active.Bool); err != nil {
 			return err
 		}
 	}
+	gate.warn(rep, "Intervall(e)")
 	return nil
 }
