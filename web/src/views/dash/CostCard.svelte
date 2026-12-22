@@ -1,15 +1,12 @@
 <script>
-  import { eur, num, MI } from '../../lib/format.js';
-  import { PERIODS, costParts } from '../../lib/dashboard.js';
+  import { eur, num } from '../../lib/format.js';
+  import { PERIODS, costParts, perDistanceText } from '../../lib/dashboard.js';
 
   let { car, costs, error, months = $bindable() } = $props();
 
   let open = $state(false);
   const parts = $derived(costs ? costParts(costs) : []);
-  const perDistance = $derived(
-    costs?.perKmCents == null ? ''
-      : car.odoUnit === 'mi' ? `${num(costs.perKmCents * MI)} ct je mi` : `${num(costs.perKmCents)} ct je km`,
-  );
+  const perDistance = $derived(perDistanceText(costs?.per100KmCents, car.odoUnit));
 </script>
 
 <details class="card wid" bind:open>

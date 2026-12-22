@@ -19,7 +19,7 @@
         <div class="small muted">
           {overview.kmPerDay > 0
             ? `Bei deinem Schnitt von ${dist(overview.kmPerDay * 30.44, unit)} pro Monat`
-            : 'Erfasse Tankungen, um km-Fälligkeiten in Tage umzurechnen'}
+            : 'Mit Tankungen über mindestens 30 Tage werden km-Fälligkeiten in Tage umgerechnet'}
         </div>
       {/if}
     </div>

@@ -197,7 +197,7 @@
     <div class="row">
       <span class="chip">Ø Verbrauch: <strong>{stats?.consumption != null ? `${num(stats.consumption, 2)} L/100 km` : '–'}</strong></span>
       <span class="chip">Ø Kosten: <strong>{stats?.costPer100 != null ? `${num(stats.costPer100, 2)} €/100 km` : '–'}</strong></span>
-      <span class="chip">Fahrleistung: <strong>{kmPerDay != null && kmPerDay > 0 ? `${num(kmPerDay, 1)} ${unit}/Tag` : '–'}</strong></span>
+      {#if kmPerDay != null && kmPerDay > 0}<span class="chip">Fahrleistung: <strong>{num(kmPerDay, 1)} {unit}/Tag</strong></span>{/if}
     </div>
 
     <section class="card">

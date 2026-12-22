@@ -1,18 +1,20 @@
 // Reine Logik des Dashboards.
-import { kmToOdo, fdate, num } from './format.js';
+import { MI, kmToOdo, fdate, num, eur } from './format.js';
 
 export const PERIODS = { 0: 'Gesamt', 1: 'Letzter Monat', 3: 'Letztes Quartal', 6: 'Letztes Halbjahr', 12: 'Letztes Jahr' };
 
 const RANK = { none: 0, ok: 1, soon: 2, overdue: 3 };
 
-// Die dringendsten Arten aus overview.types: "sofort fällig" zuerst, dann nach
-// Prognose (ohne Prognose zuletzt), bei Gleichstand nach Status.
-export function upcoming(entries, limit = 5) {
-  const key = e => (e.assumed === 'due' ? '' : (e.forecastDate ?? '9999-99-99'));
+// Die dringendsten Arten aus overview.types: Überfällige immer zuerst, dann nach
+// Prognose- bzw. Fälligkeitsdatum ("sofort fällig" vorn, ohne Datum zuletzt),
+// bei Gleichstand nach Status.
+export function upcoming(entries, limit = 6) {
+  const key = e => (e.assumed === 'due' ? '' : (e.forecastDate ?? e.dueDate ?? '9999-99-99'));
+  const late = e => (e.status === 'overdue' ? 0 : 1);
   return entries
     .filter(e => e.tracked && e.interval.active && e.status !== 'none'
       && (e.dueDate || e.dueKm != null || e.assumed === 'due'))
-    .sort((a, b) => key(a).localeCompare(key(b)) || RANK[b.status] - RANK[a.status])
+    .sort((a, b) => late(a) - late(b) || key(a).localeCompare(key(b)) || RANK[b.status] - RANK[a.status])
     .slice(0, limit);
 }
 
@@ -61,6 +63,12 @@ export function swipeStep(dx, dy) {
 export function odometer(km, unit) {
   const v = Math.round(kmToOdo(km ?? 0, unit));
   return { digits: [...String(v).padStart(6, '0')], label: `${num(v)} ${unit === 'mi' ? 'mi' : 'km'}` };
+}
+
+// Variable Kosten je Strecke; "" = unbekannt.
+export function perDistanceText(per100KmCents, unit) {
+  if (per100KmCents == null) return '';
+  return unit === 'mi' ? `${eur(per100KmCents * MI)} je 100 mi` : `${eur(per100KmCents)} je 100 km`;
 }
 
 // Anteile der Kosten-Antwort für Balken und Legende.

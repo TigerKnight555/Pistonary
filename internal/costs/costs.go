@@ -3,7 +3,6 @@ package costs
 
 import (
 	"math"
-	"slices"
 	"time"
 )
 
@@ -31,6 +30,7 @@ type Input struct {
 	Entries        []Entry
 	TaxCents       *int64 // je Jahr
 	InsuranceCents *int64 // je Jahr
+	PurchaseDate   *string
 }
 
 type Summary struct {
@@ -40,25 +40,22 @@ type Summary struct {
 	FixedCents       int64  `json:"fixedCents"`
 	TotalCents       int64  `json:"totalCents"`
 	PerMonthCents    int64  `json:"perMonthCents"`
-	PerKmCents       *int64 `json:"perKmCents"` // ohne Fixkosten, nil = Strecke unbekannt
+	Per100KmCents    *int64 `json:"per100KmCents"` // ohne Fixkosten, nil = Strecke unbekannt
 }
 
 // Compute summiert die Kosten der letzten months Monate (0 = alles). Steuer und
-// Versicherung werden anteilig je Monat gerechnet; gerundet wird erst am Ende.
+// Versicherung werden anteilig je Monat gerechnet, höchstens für die Monate seit
+// Kauf bzw. erstem Eintrag; gerundet wird erst am Ende.
 func Compute(in Input, months int, today string) Summary {
 	start := ""
-	m := months
+	m := monthsOwned(in, today)
 	if months > 0 {
 		start = addMonths(today, -months)
-	} else {
-		m = 1
-		if len(in.Entries) > 0 {
-			first := slices.MinFunc(in.Entries, func(a, b Entry) int { return parseDate(a.Date).Compare(parseDate(b.Date)) })
-			m = monthsBetween(first.Date, today)
-		}
+		m = min(months, m)
 	}
 	s := Summary{Months: m}
 	// Strecke von der ersten zur letzten Tankung im Zeitraum (nach Datum, dann km).
+	// Deren erste zählt nicht zur Strecke: ihr Sprit wurde davor verfahren.
 	var first, last *Entry
 	before := func(a, b *Entry) bool {
 		return a.Date < b.Date || (a.Date == b.Date && *a.MileageKm < *b.MileageKm)
@@ -97,11 +94,24 @@ func Compute(in Input, months int, today string) Summary {
 	s.PerMonthCents = round(total / float64(m))
 	if first != nil {
 		if km := *last.MileageKm - *first.MileageKm; km > 0 {
-			v := round(float64(running) / km)
-			s.PerKmCents = &v
+			v := round(float64((running-first.Cents)*100) / km)
+			s.Per100KmCents = &v
 		}
 	}
 	return s
+}
+
+// monthsOwned zählt die Monate seit Kauf oder erstem Eintrag (das frühere Datum),
+// ohne beides 1.
+func monthsOwned(in Input, today string) int {
+	since := today
+	if in.PurchaseDate != nil && *in.PurchaseDate != "" {
+		since = min(since, *in.PurchaseDate)
+	}
+	for _, e := range in.Entries {
+		since = min(since, e.Date)
+	}
+	return monthsBetween(since, today)
 }
 
 func round(v float64) int64 { return int64(math.Round(v)) }

@@ -106,11 +106,16 @@ test('Hinweise im Termin', () => {
     ['Ohne Tachostand gibt es keine Fälligkeit nach Kilometern.', 'Das Datum liegt in der Zukunft.']);
 });
 
-test('visitForm übernimmt eine Vormerkung', () => {
-  const entries = [{ type: { id: 22, key: 'other', label: 'Sonstiges' }, tracked: false }];
-  const todo = { title: 'Rost', notes: 'Schweller' };
-  const f = visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22', preTypeId: 22, todo });
+test('visitForm: Vormerkung ohne Art wählt „Sonstiges“ vor und übernimmt den Titel', () => {
+  const entries = [
+    { type: { id: 1, key: 'oil_change', label: 'Ölwechsel' }, tracked: true },
+    { type: { id: 22, key: 'other', label: 'Sonstiges' }, tracked: false },
+  ];
+  // wie auf dem Dashboard: preTypeId ist die (fehlende) Art der Vormerkung
+  const todo = { title: 'Rost', notes: 'Schweller', typeId: null };
+  const f = visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22', preTypeId: todo.typeId, todo });
   assert.equal(f.notes, 'Rost\nSchweller');
-  assert.equal(f.positions[0].title, 'Rost');
-  assert.equal(f.positions[0].on, true);
+  assert.deepEqual(f.positions.map(p => [p.typeId, p.on, p.title]), [[22, true, 'Rost'], [1, false, '']]);
+  // ohne Vormerkung bleibt nichts vorausgewählt
+  assert.deepEqual(visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22' }).positions.map(p => p.on), [false]);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { upcoming, statusSummary, todoChip, todoToForm, toTodoInput, stepCar, swipeStep, odometer, costParts } from './dashboard.js';
+import { upcoming, statusSummary, todoChip, todoToForm, toTodoInput, stepCar, swipeStep, odometer, costParts, perDistanceText } from './dashboard.js';
 
 const entry = (name, o) => ({
   name, tracked: true, interval: { active: true }, status: 'ok', dueDate: '2027-01-01', dueKm: null,
@@ -20,6 +20,29 @@ test('upcoming sortiert nach Dringlichkeit und filtert', () => {
   ];
   assert.deepEqual(upcoming(list).map(e => e.name), ['sofort', 'früh', 'spät', 'ohne']);
   assert.equal(upcoming(list, 2).length, 2);
+});
+
+test('upcoming: Überfällige stehen immer vorn, danach nach Prognose oder Fälligkeit, sechs Einträge', () => {
+  const list = [
+    entry('bald', { forecastDate: '2027-01-10', dueDate: '2028-01-01', status: 'soon' }),
+    entry('nur Datum', { dueDate: '2027-03-01' }),
+    entry('überfällig ohne Prognose', { status: 'overdue', dueDate: null, dueKm: 100 }),
+    entry('überfällig später fällig', { status: 'overdue', dueDate: '2030-01-01' }),
+    entry('überfällig früh', { status: 'overdue', dueDate: '2026-05-01' }),
+    entry('a', { forecastDate: '2027-02-01' }),
+    entry('b', { forecastDate: '2027-04-01' }),
+  ];
+  assert.deepEqual(upcoming(list).map(e => e.name), [
+    'überfällig früh', 'überfällig später fällig', 'überfällig ohne Prognose', 'bald', 'a', 'nur Datum',
+  ]);
+});
+
+test('perDistanceText', () => {
+  const plain = s => s.replace(/\u00a0/g, ' ');
+  assert.equal(plain(perDistanceText(1234, 'km')), '12,34 € je 100 km');
+  assert.equal(plain(perDistanceText(1000, 'mi')), '16,09 € je 100 mi');
+  assert.equal(perDistanceText(null, 'km'), '');
+  assert.equal(perDistanceText(undefined, 'km'), '');
 });
 
 test('statusSummary zählt überwachte Arten', () => {

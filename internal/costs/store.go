@@ -32,7 +32,7 @@ func (s *Store) Summary(ctx context.Context, userID, carID int64, months int, to
 	if err != nil {
 		return Summary{}, err
 	}
-	in := Input{TaxCents: car.TaxCents, InsuranceCents: car.InsuranceCents}
+	in := Input{TaxCents: car.TaxCents, InsuranceCents: car.InsuranceCents, PurchaseDate: car.PurchaseDate}
 	for _, r := range refs {
 		km := r.MileageKm
 		in.Entries = append(in.Entries, Entry{Category: Fuel, Date: r.Date, Cents: r.PriceCents, MileageKm: &km})

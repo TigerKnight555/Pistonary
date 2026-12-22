@@ -3,7 +3,6 @@
   import { api } from '../lib/api.js';
   import { route } from '../lib/router.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
-  import { selectedCarId } from '../lib/carSelection.svelte.js';
   import QuickDialog from '../views/dash/QuickDialog.svelte';
 
   // Schnellerfassungs-Knopf (nur schmale Bildschirme, siehe .fab) und die Dialoge dazu.
@@ -26,7 +25,7 @@
 </script>
 
 {#if cars.length}
-  <button type="button" class="fab" aria-label="Schnell erfassen" onclick={() => quick.open({ kind: 'menu', carId: selectedCarId(cars) })}>+</button>
+  <button type="button" class="fab" aria-label="Schnell erfassen" onclick={() => quick.open({ kind: 'menu' })}>+</button>
 {/if}
 {#if quick.request}
   {#key quick.request}<QuickDialog request={quick.request} />{/key}

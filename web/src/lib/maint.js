@@ -118,6 +118,8 @@ export const partToForm = p => ({ uid: ++uid, name: p.name ?? '', partNo: p.part
 // visit = null: neuer Termin. entries: overview.types (überwachte Arten werden angeboten).
 // todo: Vormerkung, deren Text in den neuen Termin übernommen wird.
 export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, preTypeId = null, todo = null }) {
+  // Vormerkung ohne Art: "Sonstiges" vorauswählen, damit ihr Titel übernommen wird.
+  if (todo) preTypeId ??= entries.find(e => e.type.key === 'other')?.type.id ?? null;
   const positions = (visit?.items ?? []).map(i => itemToPosition(i, unit));
   const present = new Set(positions.map(p => p.typeId));
   for (const e of entries) {
