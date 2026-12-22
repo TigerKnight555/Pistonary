@@ -9,14 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 	"github.com/TigerKnight555/Pistonary/internal/logbook"
 )
 
 type v1Event struct {
-	id, carID, mileage              sql.NullInt64
+	id, carID                       sql.NullInt64
 	title, description, kind, notes sql.NullString
 	date                            any // reines Kalenderdatum
-	cost                            sql.NullFloat64
+	mileage, cost                   sql.NullFloat64
 }
 
 type v1Investment struct {
@@ -99,6 +100,19 @@ func insert(ctx context.Context, tx *sql.Tx, kind string, oldID int64, query str
 	return remember(ctx, tx, kind, oldID, newID)
 }
 
+// truncator kürzt Texte eines Datensatzes auf die Grenzen von v2 (in Zeichen)
+// und warnt, wenn dabei etwas wegfällt.
+func truncator(rep *Report, what string, id int64) func(field, s string, n int) string {
+	return func(field, s string, n int) string {
+		r := []rune(s)
+		if len(r) <= n {
+			return s
+		}
+		rep.warnf("%s %d: %s auf %d Zeichen gekürzt.", what, id, field, n)
+		return string(r[:n])
+	}
+}
+
 func importEvents(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Event, rep *Report) error {
 	gate := newCarGate(carRows)
 	for _, e := range rows {
@@ -116,6 +130,12 @@ func importEvents(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Eve
 			rep.EventsSkipped++
 			continue
 		}
+		if !dates.InRange(date, dates.NextYear) {
+			rep.warnf("Ereignis %d übersprungen: Datum %s liegt außerhalb des gültigen Bereichs.", e.id.Int64, date)
+			rep.EventsSkipped++
+			continue
+		}
+		cut := truncator(rep, "Ereignis", e.id.Int64)
 		kind := strings.TrimSpace(e.kind.String)
 		if !slices.Contains(logbook.EventTypes, kind) {
 			if kind != "" {
@@ -128,8 +148,8 @@ func importEvents(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Eve
 			title = "Ereignis"
 		}
 		var mileage any
-		if e.mileage.Valid && e.mileage.Int64 > 0 {
-			mileage = float64(e.mileage.Int64)
+		if e.mileage.Valid && e.mileage.Float64 > 0 {
+			mileage = e.mileage.Float64
 		}
 		var cost any
 		switch {
@@ -139,8 +159,9 @@ func importEvents(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Eve
 			cost = int64(math.Round(e.cost.Float64 * 100))
 		}
 		if err := insert(ctx, tx, "event", e.id.Int64, `INSERT INTO events(car_id, title, type, date, mileage_km,
-			cost_cents, description, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, car, title, kind, date, mileage, cost,
-			strings.TrimSpace(e.description.String), strings.TrimSpace(e.notes.String)); err != nil {
+			cost_cents, description, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, car, cut("Titel", title, 200), kind, date, mileage, cost,
+			cut("Beschreibung", strings.TrimSpace(e.description.String), 2000),
+			cut("Notiz", strings.TrimSpace(e.notes.String), 2000)); err != nil {
 			return err
 		}
 		rep.EventsImported++
@@ -168,6 +189,9 @@ func importExpenses(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1I
 		switch {
 		case !ok:
 			rep.warnf("Sonstige Ausgabe %d übersprungen: Datum %v nicht lesbar.", i.id.Int64, i.date)
+		case !dates.InRange(date, dates.NextYear):
+			rep.warnf("Sonstige Ausgabe %d übersprungen: Datum %s liegt außerhalb des gültigen Bereichs.", i.id.Int64, date)
+			ok = false
 		case !i.amount.Valid || i.amount.Float64 < 0:
 			rep.warnf("Sonstige Ausgabe %d übersprungen: Betrag fehlt oder ist negativ.", i.id.Int64)
 			ok = false
@@ -176,8 +200,9 @@ func importExpenses(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1I
 			rep.ExpensesSkipped++
 			continue
 		}
-		category := strings.TrimSpace(i.category.String)
-		desc := strings.TrimSpace(i.description.String)
+		cut := truncator(rep, "Sonstige Ausgabe", i.id.Int64)
+		category := cut("Kategorie", strings.TrimSpace(i.category.String), 100)
+		desc := cut("Beschreibung", strings.TrimSpace(i.description.String), 200)
 		if desc == "" {
 			if desc = category; desc == "" {
 				desc = "Sonstige Kosten"
@@ -185,7 +210,7 @@ func importExpenses(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1I
 		}
 		if err := insert(ctx, tx, "expense", i.id.Int64, `INSERT INTO expenses(car_id, date, description, category,
 			amount_cents, notes) VALUES(?, ?, ?, ?, ?, ?)`, car, date, desc, category,
-			int64(math.Round(i.amount.Float64*100)), strings.TrimSpace(i.notes.String)); err != nil {
+			int64(math.Round(i.amount.Float64*100)), cut("Notiz", strings.TrimSpace(i.notes.String), 2000)); err != nil {
 			return err
 		}
 		rep.ExpensesImported++

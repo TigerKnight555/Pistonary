@@ -8,27 +8,30 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 type v1Maintenance struct {
-	id, carID, mileage, typeID              sql.NullInt64
+	id, carID, typeID                       sql.NullInt64
 	key, name, description, location, notes sql.NullString
 	date                                    any
-	cost                                    sql.NullFloat64
+	mileage, cost                           sql.NullFloat64
 }
 
 type v1MaintType struct {
 	id         int64
 	name       string
-	months, km sql.NullInt64
+	months, km sql.NullFloat64
 	standard   sql.NullBool
 }
 
 func (t v1MaintType) custom() bool { return t.standard.Valid && !t.standard.Bool }
 
 type v1Interval struct {
-	carID, typeID, months, km sql.NullInt64
-	active                    sql.NullBool
+	carID, typeID sql.NullInt64
+	months, km    sql.NullFloat64
+	active        sql.NullBool
 }
 
 type v1Maint struct {
@@ -116,11 +119,11 @@ func readIndividualFlags(ctx context.Context, src *sql.DB) (map[int64]bool, erro
 }
 
 // positive liefert nil für fehlende oder nicht positive Werte.
-func positive(n sql.NullInt64) any {
-	if !n.Valid || n.Int64 <= 0 {
+func positive(n sql.NullFloat64) any {
+	if !n.Valid || math.Round(n.Float64) <= 0 {
 		return nil
 	}
-	return n.Int64
+	return int64(math.Round(n.Float64))
 }
 
 // baseName entfernt einen Klammerzusatz: "Zündkerzen (Benziner)" → "zündkerzen".
@@ -329,6 +332,11 @@ func (m *maintImporter) visits(ctx context.Context, gate *carGate, entries []v1M
 			rep.VisitsSkipped++
 			continue
 		}
+		if !dates.InRange(date, dates.NextYear) {
+			rep.warnf("Wartung %d übersprungen: Datum %s liegt außerhalb des gültigen Bereichs.", e.id.Int64, date)
+			rep.VisitsSkipped++
+			continue
+		}
 		typeID, err := m.entryType(ctx, car, e)
 		if err != nil {
 			return err
@@ -349,8 +357,8 @@ func (m *maintImporter) visits(ctx context.Context, gate *carGate, entries []v1M
 			season = tireSeason(name)
 		}
 		var mileage any
-		if e.mileage.Valid && e.mileage.Int64 > 0 {
-			mileage = float64(e.mileage.Int64)
+		if e.mileage.Valid && e.mileage.Float64 > 0 {
+			mileage = e.mileage.Float64
 		}
 		var cost any
 		switch {

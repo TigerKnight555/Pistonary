@@ -4,9 +4,9 @@ package cars
 import (
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 var (
@@ -84,9 +84,7 @@ func (in *Input) Normalize() error {
 		return apperr.Invalid("Werte dürfen nicht negativ sein.")
 	}
 	if in.PurchaseDate != nil {
-		if _, err := time.Parse(time.DateOnly, *in.PurchaseDate); err != nil {
-			return apperr.Invalid("Das Kaufdatum muss im Format JJJJ-MM-TT sein.")
-		}
+		return dates.Check("Das Kaufdatum", *in.PurchaseDate, dates.NextYear)
 	}
 	return nil
 }

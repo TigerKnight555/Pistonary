@@ -6,9 +6,9 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 // EventTypes sind die gültigen Ereignisarten; die Bezeichnungen stehen im Frontend.
@@ -97,8 +97,5 @@ func tooLong(s string, n int) bool { return len([]rune(s)) > n }
 
 func checkDate(d *string) error {
 	*d = strings.TrimSpace(*d)
-	if _, err := time.Parse(time.DateOnly, *d); err != nil {
-		return apperr.Invalid("Das Datum muss im Format JJJJ-MM-TT angegeben werden.")
-	}
-	return nil
+	return dates.Check("Das Datum", *d, dates.NextYear)
 }
