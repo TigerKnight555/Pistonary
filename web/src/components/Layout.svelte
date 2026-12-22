@@ -7,6 +7,7 @@
   // Weitere Bereiche (Dashboard, Wartung, Verwalten, Einstellungen) kommen in ihren Phasen dazu.
   const nav = $derived([
     { path: '/garage', label: 'Garage', icon: ICON.garage, also: ['/cars'] },
+    { path: '/tankbuch', label: 'Tankbuch', icon: ICON.manage, also: [] },
     ...(user.isAdmin ? [{ path: '/system', label: 'System', icon: ICON.settings, also: [] }] : []),
   ]);
 

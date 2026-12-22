@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+	_ "time/tzdata" // Europe/Berlin auch im schlanken Container
 
 	_ "modernc.org/sqlite"
 
@@ -25,6 +27,7 @@ const source = "v1"
 
 type Report struct {
 	UsersCreated, UsersLinked, CarsImported, CarsSkipped int
+	RefuelingsImported, RefuelingsSkipped                int
 	Warnings                                             []string
 }
 
@@ -62,6 +65,11 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 		return rep, fmt.Errorf("v1-Fahrzeuge lesen: %w", err)
 	}
 
+	refRows, err := readRefuelings(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Tankungen lesen: %w", err)
+	}
+
 	tx, err := dst.BeginTx(ctx, nil)
 	if err != nil {
 		return rep, err
@@ -72,6 +80,9 @@ func Run(ctx context.Context, dst *sql.DB, srcPath string, dryRun bool) (Report,
 		return rep, err
 	}
 	if err := importCars(ctx, tx, carRows, &rep); err != nil {
+		return rep, err
+	}
+	if err := importRefuelings(ctx, tx, carRows, refRows, &rep); err != nil {
 		return rep, err
 	}
 	if dryRun {
@@ -298,4 +309,164 @@ func cents(f sql.NullFloat64) any {
 		return nil
 	}
 	return int64(math.Round(f.Float64 * 100))
+}
+
+type v1Refueling struct {
+	id, carID, mileage sql.NullInt64
+	date               any // je nach Spaltentyp string oder time.Time
+	amount, price      sql.NullFloat64
+	partial            sql.NullBool
+	notes              sql.NullString
+}
+
+// readRefuelings liest die v1-Tankungen; fehlt die Tabelle, gibt es nichts zu importieren.
+func readRefuelings(ctx context.Context, src *sql.DB) ([]v1Refueling, error) {
+	var n int
+	if err := src.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'refueling'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
+	rows, err := src.QueryContext(ctx, `SELECT id, carId, date, amount, price, mileage, isPartialRefueling, notes
+		FROM refueling ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []v1Refueling
+	for rows.Next() {
+		var r v1Refueling
+		if err := rows.Scan(&r.id, &r.carID, &r.date, &r.amount, &r.price, &r.mileage, &r.partial, &r.notes); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+var v1DateLayouts = []string{"2006-01-02 15:04:05.000", "2006-01-02 15:04:05", "2006-01-02T15:04:05.000Z", time.RFC3339, "2006-01-02"}
+
+// berlinDate liest einen v1-Zeitstempel (UTC) und liefert das Kalenderdatum in
+// Deutschland: v1 speicherte Mitternacht lokaler Zeit als 22:00/23:00 UTC des Vortags.
+func berlinDate(v any, loc *time.Location) (string, bool) {
+	var t time.Time
+	switch x := v.(type) {
+	case time.Time:
+		t = x
+	case string:
+		ok := false
+		for _, l := range v1DateLayouts {
+			if p, err := time.ParseInLocation(l, strings.TrimSpace(x), time.UTC); err == nil {
+				t, ok = p, true
+				break
+			}
+		}
+		if !ok {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	return t.UTC().In(loc).Format(time.DateOnly), true
+}
+
+// carProblem prüft ein zugeordnetes Fahrzeug, bevor Tankungen angehängt werden.
+// Ein leerer Text heißt: in Ordnung.
+func carProblem(ctx context.Context, tx *sql.Tx, carRows []v1Car, oldID, newID int64) (string, error) {
+	if newID == 0 {
+		return "wurde in v2 gelöscht", nil
+	}
+	const foreign = "ist einem Fahrzeug zugeordnet, das fehlt oder nicht zum v1-Besitzer gehört"
+	i := slices.IndexFunc(carRows, func(c v1Car) bool { return c.id.Int64 == oldID })
+	if i < 0 || !carRows[i].userID.Valid {
+		return foreign, nil
+	}
+	owner, ok, err := mapped(ctx, tx, "user", carRows[i].userID.Int64)
+	if err != nil || !ok {
+		return foreign, err
+	}
+	var actual int64
+	err = tx.QueryRowContext(ctx, `SELECT owner_id FROM cars WHERE id = ?`, newID).Scan(&actual)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && actual != owner) {
+		return foreign, nil
+	}
+	return "", err
+}
+
+func importRefuelings(ctx context.Context, tx *sql.Tx, carRows []v1Car, rows []v1Refueling, rep *Report) error {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		return fmt.Errorf("Zeitzone Europe/Berlin: %w", err)
+	}
+	problems := map[int64]string{} // je v1-Fahrzeug, einmal geprüft
+	skipped := map[int64]int{}
+	var bad []int64 // Reihenfolge für die Sammelwarnungen
+	for _, r := range rows {
+		car, carOK, err := mapped(ctx, tx, "car", r.carID.Int64)
+		if err != nil {
+			return err
+		}
+		if r.carID.Valid && carOK {
+			problem, checked := problems[r.carID.Int64]
+			if !checked {
+				if problem, err = carProblem(ctx, tx, carRows, r.carID.Int64, car); err != nil {
+					return err
+				}
+				problems[r.carID.Int64] = problem
+				if problem != "" {
+					bad = append(bad, r.carID.Int64)
+				}
+			}
+			if problem != "" {
+				skipped[r.carID.Int64]++
+				rep.RefuelingsSkipped++
+				continue
+			}
+		}
+		if _, ok, err := mapped(ctx, tx, "refueling", r.id.Int64); err != nil {
+			return err
+		} else if ok {
+			rep.RefuelingsSkipped++
+			continue
+		}
+		if !r.carID.Valid || !carOK {
+			rep.warnf("Tankung %d übersprungen: Fahrzeug (v1-Fahrzeug %d) wurde nicht übernommen.", r.id.Int64, r.carID.Int64)
+			rep.RefuelingsSkipped++
+			continue
+		}
+		date, ok := berlinDate(r.date, loc)
+		switch {
+		case !ok:
+			rep.warnf("Tankung %d übersprungen: Datum %v nicht lesbar.", r.id.Int64, r.date)
+		case !r.amount.Valid || r.amount.Float64 <= 0:
+			rep.warnf("Tankung %d übersprungen: Menge fehlt oder ist nicht positiv.", r.id.Int64)
+			ok = false
+		case !r.mileage.Valid || r.mileage.Int64 < 0:
+			rep.warnf("Tankung %d übersprungen: Kilometerstand fehlt oder ist negativ.", r.id.Int64)
+			ok = false
+		case r.price.Valid && r.price.Float64 < 0:
+			rep.warnf("Tankung %d übersprungen: negativer Preis.", r.id.Int64)
+			ok = false
+		}
+		if !ok {
+			rep.RefuelingsSkipped++
+			continue
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km, partial, notes)
+			VALUES(?, ?, ?, ?, ?, ?, ?)`, car, date, r.amount.Float64, int64(math.Round(r.price.Float64*100)),
+			float64(r.mileage.Int64), r.partial.Valid && r.partial.Bool, strings.TrimSpace(r.notes.String))
+		if err != nil {
+			return fmt.Errorf("Tankung %d anlegen: %w", r.id.Int64, err)
+		}
+		newID, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := remember(ctx, tx, "refueling", r.id.Int64, newID); err != nil {
+			return err
+		}
+		rep.RefuelingsImported++
+	}
+	for _, id := range bad {
+		rep.warnf("v1-Fahrzeug %d %s: %d Tankung(en) übersprungen.", id, problems[id], skipped[id])
+	}
+	return nil
 }
