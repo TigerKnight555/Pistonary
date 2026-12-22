@@ -31,6 +31,8 @@ type Report struct {
 	RefuelingsImported, RefuelingsSkipped                int
 	VisitsImported, VisitsSkipped                        int // Wartungen
 	ImagesImported, ImagesSkipped                        int // Fahrzeugbilder
+	EventsImported, EventsSkipped                        int
+	ExpensesImported, ExpensesSkipped                    int // v1: investments
 	Warnings                                             []string
 }
 
@@ -80,6 +82,11 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, fmt.Errorf("v1-Wartungen lesen: %w", err)
 	}
 
+	logRows, err := readLogbook(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Ereignisse und Ausgaben lesen: %w", err)
+	}
+
 	staged, err := stageImages(ctx, dst, src, files, carRows, dryRun)
 	// Räumt alles weg, was am Ende nicht in der Datenbank steht.
 	defer staged.discard(files)
@@ -103,6 +110,12 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, err
 	}
 	if err := importMaintenance(ctx, tx, carRows, maint, &rep); err != nil {
+		return rep, err
+	}
+	if err := importEvents(ctx, tx, carRows, logRows.events, &rep); err != nil {
+		return rep, err
+	}
+	if err := importExpenses(ctx, tx, carRows, logRows.investments, &rep); err != nil {
 		return rep, err
 	}
 	if err := importImages(ctx, tx, carRows, staged, &rep); err != nil {
