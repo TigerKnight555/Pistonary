@@ -116,13 +116,15 @@ export const emptyPart = () => ({ uid: ++uid, name: '', partNo: '', price: '' })
 export const partToForm = p => ({ uid: ++uid, name: p.name ?? '', partNo: p.partNo ?? '', price: euro(p.priceCents) });
 
 // visit = null: neuer Termin. entries: overview.types (überwachte Arten werden angeboten).
-export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, preTypeId = null }) {
+// todo: Vormerkung, deren Text in den neuen Termin übernommen wird.
+export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, preTypeId = null, todo = null }) {
   const positions = (visit?.items ?? []).map(i => itemToPosition(i, unit));
   const present = new Set(positions.map(p => p.typeId));
   for (const e of entries) {
     if (present.has(e.type.id) || !(e.tracked || e.type.id === preTypeId)) continue;
     const pos = emptyPosition(e.type, e.type.id === preTypeId);
     pos.open = pos.on;
+    if (pos.on && todo && pos.typeKey === 'other') pos.title = todo.title;
     if (pos.on) positions.unshift(pos);
     else positions.push(pos);
   }
@@ -138,7 +140,7 @@ export function visitForm({ visit, entries, unit, today, currentKm = null, lastV
     shop: base.shop ?? '',
     labor: euro(base.laborCents),
     invoice: base.invoice ?? '',
-    notes: base.notes ?? '',
+    notes: todo ? [todo.title, todo.notes].filter(Boolean).join('\n') : (base.notes ?? ''),
     positions,
     parts: base.parts.map(partToForm),
   };

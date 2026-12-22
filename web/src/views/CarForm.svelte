@@ -123,6 +123,8 @@
       <span>Tachostand beim Kauf ({f.odoUnit === 'mi' ? 'Meilen' : 'km'})</span>
       <input bind:value={f.mileage} type="number" min="0" step="any">
     </label>
+    <label class="f"><span>Kfz-Steuer pro Jahr (€)</span><input bind:value={f.tax} type="number" min="0" step="0.01" inputmode="decimal"></label>
+    <label class="f"><span>Versicherung pro Jahr (€)</span><input bind:value={f.insurance} type="number" min="0" step="0.01" inputmode="decimal"></label>
   </div>
   <label class="f">
     <span>Wartungen ohne Eintrag</span>

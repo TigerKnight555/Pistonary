@@ -105,3 +105,12 @@ test('Hinweise im Termin', () => {
   assert.deepEqual(visitHints({ date: '2026-12-23', mileageKm: null }, '2026-12-22'),
     ['Ohne Tachostand gibt es keine Fälligkeit nach Kilometern.', 'Das Datum liegt in der Zukunft.']);
 });
+
+test('visitForm übernimmt eine Vormerkung', () => {
+  const entries = [{ type: { id: 22, key: 'other', label: 'Sonstiges' }, tracked: false }];
+  const todo = { title: 'Rost', notes: 'Schweller' };
+  const f = visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22', preTypeId: 22, todo });
+  assert.equal(f.notes, 'Rost\nSchweller');
+  assert.equal(f.positions[0].title, 'Rost');
+  assert.equal(f.positions[0].on, true);
+});
