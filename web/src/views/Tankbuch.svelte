@@ -296,7 +296,7 @@
             <tbody>
               {#each stationTop as s, i (s.station)}
                 <tr style="cursor:default">
-                  <td>{#if i === 0}<span class="chip ok">günstigste</span> {/if}{s.station}</td>
+                  <td>{#if i === 0}<span class="chip ok">günstigste</span>{' '}{/if}{s.station}</td>
                   <td class="n">{s.count}</td>
                   <td class="n">{num(s.avgPricePerLiter, 3)}</td>
                 </tr>

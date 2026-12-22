@@ -65,7 +65,7 @@
 
 <Dialog {open} title={refuel ? 'Tankung bearbeiten' : 'Neue Tankung'} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">
-    {car.manufacturer} {car.model}{#if !refuel && last} · zuletzt {num(last.mileageKm, 0)} km am {last.date.slice(8)}.{last.date.slice(5, 7)}.{last.date.slice(0, 4)}{/if}
+    {car.manufacturer} {car.model}{#if !refuel && last}{' · zuletzt '}{num(last.mileageKm, 0)} km am {last.date.slice(8)}.{last.date.slice(5, 7)}.{last.date.slice(0, 4)}{/if}
   </p>
   <div class="fgrid">
     <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
