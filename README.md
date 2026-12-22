@@ -64,8 +64,7 @@ Dann derselbe Befehl ohne `--dry-run`:
 docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sqlite:ro pistonary import-v1 /import/v1.sqlite
 ```
 
-- Übernommen werden aktuell Benutzer und Fahrzeuge. Fahrzeugbilder, Tankungen (ab Phase 3) und Wartung
-  folgen mit den jeweiligen Phasen. Der Import lässt sich nach jedem Release **erneut ausführen**: er
+- Übernommen werden Benutzer, Fahrzeuge samt Fahrzeugbild (JPEG/PNG), Tankungen und Wartungen. Der Import lässt sich nach jedem Release **erneut ausführen**: er
   übernimmt nur neu unterstützte Daten und erzeugt keine Doppelungen.
 - Vor dem Schreiben legt der Import ein Backup der v2-Datenbank an (`backups/pre-import-v1-*.db`).
 - Benutzer behalten ihr v1-Passwort. Existiert in v2 schon ein Konto mit derselben E-Mail, werden die
@@ -73,6 +72,10 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 - Nicht übernommene Werte (z. B. ein unbekannter Kraftstoff) erscheinen als Warnung im Bericht.
 
 ### Sicherung
+
+Fahrzeugbilder liegen als Dateien unter `/data/uploads`, also im selben Volume wie die Datenbank; die
+folgende Sicherung enthält beides. Die automatischen Backups unter `/data/backups` sichern nur die
+Datenbank.
 
 Container anhalten, Volume-Inhalt kopieren, Container wieder starten:
 
