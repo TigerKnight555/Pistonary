@@ -3,6 +3,8 @@ package maint
 import (
 	"context"
 	"database/sql"
+
+	"github.com/TigerKnight555/Pistonary/internal/fuel"
 )
 
 type TypeRef struct {
@@ -40,10 +42,12 @@ type TypeStatus struct {
 	Unrecorded      Unrecorded      `json:"unrecorded"`
 	Last            *Last           `json:"last"`
 	Count           int             `json:"count"`
+	ForecastDate    *string         `json:"forecastDate"` // voraussichtlich fällig, nil = unbekannt
 }
 
 type Overview struct {
 	CurrentMileageKm float64      `json:"currentMileageKm"`
+	KmPerDay         float64      `json:"kmPerDay"` // letzte 12 Monate, 0 = unbekannt
 	Types            []TypeStatus `json:"types"`
 	Visits           []Visit      `json:"visits"`
 	TotalCents       int64        `json:"totalCents"`
@@ -76,17 +80,21 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		return Overview{}, err
 	}
 	var points []Point
+	var refuelings []fuel.Refueling
 	err = query(ctx, s.db, func(r *sql.Rows) error {
 		var p Point
 		err := r.Scan(&p.Date, &p.MileageKm)
 		points = append(points, p)
+		if p.MileageKm != nil {
+			refuelings = append(refuelings, fuel.Refueling{Input: fuel.Input{Date: p.Date, MileageKm: *p.MileageKm}})
+		}
 		return err
 	}, `SELECT date, mileage_km FROM refuelings WHERE car_id = ?`, carID)
 	if err != nil {
 		return Overview{}, err
 	}
 
-	out := Overview{Types: []TypeStatus{}, Visits: visits}
+	out := Overview{Types: []TypeStatus{}, Visits: visits, KmPerDay: fuel.KmPerDay(refuelings, today)}
 	records := map[int64][]Record{}
 	for _, v := range visits {
 		points = append(points, Point{Date: v.Date, MileageKm: v.MileageKm})
@@ -123,6 +131,9 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		if ts.Tracked || len(recs) > 0 {
 			ts.Status = Evaluate(Evaluation{Car: facts, Key: t.Key, Interval: ts.Interval, Mode: ts.Unrecorded.Mode,
 				Records: recs, Points: points, Today: today})
+		}
+		if ts.Tracked {
+			ts.ForecastDate = Forecast(ts.Status, out.KmPerDay, today)
 		}
 		if r := latest(recs); r != nil {
 			ts.Last = &Last{VisitID: r.VisitID, Date: r.Date, MileageKm: r.MileageKm}

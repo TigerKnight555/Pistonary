@@ -274,6 +274,14 @@ func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visi
 	return out, nil
 }
 
+// Visits liefert alle Termine eines Fahrzeugs, neueste zuerst.
+func (s *Store) Visits(ctx context.Context, userID, carID int64) ([]Visit, error) {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
+		return nil, err
+	}
+	return s.loadVisits(ctx, `v.car_id = ?`, carID)
+}
+
 // Visit liefert einen Termin, sofern der Benutzer Zugriff auf das Fahrzeug hat.
 func (s *Store) Visit(ctx context.Context, userID, id int64) (Visit, error) {
 	var carID int64
@@ -327,6 +335,18 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 		return Visit{}, err
 	}
 	defer tx.Rollback()
+	if id == 0 && in.TodoID != nil {
+		// Erledigte Vormerkung und Termin in derselben Transaktion.
+		res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
+		if err != nil {
+			return Visit{}, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return Visit{}, err
+		} else if n == 0 {
+			return Visit{}, apperr.ErrNotFound
+		}
+	}
 	args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
