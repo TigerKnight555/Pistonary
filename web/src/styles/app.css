@@ -22,7 +22,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
 h1,h2,h3,.disp{font-family:var(--font-display);letter-spacing:.01em;text-wrap:balance;margin:0}
 h1{font-size:1.75rem;font-weight:700}
 h2{font-size:1.25rem;font-weight:600}
@@ -67,7 +67,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start}
 @media (max-width:400px){.grid2{grid-template-columns:1fr}}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600;min-height:40px}
+.btn{color:var(--text);text-decoration:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600;min-height:40px}
 .btn:hover{background:var(--surface-2)}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .btn.primary:hover{filter:brightness(1.08)}

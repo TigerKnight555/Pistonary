@@ -136,6 +136,18 @@ func (s *Store) Delete(ctx context.Context, userID, carID int64) error {
 	if role != RoleOwner {
 		return apperr.ErrForbidden
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM cars WHERE id = ?`, carID)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// new_id 0 = "in v2 gelöscht": Ein erneuter v1-Import legt das Fahrzeug nicht
+	// wieder an und hängt nichts an ein Fahrzeug, das diese ID später bekommt.
+	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind = 'car' AND new_id = ?`, carID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM cars WHERE id = ?`, carID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
