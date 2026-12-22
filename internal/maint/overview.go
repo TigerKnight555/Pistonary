@@ -32,6 +32,7 @@ type Last struct {
 type TypeStatus struct {
 	Type       TypeRef `json:"type"`
 	Tracked    bool    `json:"tracked"`
+	TrackedOwn *bool   `json:"trackedOwn"` // gespeicherte Auswahl, nil = Standardauswahl
 	Applicable bool    `json:"applicable"` // passt zu Kraftstoff und Getriebe
 	Status
 	Interval        Interval        `json:"interval"`
@@ -117,7 +118,7 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 			Count:           len(recs),
 		}
 		if set != nil {
-			ts.Unrecorded.Own = set.Unrecorded
+			ts.TrackedOwn, ts.Unrecorded.Own = set.Tracked, set.Unrecorded
 		}
 		if ts.Tracked || len(recs) > 0 {
 			ts.Status = Evaluate(Evaluation{Car: facts, Key: t.Key, Interval: ts.Interval, Mode: ts.Unrecorded.Mode,

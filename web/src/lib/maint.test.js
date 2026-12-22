@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   remainText, span, visitForm, toVisitInput, totalCents, filterVisits, lastParts,
   settingForm, toSettingInput, intervalKmFromForm, toTypeInput,
+  mergeForm, trackedSelection, listedType, visitHints,
 } from './maint.js';
 
 const entry = (over = {}) => ({
@@ -64,11 +65,43 @@ test('Filter und Teile vom letzten Mal', () => {
 });
 
 test('Intervall-Einstellung behält unveränderte Meilen-Werte', () => {
-  const e = entry({ interval: { km: 15000, months: 12, custom: true, active: true }, unrecorded: { own: null } });
+  const e = entry({ trackedOwn: true, interval: { km: 15000, months: 12, custom: true, active: true }, unrecorded: { own: null } });
   assert.deepEqual(toSettingInput(settingForm(e, 'mi'), e, 'mi'), {
     tracked: true, intervalCustom: true, intervalKm: 15000, intervalMonths: 12, active: true, unrecorded: null,
   });
   assert.equal(toSettingInput({ ...settingForm(e, 'km'), custom: false }, e, 'km').intervalKm, null);
   assert.equal(intervalKmFromForm('1000', 'mi'), 1609);
   assert.deepEqual(toTypeInput({ label: ' Heizung ', km: '', months: '24' }, 'km'), { label: 'Heizung', intervalKm: null, intervalMonths: 24 });
+});
+
+test('Beleg-/Rechnungsnr. wird auch bei Selbermachen gesendet', () => {
+  const f = visitForm({ visit: { ...visit, performedBy: 'self' }, entries, unit: 'km', today: '2026-12-22' });
+  f.invoice = ' B-7 ';
+  assert.equal(toVisitInput(f, 'km').invoice, 'B-7');
+});
+
+test('Intervall speichern friert die Standardauswahl nicht ein', () => {
+  const e = entry({ trackedOwn: null, interval: { km: null, months: 12, custom: false, active: true }, unrecorded: { own: null } });
+  assert.equal(toSettingInput(settingForm(e, 'km'), e, 'km').tracked, null);
+});
+
+test('mergeForm behält ungespeicherte Änderungen', () => {
+  const before = { custom: false, km: 10, months: 12, active: true, unrecorded: '' };
+  const current = { ...before, active: false, unrecorded: 'due' };
+  const after = { ...before, km: 20, months: 24 };
+  assert.deepEqual(mergeForm(current, before, after), { custom: false, km: 20, months: 24, active: false, unrecorded: 'due' });
+});
+
+test('Artenauswahl: nur Änderungen senden, unpassende ausblenden', () => {
+  const t = (id, over) => entry({ type: { id, key: 'x' }, tracked: false, count: 0, applicable: true, ...over });
+  const list = [t(1, { tracked: true }), t(2), t(3, { tracked: true, count: 2 }), t(4, { applicable: false })];
+  assert.equal(trackedSelection(list, { 1: true, 2: false, 3: false, 4: false }), null);
+  assert.deepEqual(trackedSelection(list, { 1: false, 2: true }), [2, 3]);
+  assert.deepEqual(list.filter(listedType).map(e => e.type.id), [1, 2, 3]);
+});
+
+test('Hinweise im Termin', () => {
+  assert.deepEqual(visitHints({ date: '2026-12-22', mileageKm: 5 }, '2026-12-22'), []);
+  assert.deepEqual(visitHints({ date: '2026-12-23', mileageKm: null }, '2026-12-22'),
+    ['Ohne Tachostand gibt es keine Fälligkeit nach Kilometern.', 'Das Datum liegt in der Zukunft.']);
 });

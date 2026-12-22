@@ -25,6 +25,8 @@
   let typeFilter = $state(null); // Art im Verlauf
   // null | { kind: 'visit', visit, preTypeId } | { kind: 'types' } | { kind: 'intervals' }
   let dlg = $state(null);
+  // Termin gespeichert, Übersicht noch veraltet: Erfassen und Bearbeiten sperren.
+  let stale = $state(false);
 
   // Fahrzeugwechsel: nichts vom alten Fahrzeug stehen lassen.
   let shownCar = null;
@@ -34,6 +36,7 @@
     shownCar = id;
     overview = null;
     dlg = null;
+    stale = false;
     typeFilter = null;
     error = '';
   });
@@ -47,8 +50,11 @@
       if (s !== seq) return;
       overview = data;
       error = '';
+      stale = false;
     } catch (e) {
-      if (s === seq) error = e.message;
+      if (s !== seq) return;
+      error = e.message;
+      stale = false;
     }
   }
   $effect(() => {
@@ -64,13 +70,18 @@
     if (id !== sel.carId) return;
     seq++;
     overview = data;
+    stale = false;
   }
   const reload = () => load(sel.carId);
   function saved() {
     dlg = null;
+    stale = true;
     reload();
   }
-  const newVisit = (preTypeId = null) => (dlg = { kind: 'visit', visit: null, preTypeId });
+  function openVisit(visit, preTypeId = null) {
+    if (!stale) dlg = { kind: 'visit', visit, preTypeId };
+  }
+  const newVisit = (preTypeId = null) => openVisit(null, preTypeId);
   function history(typeId) {
     typeFilter = typeId;
     setView('history');
@@ -88,7 +99,7 @@
     </div>
     <button class="btn" type="button" onclick={() => (dlg = { kind: 'types' })}>Arten auswählen</button>
     <button class="btn" type="button" onclick={() => (dlg = { kind: 'intervals' })}>Intervalle</button>
-    <button class="btn primary" type="button" onclick={() => newVisit()}>Wartung erfassen</button>
+    <button class="btn primary" type="button" onclick={() => newVisit()} disabled={stale}>Wartung erfassen</button>
   {/if}
 </PageHead>
 
@@ -114,7 +125,7 @@
     {#key car.id}
       <MaintHistory
         visits={overview.visits} entries={overview.types} {unit} bind:typeId={typeFilter}
-        onedit={visit => (dlg = { kind: 'visit', visit, preTypeId: null })}
+        onedit={visit => openVisit(visit)}
       />
     {/key}
   {/if}

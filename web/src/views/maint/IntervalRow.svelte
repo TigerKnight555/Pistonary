@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { UNREC, intervalText, settingForm, toSettingInput, toTypeInput, intervalKmToForm } from '../../lib/maint.js';
+  import { UNREC, intervalText, settingForm, toSettingInput, toTypeInput, intervalKmToForm, mergeForm } from '../../lib/maint.js';
 
   let { car, entry, onapply, onreload } = $props();
 
@@ -55,8 +55,9 @@
     }
     run(async () => {
       await api.put(`/api/maintenance/types/${entry.type.id}`, input);
+      const before = settingForm(entry, unit);
       await onreload();
-      if (!f.custom) f = settingForm(entry, unit);
+      f = mergeForm(f, before, settingForm(entry, unit));
       note = 'Gespeichert';
     });
   }

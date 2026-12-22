@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { num, eur, fdate, parseDecimal, odoToKm } from '../../lib/format.js';
-  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, OILS } from '../../lib/maint.js';
+  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, OILS } from '../../lib/maint.js';
   import Dialog from '../../components/Dialog.svelte';
   import VisitPosition from './VisitPosition.svelte';
 
@@ -10,9 +10,11 @@
 
   // Der Dialog wird je Termin neu aufgebaut; Startwerte bewusst nur einmal lesen.
   const unit = untrack(() => car.odoUnit);
+  const today = new Date().toLocaleDateString('sv-SE');
+  let addId = $state('');
   let f = $state(untrack(() => visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
-    lastVisit: overview.visits[0], today: new Date().toLocaleDateString('sv-SE'),
+    lastVisit: overview.visits[0], today,
   })));
   let error = $state('');
   let partsNote = $state('');
@@ -22,15 +24,16 @@
   const shops = $derived([...new Set(overview.visits.map(v => v.shop).filter(Boolean))]);
   const partNames = $derived([...new Set(overview.visits.flatMap(v => v.parts.map(p => p.name)).filter(Boolean))]);
   const more = $derived(overview.types.map(e => e.type).filter(t => t.key === 'other' || !f.positions.some(p => p.typeId === t.id)));
+  const hints = $derived(visitHints(toVisitInput(f, unit), today));
   const total = $derived(totalCents(toVisitInput(f, unit)));
   const kmHint = $derived.by(() => {
     const v = parseDecimal(f.mileage);
     return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, f.oldMileageKm), 1)} km` : '';
   });
 
-  function addType(e) {
-    const t = more.find(x => x.id === Number(e.currentTarget.value));
-    e.currentTarget.value = '';
+  function addType() {
+    const t = more.find(x => x.id === Number(addId));
+    addId = '';
     if (t) f.positions.push({ ...emptyPosition(t), open: true });
   }
 
@@ -43,6 +46,10 @@
     const prev = lastParts(overview.visits, ids, visit?.id ?? null, f.parts);
     if (!prev) {
       partsNote = 'Kein früherer Eintrag mit Teilen für diese Arbeiten.';
+      return;
+    }
+    if (!prev.parts.length) {
+      partsNote = `Alle Teile vom ${fdate(prev.date)} sind bereits aufgeführt.`;
       return;
     }
     f.parts.push(...prev.parts.map(partToForm));
@@ -98,9 +105,10 @@
         <datalist id="shops">{#each shops as s}<option value={s}></option>{/each}</datalist>
       </label>
       <label class="f"><span>Arbeitslohn (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.labor}></label>
-      <label class="f"><span>Beleg- / Rechnungsnr.</span><input type="text" bind:value={f.invoice}></label>
     </div>
   {/if}
+  <label class="f"><span>Beleg-/Rechnungsnr.</span><input type="text" bind:value={f.invoice}></label>
+  {#each hints as hint}<p class="small muted" role="status" style="margin:0">{hint}</p>{/each}
 
   <div>
     <div class="label" style="margin-bottom:6px">Was wurde gemacht?</div>
@@ -108,13 +116,16 @@
       <VisitPosition bind:pos={f.positions[i]} {unit} />
     {/each}
     <datalist id="oils">{#each OILS as o}<option value={o}></option>{/each}</datalist>
-    <label class="f" style="margin-top:6px">
-      <span>Weitere Art hinzufügen</span>
-      <select onchange={addType}>
-        <option value="">Auswählen …</option>
-        {#each more as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
-      </select>
-    </label>
+    <div class="row" style="margin-top:6px;align-items:flex-end">
+      <label class="f" style="flex:1">
+        <span>Weitere Art hinzufügen</span>
+        <select bind:value={addId}>
+          <option value="">Auswählen …</option>
+          {#each more as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+        </select>
+      </label>
+      <button type="button" class="btn" onclick={addType} disabled={!addId}>Hinzufügen</button>
+    </div>
   </div>
 
   <div>

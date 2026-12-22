@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { fdate } from '../../lib/format.js';
   import { toForm, toInput } from '../../lib/carform.js';
@@ -8,6 +9,8 @@
 
   let { car, entries, onapply, onreload, oncar, onclose } = $props();
 
+  let unrec = $state(untrack(() => car.unrecordedDefault || 'none'));
+
   let fresh = $state({ label: '', km: '', months: '' });
   let error = $state('');
   let typeError = $state('');
@@ -16,9 +19,8 @@
 
   const unit = $derived(car.odoUnit);
 
-  async function saveDefault(e) {
-    const select = e.currentTarget;
-    const value = select.value;
+  async function saveDefault() {
+    const value = unrec;
     busy = true;
     error = '';
     const id = car.id;
@@ -30,7 +32,6 @@
       await onreload();
     } catch (err) {
       error = err.message;
-      select.value = car.unrecordedDefault || 'none';
     } finally {
       busy = false;
     }
@@ -43,11 +44,16 @@
     if (typeError) return;
     busy = true;
     try {
-      await api.post('/api/maintenance/types', input);
+      const id = car.id;
+      const type = await api.post('/api/maintenance/types', input);
       fresh = { label: '', km: '', months: '' };
-      await onreload();
+      // Direkt für dieses Fahrzeug überwachen; die Antwort enthält die neue Übersicht.
+      onapply(id, await api.put(`/api/cars/${id}/maintenance/settings/${type.id}`, {
+        tracked: true, intervalCustom: false, intervalKm: null, intervalMonths: null, active: true, unrecorded: null,
+      }));
     } catch (e) {
       typeError = e.message;
+      await onreload();
     } finally {
       busy = false;
     }
@@ -58,10 +64,11 @@
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}. Gelten für Fälligkeit und Status dieses Fahrzeugs.</p>
   <label class="f">
     <span>Wartungen ohne Eintrag</span>
-    <select value={car.unrecordedDefault || 'none'} onchange={saveDefault} disabled={busy}>
+    <select bind:value={unrec} disabled={busy}>
       {#each Object.entries(UNREC) as [k, l]}<option value={k}>{l}</option>{/each}
     </select>
   </label>
+  <button type="button" class="btn" style="align-self:flex-start" onclick={saveDefault} disabled={busy || unrec === (car.unrecordedDefault || 'none')}>Vorgabe speichern</button>
   <p class="small muted" style="margin:-6px 0 0">
     Was gilt für Wartungen, zu denen noch nichts eingetragen ist, z. B. weil sie vor dem Kauf gemacht wurden?
     Kaufdatum: {car.purchaseDate ? fdate(car.purchaseDate) : 'nicht eingetragen (es zählt der erste Eintrag)'}.

@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { groupEntries, intervalText } from '../../lib/maint.js';
+  import { groupEntries, intervalText, listedType, lockedType as locked, trackedSelection } from '../../lib/maint.js';
   import Dialog from '../../components/Dialog.svelte';
 
   let { car, entries, onapply, onclose } = $props();
@@ -11,15 +11,17 @@
   let busy = $state(false);
   let open = $state(true);
 
-  const locked = e => e.count > 0 && e.type.key !== 'other';
-
   async function save() {
     if (busy) return;
+    const typeIds = trackedSelection(entries, checked);
+    if (!typeIds) {
+      open = false;
+      return;
+    }
     busy = true;
     error = '';
     const id = car.id;
     try {
-      const typeIds = entries.filter(e => checked[e.type.id] || locked(e)).map(e => e.type.id);
       onapply(id, await api.put(`/api/cars/${id}/maintenance/tracked`, { typeIds }));
       open = false;
       onclose();
@@ -33,7 +35,7 @@
 
 <Dialog {open} title="Arten auswählen" onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">Für {car.manufacturer} {car.model} ({car.fuel || '–'}, {car.transmission || '–'}). Arten mit Einträgen bleiben immer aktiv.</p>
-  {#each groupEntries(entries) as [group, list] (group)}
+  {#each groupEntries(entries.filter(listedType)) as [group, list] (group)}
     <fieldset style="border:0;padding:0;margin:0">
       <legend class="label" style="margin-bottom:4px">{group}</legend>
       {#each list as e (e.type.id)}

@@ -8,12 +8,6 @@
   const tracked = $derived(entries.filter(e => e.tracked));
   const counts = $derived(statusCounts(tracked));
   const groups = $derived(groupEntries(tracked.filter(e => !filter || e.status === filter)));
-
-  function key(e, id) {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    onnew(id);
-  }
 </script>
 
 {#if !tracked.length}
@@ -33,12 +27,14 @@
         <h3 style="margin-bottom:8px">{group}</h3>
         <div class="mgrid">
           {#each list as e (e.type.id)}
+            <!-- Klick auf die Karte nur als Maus-Komfort; Tastatur nutzt den Titel-Knopf. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div
               class="mcard" class:none={e.status === 'none' && !e.count} style={e.assumed ? 'border-style:dashed' : ''}
-              role="button" tabindex="0" onclick={() => onnew(e.type.id)} onkeydown={ev => key(ev, e.type.id)}
+              onclick={() => onnew(e.type.id)}
             >
               <div class="row" style="justify-content:space-between">
-                <strong>{e.type.label}</strong>
+                <button type="button" class="title" onclick={ev => { ev.stopPropagation(); onnew(e.type.id); }}>{e.type.label}</button>
                 <span class="chip {e.status}">{#if e.status !== 'none'}<span class="dot"></span>{/if}{statusText(e)}</span>
               </div>
               <span class="chip wrapchip">{cardInterval(e, unit)}</span>
@@ -69,6 +65,7 @@
 
 <style>
   button.chip { cursor: pointer; font-family: inherit; }
+  button.title { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; }
   button.chip.active { outline: 2px solid currentColor; }
   .wrapchip { align-self: flex-start; white-space: normal; }
 </style>

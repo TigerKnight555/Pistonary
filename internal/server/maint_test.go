@@ -103,11 +103,12 @@ func TestMaintenanceFlow(t *testing.T) {
 		TotalCents       int64
 		Visits           []visit
 		Types            []struct {
-			Type    struct{ ID int64 }
-			Tracked bool
-			Status  string
-			Count   int
-			Last    *struct{ VisitID int64 }
+			Type       struct{ ID int64 }
+			Tracked    bool
+			TrackedOwn *bool
+			Status     string
+			Count      int
+			Last       *struct{ VisitID int64 }
 		}
 	}
 	overview := fmt.Sprintf("/api/cars/%d/maintenance", car)
@@ -128,7 +129,23 @@ func TestMaintenanceFlow(t *testing.T) {
 	if tr, st, n := find(custom.ID); !tr || st == "none" || n != 1 {
 		t.Errorf("eigene Art: %v %s %d", tr, st, n)
 	}
+	own := func(typeID int64) *bool {
+		for _, x := range o.Types {
+			if x.Type.ID == typeID {
+				return x.TrackedOwn
+			}
+		}
+		t.Fatalf("Art %d fehlt", typeID)
+		return nil
+	}
 	setting := fmt.Sprintf("%s/settings/%d", overview, id["coolant"])
+	if v := own(id["coolant"]); v != nil {
+		t.Errorf("trackedOwn ohne Einstellung: %v", *v)
+	}
+	call("PUT", setting, obj{"tracked": nil, "active": true}, a, 200, &o)
+	if v := own(id["coolant"]); v != nil {
+		t.Errorf("trackedOwn bei Standardauswahl: %v", *v)
+	}
 	call("PUT", setting, obj{"tracked": true, "unrecorded": "due", "intervalCustom": false, "active": true}, a, 200, &o)
 	if tr, st, _ := find(id["coolant"]); !tr || st != "overdue" {
 		t.Errorf("Kühlmittel: %v %s", tr, st)
@@ -139,6 +156,9 @@ func TestMaintenanceFlow(t *testing.T) {
 	call("PUT", overview+"/tracked", obj{"typeIds": []int64{id["battery"]}}, a, 200, &o)
 	if tr, _, _ := find(id["coolant"]); tr {
 		t.Error("abgewählt")
+	}
+	if v := own(id["coolant"]); v == nil || *v {
+		t.Errorf("trackedOwn abgewählt: %v", v)
 	}
 	if tr, _, _ := find(id["oil_change"]); !tr {
 		t.Error("Arten mit Einträgen bleiben")

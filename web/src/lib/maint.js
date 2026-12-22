@@ -154,7 +154,7 @@ export function toVisitInput(form, unit) {
     performedBy: form.performedBy,
     shop: shop ? text(form.shop) : '',
     laborCents: shop ? toCents(form.labor) : null,
-    invoice: shop ? text(form.invoice) : '',
+    invoice: text(form.invoice),
     notes: form.notes,
     items: form.positions.filter(p => p.on).map(p => ({
       typeId: p.typeId,
@@ -184,6 +184,30 @@ export function totalCents(input) {
   const sum = (rows, key) => rows.reduce((s, r) => s + (r[key] ?? 0), 0);
   return (input.laborCents ?? 0) + sum(input.items, 'costCents') + sum(input.parts, 'priceCents');
 }
+
+// Nicht blockierende Hinweise zum Termin (input: toVisitInput, today: JJJJ-MM-TT).
+export function visitHints(input, today) {
+  const hints = [];
+  if (input.mileageKm == null) hints.push('Ohne Tachostand gibt es keine Fälligkeit nach Kilometern.');
+  if (input.date > today) hints.push('Das Datum liegt in der Zukunft.');
+  return hints;
+}
+
+// Arten, die der Auswahldialog anzeigt.
+export const listedType = e => e.applicable || e.count > 0 || e.tracked;
+
+// Arten mit Einträgen bleiben immer aktiv.
+export const lockedType = e => e.count > 0 && e.type.key !== 'other';
+
+// Neue Auswahl als typeIds; null = nichts geändert.
+export function trackedSelection(entries, checked) {
+  const on = e => checked[e.type.id] || lockedType(e);
+  return entries.some(e => on(e) !== e.tracked) ? entries.filter(on).map(e => e.type.id) : null;
+}
+
+// Nach dem Neuladen nur Felder übernehmen, die nicht ungespeichert geändert wurden.
+export const mergeForm = (current, before, after) =>
+  Object.fromEntries(Object.keys(after).map(k => [k, current[k] === before[k] ? after[k] : current[k]]));
 
 // Teile des jüngsten anderen Termins (visits: neueste zuerst) mit einer der Arten.
 export function lastParts(visits, typeIds, currentId, have = []) {
@@ -221,7 +245,7 @@ export function settingForm(entry, unit) {
 // Die API ersetzt die ganze Einstellung: immer alle Felder senden.
 export function toSettingInput(form, entry, unit) {
   return {
-    tracked: entry.tracked,
+    tracked: entry.trackedOwn ?? null,
     intervalCustom: form.custom,
     intervalKm: form.custom ? intervalKmFromForm(form.km, unit, entry.interval.km) : null,
     intervalMonths: form.custom ? months(form.months) : null,
