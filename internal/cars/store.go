@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
 type Role int
@@ -19,7 +20,10 @@ const (
 // Store-Code muss Access aufrufen, bevor eine Transaktion geöffnet wird: Es gibt
 // nur eine DB-Verbindung, ein verschachtelter Zugriff auf s.db innerhalb einer
 // Transaktion oder einer rows-Schleife führt zum Deadlock.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db    *sql.DB
+	Files uploads.Dir // Ablage der Fahrzeugbilder
+}
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
@@ -44,7 +48,8 @@ func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 
 const columns = `id, owner_id, manufacturer, model, year, power_ps, power_unit, fuel, transmission,
 	engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents, purchase_date,
-	purchase_price_cents, unrecorded_default, created_at`
+	purchase_price_cents, unrecorded_default, created_at,
+	(SELECT a.id FROM attachments a WHERE a.car_id = cars.id AND a.kind = 'car_image')`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -53,7 +58,7 @@ func scanCar(row scanner) (Car, error) {
 	err := row.Scan(&c.ID, &c.OwnerID, &c.Manufacturer, &c.Model, &c.Year, &c.PowerPS, &c.PowerUnit,
 		&c.Fuel, &c.Transmission, &c.EngineCCM, &c.MileageKm, &c.OdoUnit, &c.Plate, &c.Notes,
 		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents,
-		&c.UnrecordedDefault, &c.CreatedAt)
+		&c.UnrecordedDefault, &c.CreatedAt, &c.ImageID)
 	return c, err
 }
 
@@ -151,6 +156,11 @@ func (s *Store) Delete(ctx context.Context, userID, carID int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Die Datensätze verschwinden per Kaskade, die Dateien erst nach dem Commit.
+	files, err := attachmentFiles(ctx, tx, carID)
+	if err != nil {
+		return err
+	}
 	// new_id 0 = "in v2 gelöscht": Ein erneuter v1-Import legt das Fahrzeug nicht
 	// wieder an und hängt nichts an ein Fahrzeug, das diese ID später bekommt.
 	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind = 'car' AND new_id = ?`, carID); err != nil {
@@ -159,5 +169,26 @@ func (s *Store) Delete(ctx context.Context, userID, carID int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM cars WHERE id = ?`, carID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Files.Remove(files...)
+	return nil
+}
+
+func attachmentFiles(ctx context.Context, tx *sql.Tx, carID int64) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT file_name FROM attachments WHERE car_id = ?`, carID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
 }

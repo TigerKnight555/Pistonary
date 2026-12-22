@@ -22,6 +22,12 @@ func TestJSONOnly(t *testing.T) {
 		{"POST", "application/x-www-form-urlencoded", 415},
 		{"POST", "application/json", 204},
 		{"DELETE", "application/json; charset=utf-8", 204},
+		{"PUT", "image/jpeg", 204},
+		{"PUT", "image/png", 204},
+		{"PUT", "image/gif", 415},
+		{"PUT", "image/jpegx", 415},
+		{"POST", "multipart/form-data; boundary=x", 415},
+		{"PUT", "", 415},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequest(c.method, "/x", strings.NewReader("{}"))

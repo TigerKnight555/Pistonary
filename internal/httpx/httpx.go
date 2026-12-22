@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -59,19 +60,29 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 
 // JSONOnly lehnt schreibende Anfragen ohne JSON-Content-Type ab. Browser
 // schicken solche Anfragen von fremden Seiten nicht ohne CORS-Preflight,
-// das schützt zusammen mit SameSite=Lax vor CSRF.
+// das schützt zusammen mit SameSite=Lax vor CSRF. Für den Bild-Upload sind
+// zusätzlich image/jpeg und image/png erlaubt: auch sie erzwingen einen
+// Preflight (ohne gehen nur urlencoded, multipart und text/plain).
 func JSONOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			if !allowedType(r.Header.Get("Content-Type")) {
 				WriteError(w, http.StatusUnsupportedMediaType, "Content-Type muss application/json sein.")
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func allowedType(ct string) bool {
+	if strings.HasPrefix(ct, "application/json") {
+		return true
+	}
+	media, _, err := mime.ParseMediaType(ct)
+	return err == nil && (media == "image/jpeg" || media == "image/png")
 }
 
 // PathID liest einen positiven Integer-Pfadparameter wie {id}.

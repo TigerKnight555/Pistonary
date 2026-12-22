@@ -17,6 +17,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/server"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
+	"github.com/TigerKnight555/Pistonary/internal/uploads"
 	"github.com/TigerKnight555/Pistonary/web"
 )
 
@@ -54,6 +55,12 @@ func run() error {
 
 	if err := auth.NewStore(db.DB).PruneSessions(ctx); err != nil {
 		log.Printf("abgelaufene Sessions aufräumen: %v", err)
+	}
+
+	if n, err := uploads.In(cfg.DataDir).Sweep(ctx, db.DB, time.Hour); err != nil {
+		log.Printf("verwaiste Uploads aufräumen: %v", err)
+	} else if n > 0 {
+		log.Printf("%d verwaiste Upload-Datei(en) gelöscht", n)
 	}
 
 	checker := selfupdate.NewChecker(cfg.UpdateRepo, cfg.GitHubToken, version)

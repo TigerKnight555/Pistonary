@@ -42,6 +42,8 @@ type Car struct {
 	OwnerID int64 `json:"ownerId"`
 	Input
 	CreatedAt string `json:"createdAt"`
+	// ImageID ist nur lesbar: die ID des Fahrzeugbilds, sonst null.
+	ImageID *int64 `json:"imageId"`
 }
 
 // Normalize trimmt Texte, setzt Defaults und prüft alle Felder.

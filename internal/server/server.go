@@ -16,6 +16,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/storage"
 	"github.com/TigerKnight555/Pistonary/internal/system"
 	"github.com/TigerKnight555/Pistonary/internal/todos"
+	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
 type Deps struct {
@@ -45,6 +46,7 @@ func New(d Deps) http.Handler {
 	}
 	authH.Routes(mux)
 	carStore := cars.NewStore(d.DB.DB)
+	carStore.Files = uploads.In(d.Config.DataDir)
 	(&cars.Handler{Store: carStore}).Routes(mux, authH.Require)
 	fuelStore := fuel.NewStore(d.DB.DB, carStore)
 	maintStore := maint.NewStore(d.DB.DB, carStore)
