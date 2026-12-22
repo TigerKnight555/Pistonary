@@ -39,7 +39,7 @@ func TestMaintenanceImport(t *testing.T) {
 	ctx := context.Background()
 	dst := storagetest.Open(t)
 	path := newV1WithMaintenance(t)
-	rep, err := Run(ctx, dst.DB, path, false)
+	rep, err := Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestMaintenanceImport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rep, err = Run(ctx, dst.DB, path, false)
+	rep, err = Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestMaintenanceImport(t *testing.T) {
 	if _, err := dst.Exec(`UPDATE import_map SET new_id = 0 WHERE kind = 'car'; DELETE FROM cars`); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = Run(ctx, dst.DB, path, false)
+	rep, err = Run(ctx, dst.DB, testFiles(t), path, false)
 	if err != nil || rep.VisitsImported != 0 || rep.VisitsSkipped != 5 || count(t, dst.DB, "visits") != 0 {
 		t.Fatalf("gelöschtes Fahrzeug: %v %+v", err, rep)
 	}
@@ -117,7 +117,7 @@ func runWith(t *testing.T, stmts ...string) (*sql.DB, Report) {
 	}
 	src.Close()
 	dst := storagetest.Open(t)
-	rep, err := Run(context.Background(), dst.DB, path, false)
+	rep, err := Run(context.Background(), dst.DB, testFiles(t), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
