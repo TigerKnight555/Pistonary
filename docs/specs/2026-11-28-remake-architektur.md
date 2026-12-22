@@ -134,7 +134,18 @@ Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), c
   und `uploads/<hex>.jpg`. Code in `internal/backup`, Bedienung siehe README.
 - Wiederherstellen: prüfen, bestätigen, `pre-restore-*.zip`, Neustart; eingespielt wird vor dem Öffnen der
   Datenbank durch Umbenennen mit Fortschrittsmarker, sodass nach jedem Abbruch der alte oder der neue Stand
-  vollständig ist.
+  vollständig ist. Der Marker für den Rückweg liegt vorbereitet bereit (Umbenennen klappt auch auf voller
+  Platte); liegt ein vollständiger Stand am Platz, verhindert kein Fehler mehr den Start. `backup.*` in
+  `app_settings` gehört zur Installation und übersteht die Wiederherstellung.
+- Der Marker trägt Zeitpunkt und Fingerprint der ersetzten Datenbank; passt eines nicht mehr, verfällt er.
+  Zwischen Sicherheitskopie und Neustart antworten schreibende Anfragen mit 503 (`backup.Guard`).
+- Sperre `/data/pistonary.lock` (flock bzw. `LockFileEx`): Server, `backup` und `import-v1` halten sie geteilt,
+  das Einspielen braucht sie exklusiv. Neue Befehle, die die Datenbank öffnen, rufen `backup.Share` auf.
+- Geprüft wird der Aufbau der Datenbank gegen eine frische auf demselben Migrationsstand
+  (`storage.SchemaAt`). Darum dürfen veröffentlichte Migrationen nicht mehr geändert werden (Kommentare und
+  Leerraum zählen nicht).
+- Aufbewahrung löscht nur selbst angelegte Dateien (Liste in `app_settings`), nie die eben angelegte, und nur,
+  wenn die neue Sicherung die Prüfung der Wiederherstellung besteht.
 - `GET /api/export` liefert jedem Benutzer seine Daten als JSON. **Es gibt bewusst keinen JSON-Import**
   (auch nicht für Prototyp-Exporte): Zurückholen übernimmt die Sicherung.
 
