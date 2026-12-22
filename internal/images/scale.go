@@ -90,13 +90,37 @@ func reader(src image.Image) rowReader {
 				dst[3*x], dst[3*x+1], dst[3*x+2] = c.R+white, c.G+white, c.B+white
 			}
 		}
+	// Die übrigen Typen ebenfalls ohne m.At: das belegt je Bildpunkt Speicher.
+	case *image.NRGBA:
+		return onWhite(w, b.Min, func(x, y int) color.RGBA64 { return rgba64(m.NRGBAAt(x, y).RGBA()) })
+	case *image.Gray16:
+		return onWhite(w, b.Min, func(x, y int) color.RGBA64 { return rgba64(m.Gray16At(x, y).RGBA()) })
+	case *image.CMYK:
+		return onWhite(w, b.Min, func(x, y int) color.RGBA64 { return rgba64(m.CMYKAt(x, y).RGBA()) })
+	case *image.Paletted:
+		palette := make([]color.RGBA64, 256)
+		for i, c := range m.Palette[:min(len(m.Palette), 256)] {
+			palette[i] = rgba64(c.RGBA())
+		}
+		return onWhite(w, b.Min, func(x, y int) color.RGBA64 { return palette[m.ColorIndexAt(x, y)] })
+	case image.RGBA64Image: // 16-Bit-Typen
+		return onWhite(w, b.Min, m.RGBA64At)
 	default:
-		return func(y int, dst []uint8) {
-			for x := range w {
-				r, g, bl, a := m.At(b.Min.X+x, b.Min.Y+y).RGBA()
-				white := 0xffff - a
-				dst[3*x], dst[3*x+1], dst[3*x+2] = uint8((r+white)>>8), uint8((g+white)>>8), uint8((bl+white)>>8)
-			}
+		return onWhite(w, b.Min, func(x, y int) color.RGBA64 { return rgba64(src.At(x, y).RGBA()) })
+	}
+}
+
+func rgba64(r, g, b, a uint32) color.RGBA64 {
+	return color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)}
+}
+
+// onWhite legt vormultiplizierte Farben auf Weiß.
+func onWhite(w int, origin image.Point, at func(x, y int) color.RGBA64) rowReader {
+	return func(y int, dst []uint8) {
+		for x := range w {
+			c := at(origin.X+x, origin.Y+y)
+			white := 0xffff - uint32(c.A)
+			dst[3*x], dst[3*x+1], dst[3*x+2] = uint8((uint32(c.R)+white)>>8), uint8((uint32(c.G)+white)>>8), uint8((uint32(c.B)+white)>>8)
 		}
 	}
 }

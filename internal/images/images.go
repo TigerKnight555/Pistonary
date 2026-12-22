@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"sync"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
@@ -20,7 +21,7 @@ const (
 	// maxDecodeBytes begrenzt den Speicher, den das Dekodieren braucht. Der
 	// Container hat 128 MB; progressive JPEGs und PNGs brauchen je Pixel ein
 	// Vielfaches eines normalen Fotos.
-	maxDecodeBytes = 80 << 20
+	maxDecodeBytes = 64 << 20
 	quality        = 82
 )
 
@@ -40,35 +41,14 @@ func Process(data []byte) ([]byte, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "jpeg" && format != "png") {
-		if format == "" && !looksSupported(data) {
-			return nil, errFormat
-		}
-		return nil, errBroken
-	}
-	pixels := int64(cfg.Width) * int64(cfg.Height)
-	if pixels <= 0 {
-		return nil, errBroken
-	}
-	if cfg.Width > maxPixels || cfg.Height > maxPixels || pixels > maxPixels {
-		return nil, errPixels
-	}
-
-	orientation := 1
-	var need int64
-	var decode = png.Decode
-	if format == "jpeg" {
-		info := scanJPEG(data)
-		orientation = info.orientation
-		need = info.decodeBytes(pixels)
-		decode = jpeg.Decode
-	} else {
-		need = pngDecodeBytes(data, cfg.ColorModel, pixels)
+	need, head, err := inspect(data)
+	if err != nil {
+		return nil, err
 	}
 	if need > maxDecodeBytes {
 		return nil, errPixels
 	}
+	orientation, decode := head.orientation, head.decode
 	src, err := decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, errBroken
@@ -90,6 +70,35 @@ func Process(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+type header struct {
+	orientation int
+	decode      func(io.Reader) (image.Image, error)
+}
+
+// inspect prüft Format und Maße und schätzt nur aus den Kopfdaten, wie viel
+// Speicher das Dekodieren höchstens belegt.
+func inspect(data []byte) (int64, header, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") {
+		if format == "" && !looksSupported(data) {
+			return 0, header{}, errFormat
+		}
+		return 0, header{}, errBroken
+	}
+	w, h := int64(cfg.Width), int64(cfg.Height)
+	if w <= 0 || h <= 0 {
+		return 0, header{}, errBroken
+	}
+	if w > maxPixels || h > maxPixels || w*h > maxPixels {
+		return 0, header{}, errPixels
+	}
+	if format == "jpeg" {
+		info := scanJPEG(data)
+		return info.decodeBytes(data, w, h), header{info.orientation, jpeg.Decode}, nil
+	}
+	return pngDecodeBytes(data, w, h), header{1, png.Decode}, nil
 }
 
 func looksSupported(data []byte) bool {
