@@ -6,9 +6,9 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 const (
@@ -159,11 +159,6 @@ func badKm(p *float64) bool {
 	return p != nil && (math.IsNaN(*p) || math.IsInf(*p, 0) || *p < 0)
 }
 
-func validDate(s string) bool {
-	_, err := time.Parse(time.DateOnly, s)
-	return err == nil
-}
-
 // normalize prüft den Termin; types sind die für das Fahrzeug erlaubten Arten.
 func (in *VisitInput) normalize(types map[int64]Type) error {
 	in.Date = strings.TrimSpace(in.Date)
@@ -173,9 +168,10 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 	if in.PerformedBy == "" {
 		in.PerformedBy = "self"
 	}
+	if err := dates.Check("Das Datum", in.Date, dates.NextYear); err != nil {
+		return err
+	}
 	switch {
-	case !validDate(in.Date):
-		return apperr.Invalid("Das Datum muss im Format JJJJ-MM-TT angegeben werden.")
 	case badKm(in.MileageKm):
 		return apperr.Invalid("Der Kilometerstand darf nicht negativ sein.")
 	case in.PerformedBy != "self" && in.PerformedBy != "shop":
@@ -215,6 +211,11 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 		if it.DueDate != nil && *it.DueDate == "" {
 			it.DueDate = nil
 		}
+		if it.DueDate != nil {
+			if err := dates.Check("Das Fälligkeitsdatum", *it.DueDate, dates.Due); err != nil {
+				return err
+			}
+		}
 		if standard(KeyOther) && it.Title == "" {
 			return apperr.Invalid("Bitte für „Sonstiges“ eine Bezeichnung angeben.")
 		}
@@ -228,8 +229,6 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 			return apperr.Invalid("Unbekannte Reifensaison.")
 		case it.OilLiters != nil && (!(*it.OilLiters > 0) || math.IsInf(*it.OilLiters, 0)):
 			return apperr.Invalid("Die Ölmenge muss größer als 0 sein.")
-		case it.DueDate != nil && !validDate(*it.DueDate):
-			return apperr.Invalid("Das Fälligkeitsdatum muss im Format JJJJ-MM-TT angegeben werden.")
 		case badKm(it.DueKm):
 			return apperr.Invalid("Die km-Fälligkeit darf nicht negativ sein.")
 		}

@@ -3,6 +3,8 @@
   import { api } from '../../lib/api.js';
   import { num, eur, fdate, parseDecimal, odoToKm } from '../../lib/format.js';
   import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, OILS } from '../../lib/maint.js';
+  import { readingHint, toReadings } from '../../lib/refuel.js';
+  import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
   import VisitPosition from './VisitPosition.svelte';
 
@@ -26,6 +28,12 @@
   const partNames = $derived([...new Set(overview.visits.flatMap(v => v.parts.map(p => p.name)).filter(Boolean))]);
   const more = $derived(overview.types.map(e => e.type).filter(t => t.key === 'other' || !f.positions.some(p => p.typeId === t.id)));
   const hints = $derived(visitHints(toVisitInput(f, unit), today));
+  // Vergleichsstände für den km-Hinweis; die Termine stecken schon in overview.
+  const refuelings = resource(() => `/api/cars/${car.id}/refuelings`);
+  const events = resource(() => `/api/cars/${car.id}/events`);
+  const hint = $derived(readingHint(toVisitInput(f, unit), toReadings(refuelings.data, overview.visits, events.data), {
+    self: visit && { kind: 'visit', id: visit.id }, currentKm: overview.currentMileageKm || null, today, odoUnit: unit,
+  }));
   const total = $derived(totalCents(toVisitInput(f, unit)));
   const kmHint = $derived.by(() => {
     const v = parseDecimal(f.mileage);
@@ -95,6 +103,7 @@
       {#if kmHint}<span class="small muted">{kmHint}</span>{/if}
     </label>
   </div>
+  {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <div class="seg" role="group" aria-label="Durchgeführt von" style="align-self:flex-start">
     <button type="button" aria-pressed={f.performedBy === 'self'} onclick={() => (f.performedBy = 'self')}>Selbst gemacht</button>
     <button type="button" aria-pressed={f.performedBy === 'shop'} onclick={() => (f.performedBy = 'shop')}>Werkstatt</button>

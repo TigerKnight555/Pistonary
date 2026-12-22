@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recalc, toRefuelInput, validateRefuel, refuelToForm, refuelHint } from './refuel.js';
+import { recalc, toRefuelInput, validateRefuel, refuelToForm, refuelHint, readingHint, toReadings } from './refuel.js';
 
 test('recalc: Gesamtpreis aus Liter und Literpreis', () => {
   const f = { liters: '40', ppl: '1,5', total: '' };
@@ -47,4 +47,46 @@ test('refuelHint: doppelt, kleiner als vorher, größer als später', () => {
   assert.equal(h('2026-01-01', 1000, 1), '');
   assert.equal(h('', 1000), '');
   assert.equal(h('2026-01-15', null), '');
+});
+
+const readings = toReadings(
+  [{ id: 1, date: '2026-01-01', mileageKm: 1000 }],
+  [{ id: 1, date: '2026-03-01', mileageKm: 3000 }],
+  [{ id: 1, date: '2026-02-01', mileageKm: 2000 }, { id: 2, date: '2026-02-02', mileageKm: null }],
+);
+const hintFor = (date, mileageKm, opts = {}) =>
+  readingHint({ date, mileageKm }, readings, { today: '2026-12-22', currentKm: 3000, ...opts });
+
+test('toReadings: nur Einträge mit Tachostand', () => {
+  assert.deepEqual(readings.map(r => `${r.kind}:${r.id}`), ['refueling:1', 'visit:1', 'event:1']);
+});
+
+test('readingHint: Nachbarn aus allen Quellen', () => {
+  assert.match(hintFor('2026-02-15', 1500), /Kleiner als beim Ereignis am 01\.02\.2026 \(2\.000 km\)/);
+  assert.match(hintFor('2026-02-15', 3500), /Größer als beim späteren Werkstatttermin am 01\.03\.2026/);
+  assert.match(hintFor('2025-12-01', 1200), /Größer als bei der späteren Tankung am 01\.01\.2026/);
+  assert.equal(hintFor('2026-02-15', 2500), '');
+  assert.equal(hintFor('2026-02-01', 1999), '');
+  assert.equal(hintFor('', 1), '');
+  assert.equal(hintFor('2026-02-15', null), '');
+});
+
+test('readingHint: aktueller Stand nur für neue Einträge ab heute', () => {
+  const opts = { currentKm: 8000 };
+  assert.match(hintFor('2026-12-22', 5000, opts), /Kleiner als der aktuelle Stand \(8\.000 km\)/);
+  assert.equal(hintFor('2026-12-22', 8000, opts), '');
+  assert.equal(hintFor('2026-12-22', 5000, { ...opts, self: { kind: 'event', id: 9 } }), '');
+  assert.equal(hintFor('2026-12-22', 8000, { currentKm: null }), '');
+});
+
+test('readingHint: unplausibler Sprung', () => {
+  assert.match(hintFor('2026-03-03', 30000, { currentKm: null }), /großer Sprung.*\+27\.000 km/);
+  assert.equal(hintFor('2026-09-01', 30000, { currentKm: null }), '');
+  // Ohne früheren Eintrag zählt für heute der aktuelle Stand.
+  assert.match(readingHint({ date: '2026-12-22', mileageKm: 150000 }, [], { today: '2026-12-22', currentKm: 15000 }), /Sprung/);
+});
+
+test('readingHint: der bearbeitete Eintrag zählt nicht, Meilen-Anzeige', () => {
+  assert.equal(hintFor('2026-02-01', 1500, { self: { kind: 'event', id: 1 } }), '');
+  assert.match(hintFor('2026-02-15', 1500, { odoUnit: 'mi' }), /1\.243 mi/);
 });

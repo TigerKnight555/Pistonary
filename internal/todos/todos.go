@@ -4,9 +4,9 @@ package todos
 
 import (
 	"strings"
-	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
 // Input sind die vom Benutzer änderbaren Felder.
@@ -43,9 +43,7 @@ func (in *Input) Normalize() error {
 		return apperr.Invalid("Die Notiz darf höchstens 2000 Zeichen lang sein.")
 	}
 	if in.Until != nil {
-		if _, err := time.Parse(time.DateOnly, *in.Until); err != nil {
-			return apperr.Invalid("Das Datum muss im Format JJJJ-MM-TT angegeben werden.")
-		}
+		return dates.Check("Das Datum", *in.Until, dates.Due)
 	}
 	return nil
 }

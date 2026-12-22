@@ -7,6 +7,7 @@
   import RefuelDialog from '../RefuelDialog.svelte';
   import VisitDialog from '../maint/VisitDialog.svelte';
   import TodoDialog from './TodoDialog.svelte';
+  import EntryDialog from '../kosten/EntryDialog.svelte';
 
   // Wird je Anforderung neu aufgebaut.
   let { request } = $props();
@@ -16,6 +17,8 @@
     refuel: `/api/cars/${carId}/refuelings`,
     visit: `/api/cars/${carId}/maintenance`,
     todo: '/api/maintenance/types',
+    event: `/api/cars/${carId}/events`,
+    expense: `/api/cars/${carId}/expenses`,
   };
 
   let car = $state(null);
@@ -55,6 +58,8 @@
         <button type="button" class="btn primary" onclick={() => quick.open({ kind: 'refuel', carId: menuCarId })}>Tankung</button>
         <button type="button" class="btn" onclick={() => quick.open({ kind: 'visit', carId: menuCarId })}>Wartung</button>
         <button type="button" class="btn" onclick={() => quick.open({ kind: 'todo', carId: menuCarId })}>Vormerkung</button>
+        <button type="button" class="btn" onclick={() => quick.open({ kind: 'event', carId: menuCarId })}>Ereignis</button>
+        <button type="button" class="btn" onclick={() => quick.open({ kind: 'expense', carId: menuCarId })}>Sonstige Kosten</button>
       </div>
     {/if}
     {#snippet actions()}
@@ -66,6 +71,8 @@
     <RefuelDialog {car} refuel={null} refuelings={data} onsaved={quick.saved} onclose={close} />
   {:else if kind === 'visit'}
     <VisitDialog {car} overview={data} visit={null} {preTypeId} {todo} onsaved={quick.saved} onclose={close} />
+  {:else if kind === 'event' || kind === 'expense'}
+    <EntryDialog {car} {kind} item={null} others={kind === 'expense' ? data : []} onsaved={quick.saved} onclose={close} />
   {:else}
     <TodoDialog {car} {todo} types={data} onsaved={quick.saved} onclose={close} />
   {/if}

@@ -76,6 +76,8 @@ export function costParts(c) {
   return [
     ['Kraftstoff', c.fuelCents, 'var(--brand)'],
     ['Wartung', c.maintenanceCents, 'var(--brand-2)'],
+    ['Ereignisse', c.eventsCents, 'var(--brand-3)'],
+    ['Sonstige Kosten', c.expensesCents, 'var(--warn)'],
     ['Fixkosten (Steuer, Versicherung)', c.fixedCents, 'var(--muted)'],
   ]
     .filter(([, cents]) => cents > 0)

@@ -53,6 +53,34 @@ type Overview struct {
 	TotalCents       int64        `json:"totalCents"`
 }
 
+// Readings liefert alle datierten km-Stände eines Fahrzeugs (Tankungen,
+// Werkstatttermine, Ereignisse) und dazu die Tankungen mit Datum und km. Die
+// einzige Quelle für den aktuellen Stand (CurrentMileage).
+func (s *Store) Readings(ctx context.Context, userID, carID int64) ([]Point, []fuel.Refueling, error) {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
+		return nil, nil, err
+	}
+	return s.readings(ctx, carID)
+}
+
+func (s *Store) readings(ctx context.Context, carID int64) ([]Point, []fuel.Refueling, error) {
+	var points []Point
+	var refuelings []fuel.Refueling
+	err := query(ctx, s.db, func(r *sql.Rows) error {
+		var p Point
+		var isFuel bool
+		err := r.Scan(&p.Date, &p.MileageKm, &isFuel)
+		points = append(points, p)
+		if isFuel && p.MileageKm != nil {
+			refuelings = append(refuelings, fuel.Refueling{Input: fuel.Input{Date: p.Date, MileageKm: *p.MileageKm}})
+		}
+		return err
+	}, `SELECT date, mileage_km, 1 FROM refuelings WHERE car_id = ?1
+		UNION ALL SELECT date, mileage_km, 0 FROM visits WHERE car_id = ?1
+		UNION ALL SELECT date, mileage_km, 0 FROM events WHERE car_id = ?1 AND mileage_km IS NOT NULL`, carID)
+	return points, refuelings, err
+}
+
 // Overview berechnet den Wartungsstand eines Fahrzeugs.
 func (s *Store) Overview(ctx context.Context, userID, carID int64, today string) (Overview, error) {
 	car, err := s.cars.Get(ctx, userID, carID)
@@ -79,17 +107,7 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 	if err != nil {
 		return Overview{}, err
 	}
-	var points []Point
-	var refuelings []fuel.Refueling
-	err = query(ctx, s.db, func(r *sql.Rows) error {
-		var p Point
-		err := r.Scan(&p.Date, &p.MileageKm)
-		points = append(points, p)
-		if p.MileageKm != nil {
-			refuelings = append(refuelings, fuel.Refueling{Input: fuel.Input{Date: p.Date, MileageKm: *p.MileageKm}})
-		}
-		return err
-	}, `SELECT date, mileage_km FROM refuelings WHERE car_id = ?`, carID)
+	points, refuelings, err := s.readings(ctx, carID)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -97,7 +115,6 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 	out := Overview{Types: []TypeStatus{}, Visits: visits, KmPerDay: fuel.KmPerDay(refuelings, today)}
 	records := map[int64][]Record{}
 	for _, v := range visits {
-		points = append(points, Point{Date: v.Date, MileageKm: v.MileageKm})
 		out.TotalCents += v.TotalCents
 		for _, it := range v.Items {
 			season := ""

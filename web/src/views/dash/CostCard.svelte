@@ -1,11 +1,11 @@
 <script>
-  import { eur, num } from '../../lib/format.js';
-  import { PERIODS, costParts, perDistanceText } from '../../lib/dashboard.js';
+  import { eur } from '../../lib/format.js';
+  import { PERIODS, perDistanceText } from '../../lib/dashboard.js';
+  import CostBreakdown from '../../components/CostBreakdown.svelte';
 
   let { car, costs, error, months = $bindable() } = $props();
 
   let open = $state(false);
-  const parts = $derived(costs ? costParts(costs) : []);
   const perDistance = $derived(perDistanceText(costs?.per100KmCents, car.odoUnit));
 </script>
 
@@ -15,40 +15,14 @@
       <div class="label">Gesamtkosten · {PERIODS[months]}</div>
       <h3 class="num" style="font-size:1.5rem">{costs ? eur(costs.totalCents) : '–'}</h3>
       {#if costs}
-        <div class="small muted">Ø {eur(costs.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance} (ohne Fixkosten)` : ''}</div>
+        <div class="small muted">Ø {eur(costs.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance} (Sprit, Wartung und Ereignisse von der ersten bis zur letzten Tankung)` : ''}</div>
       {/if}
     </div>
     <span class="chev" aria-hidden="true">▾</span>
   </summary>
   <div style="margin-top:12px">
-    <label class="f" style="max-width:220px">
-      <span>Zeitraum</span>
-      <select value={months} onchange={e => (months = Number(e.currentTarget.value))}>
-        {#each Object.entries(PERIODS) as [v, l]}<option value={Number(v)}>{l}</option>{/each}
-      </select>
-    </label>
-    {#if error}<div class="errline">{error}</div>{/if}
-    {#if !costs}
-      {#if !error}<p class="muted">Wird geladen …</p>{/if}
-    {:else}
-      {#if parts.length}
-        <div class="bars" role="img" aria-label="Kostenverteilung">
-          {#each parts as p (p.label)}<span style="width:{p.share}%;background:{p.color}"></span>{/each}
-        </div>
-        <div class="legend">
-          {#each parts as p (p.label)}
-            <span><i class="sw" style="background:{p.color}"></i>{p.label}</span>
-            <span class="num">{eur(p.cents)}</span>
-            <span class="num muted small">{num(p.share)} % · Ø {eur(p.perMonthCents)}/Mon.</span>
-          {/each}
-        </div>
-      {:else}
-        <p class="muted">Keine Kosten in diesem Zeitraum.</p>
-      {/if}
-      <p class="small muted" style="margin-top:8px">
-        Berechnet über {costs.months} {costs.months === 1 ? 'Monat' : 'Monate'}. Fixkosten werden anteilig pro Monat gerechnet.
-      </p>
-    {/if}
+    <CostBreakdown {costs} {error} bind:months />
+    <p style="margin:10px 0 0"><a class="btn" href="#/kosten/{car.id}">Alle Kosten ansehen</a></p>
   </div>
 </details>
 <!-- Ein geschlossenes Widget zeigt Ladefehler sonst nicht an. -->

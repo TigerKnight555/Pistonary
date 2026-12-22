@@ -74,10 +74,60 @@ export function refuelHint({ date, mileageKm }, refuelings, editId = null, odoUn
     .sort((a, b) => a.date.localeCompare(b.date) || a.mileageKm - b.mileageKm);
   const same = r => Math.abs(r.mileageKm - mileageKm) < 0.5;
   if (others.some(r => r.date === date && same(r))) return 'Achtung: Eine Tankung mit diesem Datum und Kilometerstand gibt es schon.';
-  const dist = km => `${num(odoUnit === 'mi' ? km / MI : km, 0)} ${odoUnit === 'mi' ? 'mi' : 'km'}`;
   const prev = others.filter(r => r.date <= date && !same(r)).pop();
   const next = others.find(r => r.date > date);
-  if (prev && mileageKm < prev.mileageKm) return `Hinweis: Kleiner als bei der Tankung am ${fdate(prev.date)} (${dist(prev.mileageKm)}).`;
-  if (next && mileageKm > next.mileageKm) return `Hinweis: Größer als bei der späteren Tankung am ${fdate(next.date)} (${dist(next.mileageKm)}).`;
+  return neighbourHint(mileageKm, prev, next, odoUnit);
+}
+
+const distText = (km, odoUnit) => `${num(odoUnit === 'mi' ? km / MI : km, 0)} ${odoUnit === 'mi' ? 'mi' : 'km'}`;
+
+// Art eines km-Stands, wie sie nach "als" bzw. "als … späteren" steht.
+const KINDS = {
+  refueling: ['bei der', 'Tankung'],
+  visit: ['beim', 'Werkstatttermin'],
+  event: ['beim', 'Ereignis'],
+};
+
+// Vergleich mit dem Stand davor (prev) und danach (next).
+function neighbourHint(mileageKm, prev, next, odoUnit) {
+  const text = (r, adjective) => {
+    const [article, noun] = KINDS[r.kind ?? 'refueling'];
+    const word = adjective ? `${article === 'beim' ? 'späteren' : adjective} ` : '';
+    return `${article} ${word}${noun} am ${fdate(r.date)} (${distText(r.mileageKm, odoUnit)}).`;
+  };
+  if (prev && mileageKm < prev.mileageKm) return `Hinweis: Kleiner als ${text(prev)}`;
+  if (next && mileageKm > next.mileageKm) return `Hinweis: Größer als ${text(next, 'späteren')}`;
+  return '';
+}
+
+// Alle datierten km-Stände aus Tankungen, Werkstattterminen und Ereignissen.
+export const toReadings = (refuelings, visits, events) =>
+  [['refueling', refuelings], ['visit', visits], ['event', events]].flatMap(([kind, rows]) =>
+    (rows ?? []).filter(r => r.mileageKm != null).map(r => ({ kind, id: r.id, date: r.date, mileageKm: r.mileageKm })));
+
+// Mehr als 2000 km Sockel plus 1000 km je Tag ist eher ein Tippfehler.
+const implausible = (km, days) => km > 2000 + 1000 * Math.max(1, days);
+
+// Nicht blockierender Hinweis für Ereignisse und Werkstatttermine; '' = plausibel.
+// self = der bearbeitete Eintrag {kind, id}, currentKm = aktueller Stand des Fahrzeugs.
+export function readingHint({ date, mileageKm }, readings, { self = null, currentKm = null, today = '', odoUnit = 'km' } = {}) {
+  if (!date || mileageKm == null) return '';
+  const others = readings
+    .filter(r => !(self && r.kind === self.kind && r.id === self.id))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.mileageKm - b.mileageKm);
+  // Am selben Tag ist die Reihenfolge unbekannt, das zählt nicht als Widerspruch.
+  const prev = others.filter(r => r.date < date).pop();
+  const next = others.find(r => r.date > date);
+  const hint = neighbourHint(mileageKm, prev, next, odoUnit);
+  if (hint) return hint;
+  const isNew = !self && date >= today;
+  if (isNew && currentKm != null && mileageKm < currentKm - 0.5) {
+    return `Hinweis: Kleiner als der aktuelle Stand (${distText(currentKm, odoUnit)}).`;
+  }
+  const base = others.filter(r => r.date <= date).pop()
+    ?? (date >= today && currentKm != null ? { date, mileageKm: currentKm } : null);
+  if (base && implausible(mileageKm - base.mileageKm, (Date.parse(date) - Date.parse(base.date)) / 864e5)) {
+    return `Hinweis: Ungewöhnlich großer Sprung (+${distText(mileageKm - base.mileageKm, odoUnit)}). Bitte den Tachostand prüfen.`;
+  }
   return '';
 }
