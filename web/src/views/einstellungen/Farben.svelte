@@ -46,7 +46,7 @@
     {#each FIELDS as [k, l]}
       <label class="f">
         <span>{l}</span>
-        <input type="color" value={colors[k]} style="height:42px;padding:3px;width:100%"
+        <input type="color" value={colors[k]}
           onchange={e => save({ colors: { ...colors, [k]: e.currentTarget.value }, autoColor: false })}>
       </label>
     {/each}
