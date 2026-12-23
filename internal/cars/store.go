@@ -84,6 +84,7 @@ func (s *Store) List(ctx context.Context, userID int64) ([]Car, error) {
 		if err != nil {
 			return nil, err
 		}
+		c.VinData = nil // nur beim einzelnen Fahrzeug
 		out = append(out, c)
 	}
 	return out, rows.Err()

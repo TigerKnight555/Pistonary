@@ -127,13 +127,7 @@ func (s *Store) SaveTire(ctx context.Context, userID, carID, id int64, in TireIn
 	if err := in.normalize(today); err != nil {
 		return TireSet{}, err
 	}
-	id, err = s.write(ctx, id,
-		`INSERT INTO tire_sets(name, season, size, brand, dot, tread_mm, tread_date, storage, km_before, notes, car_id)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		`UPDATE tire_sets SET name = ?, season = ?, size = ?, brand = ?, dot = ?, tread_mm = ?, tread_date = ?,
-		storage = ?, km_before = ?, notes = ? WHERE id = ?`,
-		[]any{in.Name, in.Season, in.Size, in.Brand, in.DOT, in.TreadMM, in.TreadDate, in.Storage, in.KmBefore, in.Notes},
-		carID)
+	id, err = s.writeTire(ctx, carID, id, in)
 	if err != nil {
 		return TireSet{}, err
 	}
@@ -146,6 +140,35 @@ func (s *Store) SaveTire(ctx context.Context, userID, carID, id int64, in TireIn
 		return TireSet{}, apperr.ErrNotFound
 	}
 	return o.Sets[i], nil
+}
+
+// writeTire speichert den Satz; eine korrigierte Saison gilt in derselben
+// Transaktion auch für seine Reifenwechsel.
+func (s *Store) writeTire(ctx context.Context, carID, id int64, in TireInput) (int64, error) {
+	args := []any{in.Name, in.Season, in.Size, in.Brand, in.DOT, in.TreadMM, in.TreadDate, in.Storage, in.KmBefore, in.Notes}
+	if id == 0 {
+		res, err := s.db.ExecContext(ctx, `INSERT INTO tire_sets(name, season, size, brand, dot, tread_mm, tread_date,
+			storage, km_before, notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, carID)...)
+		if err != nil {
+			return 0, err
+		}
+		return res.LastInsertId()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE tire_sets SET name = ?, season = ?, size = ?, brand = ?, dot = ?,
+		tread_mm = ?, tread_date = ?, storage = ?, km_before = ?, notes = ? WHERE id = ?`, append(args, id)...); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE visit_items SET tire_season = ? WHERE tire_set_id = ?
+		AND type_id IN (SELECT id FROM maintenance_types WHERE key = ? AND user_id IS NULL)`,
+		in.Season, id, maint.KeyTireChange); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
 // DeleteTire entfernt den Satz; die Reifenwechsel behalten ihre Saison.

@@ -106,6 +106,18 @@ func TestGarageExtrasFlow(t *testing.T) {
 	if *overview.MountedID != winter.ID || *overview.SuggestedID != summer.ID || km[summer.ID] != 5000 || km[winter.ID] != 3000 {
 		t.Fatalf("Übersicht: %+v %v", overview, km)
 	}
+	// Korrigierte Saison eines Satzes zieht bei seinen Reifenwechseln mit.
+	setPath := fmt.Sprintf("/api/tires/%d", winter.ID)
+	var fixed struct{ Visits []visit }
+	for _, season := range []string{"allseason", "winter"} {
+		call("PUT", setPath, obj{"name": "Winter", "season": season}, a, 200, nil)
+		call("GET", base+"/maintenance", nil, a, 200, &fixed)
+		for _, v := range fixed.Visits {
+			if v.ID == second.ID && *v.Items[0].TireSeason != season {
+				t.Fatalf("Saison %s: %+v", season, v.Items[0])
+			}
+		}
+	}
 	call("DELETE", fmt.Sprintf("/api/tires/%d", winter.ID), obj{}, a, 204, nil)
 	var maintenance struct{ Visits []visit }
 	call("GET", base+"/maintenance", nil, a, 200, &maintenance)
@@ -162,7 +174,7 @@ func TestGarageExtrasFlow(t *testing.T) {
 
 func TestVINLookupAndCarFieldsSurviveOldClients(t *testing.T) {
 	var requests []string
-	answer := `{"Results":[{"Make":"TOYOTA","ModelYear":"1991","EngineHP":"135","Trim":"","Note":"Not Applicable"}]}`
+	answer := `{"Results":[{"Make":"TOYOTA","ModelYear":"1991","EngineHP":"135","Trim":"","Note":"Not Applicable","Unbenutzt":"x","ErrorText":"` + strings.Repeat("ä", 500) + `"}]}`
 	nhtsa := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.URL.String())
 		if strings.HasPrefix(answer, "!") {
@@ -200,8 +212,13 @@ func TestVINLookupAndCarFieldsSurviveOldClients(t *testing.T) {
 	if requests[0] != "/api/vehicles/DecodeVinValues/JT2ST87F5M0012345?format=json&modelyear=1991" {
 		t.Fatalf("Adresse: %s", requests[0])
 	}
-	if len(c.VinData) != 3 || c.VinData["EngineHP"] != "135" || c.VinFetchedAt == nil {
+	if len(c.VinData) != 4 || len([]rune(c.VinData["ErrorText"])) != 200 || c.VinData["EngineHP"] != "135" || c.VinFetchedAt == nil {
 		t.Fatalf("Daten: %+v", c)
+	}
+	var all []car
+	call("GET", "/api/cars", nil, a, 200, &all)
+	if len(all) != 1 || all[0].VinData != nil || all[0].VinFetchedAt == nil {
+		t.Fatalf("Liste: %+v", all)
 	}
 	// Älterer Client: fehlende Schlüssel erhalten den Stand.
 	call("PUT", path, obj{"manufacturer": "Toyota", "model": "Celica"}, a, 200, &c)

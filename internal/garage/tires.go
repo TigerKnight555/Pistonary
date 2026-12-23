@@ -51,6 +51,8 @@ type TireOverview struct {
 	Sets        []TireSet `json:"sets"`
 	MountedID   *int64    `json:"mountedId"`
 	SuggestedID *int64    `json:"suggestedId"` // beim nächsten Wechsel zu montieren
+	// LastChangeDate: für Termine davor wird nichts vorgeschlagen.
+	LastChangeDate *string `json:"lastChangeDate"`
 }
 
 func tooLong(max int, values ...string) bool {
@@ -82,7 +84,7 @@ func (in *TireInput) normalize(today string) error {
 	}
 	if in.DOT != "" {
 		made, ok := dotDate(in.DOT)
-		if !ok || made.Format(time.DateOnly) > today {
+		if !pre2000(in.DOT) && (!ok || made.Format(time.DateOnly) > today) {
 			return apperr.Invalid("DOT bitte als vier Ziffern aus Woche und Jahr angeben, z. B. 2319.")
 		}
 	}
@@ -90,6 +92,15 @@ func (in *TireInput) normalize(today string) error {
 		return dates.Check("Das Messdatum", *in.TreadDate, dates.NextYear)
 	}
 	return nil
+}
+
+// pre2000: dreistellige DOT (WWJ) gab es bis 1999; das Jahrzehnt ist nicht erkennbar.
+func pre2000(dot string) bool {
+	if len(dot) != 3 || strings.Trim(dot, "0123456789") != "" {
+		return false
+	}
+	week, _ := strconv.Atoi(dot[:2])
+	return week >= 1 && week <= 53
 }
 
 // dotDate ist der Beginn der Herstellwoche aus WWJJ (ab 2000).
@@ -113,15 +124,20 @@ func german(v float64) string {
 func warnings(t TireInput, age *float64) []Warning {
 	out := []Warning{}
 	add := func(level, format string, a ...any) { out = append(out, Warning{level, fmt.Sprintf(format, a...)}) }
+	if pre2000(t.DOT) {
+		add("overdue", "Reifen laut DOT %s von vor 2000, bitte ersetzen", t.DOT)
+	}
 	if age != nil {
 		text := "Reifen sind laut DOT %s Jahre alt (ab Herstellung)"
-		switch a := *age; {
+		a := *age
+		shown := german(math.Floor(a*10) / 10)
+		switch {
 		case a >= 10:
-			add("overdue", text+", bitte ersetzen", german(a))
+			add("overdue", text+", bitte ersetzen", shown)
 		case a >= 8:
-			add("overdue", text+", Austausch empfohlen", german(a))
+			add("overdue", text+", Austausch empfohlen", shown)
 		case a >= 6:
-			add("soon", text+", Gummi wird hart", german(a))
+			add("soon", text+", Gummi wird hart", shown)
 		}
 	}
 	if t.TreadMM != nil {
@@ -147,12 +163,28 @@ type change struct {
 	season  string
 }
 
-// tireChanges liefert die Reifenwechsel, älteste zuerst.
-func tireChanges(visits []maint.Visit) []change {
+// compareChange ordnet nach Datum, dann km-Stand, dann Termin.
+func compareChange(a, b change) int {
+	if c := cmp.Compare(a.date, b.date); c != 0 {
+		return c
+	}
+	if a.km != nil && b.km != nil {
+		if c := cmp.Compare(*a.km, *b.km); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(a.visitID, b.visitID)
+}
+
+// tireEvents liefert die Positionen der Art key bis heute, älteste zuerst.
+func tireEvents(visits []maint.Visit, key, today string) []change {
 	var out []change
 	for _, v := range visits {
+		if v.Date > today {
+			continue
+		}
 		for _, it := range v.Items {
-			if it.TypeKey != maint.KeyTireChange {
+			if it.TypeKey != key {
 				continue
 			}
 			c := change{visitID: v.ID, date: v.Date, km: v.MileageKm, setID: it.TireSetID.ID}
@@ -162,53 +194,63 @@ func tireChanges(visits []maint.Visit) []change {
 			out = append(out, c)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b change) int {
-		if c := cmp.Compare(a.date, b.date); c != 0 {
-			return c
-		}
-		if a.km != nil && b.km != nil {
-			if c := cmp.Compare(*a.km, *b.km); c != 0 {
-				return c
-			}
-		}
-		return cmp.Compare(a.visitID, b.visitID)
-	})
+	slices.SortStableFunc(out, compareChange)
 	return out
+}
+
+// mileage zählt die Laufleistung des Satzes. Ab seinem letzten Ersatz beginnt die
+// Zählung neu: die km davor und frühere Abschnitte gehören zu den alten Reifen.
+func mileage(t *TireSet, changes, replaced []change, currentKm float64) {
+	var reset *change
+	for i := range replaced {
+		if id := replaced[i].setID; id != nil && *id == t.ID {
+			reset = &replaced[i]
+		}
+	}
+	if reset == nil && t.KmBefore != nil {
+		t.Km = *t.KmBefore
+	}
+	for n, c := range changes {
+		if c.setID == nil || *c.setID != t.ID {
+			continue
+		}
+		start, end := c.km, &currentKm
+		if n+1 < len(changes) {
+			end = changes[n+1].km
+		}
+		if reset != nil && compareChange(c, *reset) < 0 {
+			if n+1 < len(changes) && compareChange(changes[n+1], *reset) <= 0 {
+				continue
+			}
+			start = reset.km
+		}
+		if start == nil || end == nil {
+			t.KmIncomplete = true
+			continue
+		}
+		t.Km += max(0, *end-*start)
+	}
 }
 
 // Derive ergänzt die berechneten Angaben. currentKm ist der aktuelle km-Stand,
 // today das heutige Datum.
 func Derive(sets []TireSet, visits []maint.Visit, currentKm float64, today string) TireOverview {
 	out := TireOverview{Sets: sets}
-	changes := tireChanges(visits)
+	changes := tireEvents(visits, maint.KeyTireChange, today)
+	replaced := tireEvents(visits, maint.KeyTireReplacement, today)
 	// Montiert ist der Satz des letzten Wechsels; ohne Zuordnung ist er unbekannt.
 	var mounted *int64
 	lastSeason := ""
 	if len(changes) > 0 {
 		last := changes[len(changes)-1]
 		mounted, lastSeason = last.setID, last.season
+		out.LastChangeDate = &last.date
 	}
 	now, _ := time.Parse(time.DateOnly, today)
 	for i := range sets {
 		t := &sets[i]
 		t.Mounted = mounted != nil && *mounted == t.ID
-		if t.KmBefore != nil {
-			t.Km = *t.KmBefore
-		}
-		for n, c := range changes {
-			if c.setID == nil || *c.setID != t.ID {
-				continue
-			}
-			end := &currentKm
-			if n+1 < len(changes) {
-				end = changes[n+1].km
-			}
-			if c.km == nil || end == nil {
-				t.KmIncomplete = true
-				continue
-			}
-			t.Km += max(0, *end-*c.km)
-		}
+		mileage(t, changes, replaced, currentKm)
 		if made, ok := dotDate(t.DOT); ok {
 			age := max(0, now.Sub(made).Hours()/24/365.25)
 			t.AgeYears = &age
@@ -216,6 +258,7 @@ func Derive(sets []TireSet, visits []maint.Visit, currentKm float64, today strin
 		t.Warnings = warnings(t.TireInput, t.AgeYears)
 		if t.Mounted {
 			out.MountedID = &t.ID
+			lastSeason = cmp.Or(lastSeason, t.Season)
 		}
 	}
 	out.SuggestedID = suggest(sets, lastSeason, now.Month())
@@ -223,7 +266,8 @@ func Derive(sets []TireSet, visits []maint.Visit, currentKm float64, today strin
 }
 
 // suggest wählt den nächsten Satz: nach Winter den Sommersatz und umgekehrt,
-// sonst nach Jahreszeit; nie den montierten.
+// sonst nach Jahreszeit; nie den montierten. Ohne Satz dieser Saison höchstens
+// einen Ganzjahressatz: ein falscher Vorschlag würde die Saison des Termins setzen.
 func suggest(sets []TireSet, lastSeason string, month time.Month) *int64 {
 	want := maint.SeasonSummer
 	switch {
@@ -240,7 +284,7 @@ func suggest(sets []TireSet, lastSeason string, month time.Month) *int64 {
 		if sets[i].Season == want {
 			return &sets[i].ID
 		}
-		if other == nil {
+		if other == nil && sets[i].Season == maint.SeasonAllSeason {
 			other = &sets[i].ID
 		}
 	}

@@ -18,7 +18,17 @@ const (
 	DefaultBaseURL = "https://vpic.nhtsa.dot.gov"
 	timeout        = 15 * time.Second
 	maxResponse    = 1 << 20
+	maxValue       = 200 // Zeichen je gespeichertem Wert
 )
+
+// keys sind die Felder, die die Oberfläche anzeigt oder übernimmt
+// (web/src/lib/vin.js); nur sie werden gespeichert.
+var keys = []string{
+	"Make", "Model", "Series", "Trim", "ModelYear", "BodyClass", "Doors", "EngineModel", "DisplacementL",
+	"DisplacementCC", "EngineCylinders", "EngineConfiguration", "ValveTrainDesign", "EngineHP",
+	"FuelTypePrimary", "OtherEngineInfo", "DriveType", "TransmissionStyle", "TransmissionSpeeds",
+	"PlantCompanyName", "PlantCity", "PlantCountry", "AirBagLocFront", "SeatBeltsAll", "GVWR", "ErrorText",
+}
 
 // Error ist eine für den Benutzer bestimmte Meldung zu einer gescheiterten Abfrage.
 type Error struct{ Msg string }
@@ -40,7 +50,7 @@ var httpClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// Decode liefert die nicht leeren Felder von DecodeVinValues. vin muss vorher
+// Decode liefert die benötigten, nicht leeren Felder von DecodeVinValues. vin muss vorher
 // geprüft sein; year 0 = unbekannt.
 func (c *Client) Decode(ctx context.Context, vin string, year int64) (map[string]string, error) {
 	base := c.BaseURL
@@ -81,9 +91,12 @@ func (c *Client) Decode(ctx context.Context, vin string, year int64) (map[string
 		return nil, errBadAnswer
 	}
 	out := map[string]string{}
-	for k, v := range answer.Results[0] {
-		s, ok := v.(string)
+	for _, k := range keys {
+		s, ok := answer.Results[0][k].(string)
 		if s = strings.TrimSpace(s); ok && s != "" && s != "Not Applicable" {
+			if r := []rune(s); len(r) > maxValue {
+				s = string(r[:maxValue])
+			}
 			out[k] = s
 		}
 	}
