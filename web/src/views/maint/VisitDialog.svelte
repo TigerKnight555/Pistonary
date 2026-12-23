@@ -27,6 +27,10 @@
   const shops = $derived([...new Set(overview.visits.map(v => v.shop).filter(Boolean))]);
   const partNames = $derived([...new Set(overview.visits.flatMap(v => v.parts.map(p => p.name)).filter(Boolean))]);
   const more = $derived(overview.types.map(e => e.type).filter(t => t.key === 'other' || !f.positions.some(p => p.typeId === t.id)));
+  const tires = resource(() => `/api/cars/${car.id}/tires`);
+  const sets = $derived(tires.data?.sets ?? []);
+  // Vorgeschlagen wird nur bei neuen Terminen.
+  const suggestedId = $derived(untrack(() => visit) ? null : (tires.data?.suggestedId ?? null));
   const hints = $derived(visitHints(toVisitInput(f, unit), today));
   // Vergleichsstände für den km-Hinweis; die Termine stecken schon in overview.
   const refuelings = resource(() => `/api/cars/${car.id}/refuelings`);
@@ -81,7 +85,7 @@
   }
 
   function save() {
-    const input = toVisitInput(f, unit);
+    const input = toVisitInput(f, unit, suggestedId);
     error = validateVisit(input);
     if (error) return;
     run(() => (visit ? api.put(`/api/visits/${visit.id}`, input) : api.post(`/api/cars/${car.id}/visits`, todo ? { ...input, todoId: todo.id } : input)));
@@ -124,7 +128,7 @@
   <div>
     <div class="label" style="margin-bottom:6px">Was wurde gemacht?</div>
     {#each f.positions as p, i (p.uid)}
-      <VisitPosition bind:pos={f.positions[i]} {unit} />
+      <VisitPosition bind:pos={f.positions[i]} {unit} {sets} {suggestedId} />
     {/each}
     <datalist id="oils">{#each OILS as o}<option value={o}></option>{/each}</datalist>
     <div class="row" style="margin-top:6px;align-items:flex-end">

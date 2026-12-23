@@ -11,6 +11,7 @@
   import StatusCard from './dash/StatusCard.svelte';
   import CostCard from './dash/CostCard.svelte';
   import RecentCard from './dash/RecentCard.svelte';
+  import TireCard from './dash/TireCard.svelte';
 
   let { user } = $props();
 
@@ -25,6 +26,7 @@
   const todos = resource(of(() => 'todos'));
   const costs = resource(of(() => `costs?months=${months}`));
   const refuelings = resource(of(() => 'refuelings'));
+  const tires = resource(of(() => 'tires'));
 
   const index = $derived(sel.cars.findIndex(c => c.id === sel.carId));
 </script>
@@ -58,6 +60,7 @@
       <div class="col">
         <NextCard {car} overview={overview.data} error={overview.error} {today} />
         <TodoCard {car} todos={todos.data} error={todos.error} {today} />
+        <TireCard {car} tires={tires.data} error={tires.error} />
       </div>
       <div class="col">
         <StatusCard {car} overview={overview.data} error={overview.error} />

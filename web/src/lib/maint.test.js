@@ -24,9 +24,9 @@ test('span und remainText', () => {
 const input = {
   date: '2026-01-02', mileageKm: 12345.678, performedBy: 'shop', shop: 'ATU', laborCents: 1999, invoice: 'R-1', notes: 'n',
   items: [
-    { typeId: 1, title: '', costCents: 2029, tireSeason: null, oilSpec: '5W-30', oilLiters: 4.5, oilNorm: 'VW 504 00', dueDate: '2027-01-02', dueKm: 27345.1, notes: 'x' },
-    { typeId: 9, title: 'Dichtung', costCents: null, tireSeason: null, oilSpec: '', oilLiters: null, oilNorm: '', dueDate: null, dueKm: null, notes: '' },
-    { typeId: 9, title: 'Schraube', costCents: 0, tireSeason: null, oilSpec: '', oilLiters: null, oilNorm: '', dueDate: null, dueKm: null, notes: '' },
+    { typeId: 1, title: '', costCents: 2029, tireSeason: null, tireSetId: null, oilSpec: '5W-30', oilLiters: 4.5, oilNorm: 'VW 504 00', dueDate: '2027-01-02', dueKm: 27345.1, notes: 'x' },
+    { typeId: 9, title: 'Dichtung', costCents: null, tireSeason: null, tireSetId: null, oilSpec: '', oilLiters: null, oilNorm: '', dueDate: null, dueKm: null, notes: '' },
+    { typeId: 9, title: 'Schraube', costCents: 0, tireSeason: null, tireSetId: null, oilSpec: '', oilLiters: null, oilNorm: '', dueDate: null, dueKm: null, notes: '' },
   ],
   parts: [{ name: 'Ölfilter', partNo: 'X1', priceCents: 557 }],
 };
