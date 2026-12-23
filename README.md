@@ -7,7 +7,7 @@ Die alte React/Express-Version liegt unter dem Tag `v1-legacy`.
 
 ## Stand
 
-Phase 1 von 10: Anmeldung und Fahrzeugverwaltung. Roadmap und Architektur:
+Alle Phasen der Roadmap sind umgesetzt. Roadmap und Architektur:
 [docs/specs/2026-11-28-remake-architektur.md](docs/specs/2026-11-28-remake-architektur.md).
 
 Unter einem Fahrzeug gibt es den Teilekatalog („Teile“) und die Einkaufsliste (auch auf dem Dashboard). An
@@ -193,10 +193,20 @@ Liegt nach einem Abbruch ein Ordner `/data/rettung-…`, enthält er Dateien, mi
 nicht gerechnet hat; er kann nach einem Blick hinein gelöscht werden. `/data/pistonary.lock` ist eine leere
 Sperrdatei und bleibt liegen.
 
+### Fahrzeuge teilen
+
+Auf der Fahrzeugseite unter „Teilen“ gibt der Besitzer die E-Mail eines registrierten Benutzers an (höchstens 20
+je Fahrzeug), etwa für ein Familienauto. Mitbenutzer sehen alles zu diesem Fahrzeug und dürfen Einträge
+erfassen, ändern und löschen. Stammdaten, Bild, FIN-Daten, Teilen und Löschen bleiben beim Besitzer. Er kann die
+Freigabe jederzeit entfernen, Mitbenutzer können sie selbst beenden; die Einträge bleiben beim Fahrzeug. Löscht
+der Besitzer sein Konto, ist das Fahrzeug auch für die anderen weg. Nach einer Wiederherstellung gelten die
+Freigaben des gesicherten Stands.
+
 ### Eigene Daten exportieren
 
 In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
-Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
+Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Enthalten sind die eigenen Fahrzeuge, nicht die
+mit einem geteilten. Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
 
 ### Einstellungen, Konto und Benutzer
 
