@@ -155,7 +155,7 @@ func (s *Service) copySecond(ctx context.Context, name string, keep int, mayPrun
 			} else {
 				log.Printf("Sicherung: zweites Ziel: %v", o.err)
 				if ctx.Err() == nil {
-					st.Error = publicError(o.err)
+					st.Error = secondError(o.err)
 				}
 			}
 			save()

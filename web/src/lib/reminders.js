@@ -1,5 +1,5 @@
 // Formularlogik der Discord-Erinnerungen (rein).
-export const reminderForm = s => ({ webhookUrl: '', maint: s.maint, todos: s.todos, tires: s.tires, time: s.time });
+export const reminderForm = s => ({ webhookUrl: '', maint: s.maint, todos: s.todos, tires: s.tires, backup: s.backup, time: s.time });
 
 export function validateReminder(f, configured) {
   if (!f.webhookUrl.trim() && !configured) return 'Bitte die Webhook-Adresse eintragen.';
