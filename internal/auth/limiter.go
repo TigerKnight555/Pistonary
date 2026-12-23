@@ -157,3 +157,9 @@ func (h *Handler) allow(w http.ResponseWriter, l *limiter, key string, max int) 
 	httpx.WriteError(w, http.StatusTooManyRequests, "Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.")
 	return false
 }
+
+// Limiter ist dieselbe Bremse für andere Pakete; der Nullwert ist bereit.
+type Limiter struct{ l limiter }
+
+// Take zählt den Versuch und meldet, ob er innerhalb von max liegt.
+func (l *Limiter) Take(key string, max int, now time.Time) bool { return l.l.take(key, max, now) }

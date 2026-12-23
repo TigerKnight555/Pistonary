@@ -15,7 +15,7 @@ type Handler struct {
 	Now   func() time.Time // nil = aktuelle Zeit; in Tests überschreibbar
 }
 
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	route := func(pattern string, f func(http.ResponseWriter, *http.Request) (int, any, error)) {
 		mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			status, body, err := f(w, r)
@@ -34,6 +34,7 @@ func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Han
 	route("PUT /api/maintenance/types/{id}", h.updateType)
 	route("DELETE /api/maintenance/types/{id}", h.deleteType)
 	route("GET /api/cars/{id}/maintenance", h.overview)
+	route("GET /api/cars/{id}/maintenance/types", h.carTypes)
 	route("PUT /api/cars/{id}/maintenance/settings/{typeId}", h.saveSetting)
 	route("PUT /api/cars/{id}/maintenance/tracked", h.setTracked)
 	route("POST /api/cars/{id}/visits", h.createVisit)
@@ -70,6 +71,15 @@ func (h *Handler) today() string {
 
 func (h *Handler) types(_ http.ResponseWriter, r *http.Request) (int, any, error) {
 	out, err := h.Store.Types(r.Context(), userID(r))
+	return http.StatusOK, out, err
+}
+
+func (h *Handler) carTypes(_ http.ResponseWriter, r *http.Request) (int, any, error) {
+	carID, err := pathID(r, "id")
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := h.Store.CarTypes(r.Context(), userID(r), carID)
 	return http.StatusOK, out, err
 }
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/auth"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
@@ -434,8 +435,12 @@ func (s *Store) restore(ctx context.Context, userID int64, snap *snapshot) error
 	defer tx.Rollback()
 	var owner int64
 	var created string
-	err = tx.QueryRowContext(ctx, `SELECT owner_id, created_at FROM cars WHERE id = ?`, snap.carID).Scan(&owner, &created)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (owner != userID || owner != snap.owner || created != snap.created) {
+	var access bool
+	// Wer den Zugriff inzwischen verloren hat, holt nichts mehr zurück.
+	err = tx.QueryRowContext(ctx, `SELECT owner_id, created_at, owner_id = ?1
+		OR EXISTS(SELECT 1 FROM car_shares WHERE car_id = cars.id AND user_id = ?1) FROM cars WHERE id = ?2`,
+		userID, snap.carID).Scan(&owner, &created, &access)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (!access || owner != snap.owner || created != snap.created) {
 		return errGone
 	}
 	if err != nil {
@@ -463,6 +468,10 @@ func (s *Store) restore(ctx context.Context, userID int64, snap *snapshot) error
 				}
 			}
 		}
+	}
+	// Das Zurückgeholte kann Arten ehemaliger Mitbenutzer verwenden.
+	if err := cars.AdoptTypes(ctx, tx, snap.carID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -506,7 +515,7 @@ func (s *Store) Wrap(require func(http.Handler) http.Handler) func(http.Handler)
 }
 
 // Routes registriert POST /api/undo/{token}.
-func (s *Store) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (s *Store) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	mux.Handle("POST /api/undo/{token}", require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, _ := auth.UserFrom(r.Context())
 		if err := s.Restore(r.Context(), u.ID, r.PathValue("token")); err != nil {

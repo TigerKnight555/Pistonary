@@ -21,13 +21,28 @@ const DeleteConfirm = "LÖSCHEN"
 
 var errWrongPassword = apperr.Invalid("Das aktuelle Passwort ist falsch.")
 
-func (h *Handler) accountRoutes(mux *http.ServeMux) {
+func (h *Handler) accountRoutes(mux httpx.Router) {
 	mux.Handle("PATCH /api/settings", h.Require(http.HandlerFunc(h.patchSettings)))
 	mux.Handle("PATCH /api/account", h.Require(http.HandlerFunc(h.patchAccount)))
 	// Auch mit vorläufigem Passwort erreichbar.
 	mux.Handle("PUT /api/account/password", h.session(http.HandlerFunc(h.changePassword)))
 	mux.Handle("POST /api/account/logout-others", h.Require(http.HandlerFunc(h.logoutOthers)))
 	mux.Handle("DELETE /api/account", h.Require(http.HandlerFunc(h.deleteAccount)))
+	mux.Handle("GET /api/account/sharing", h.Require(http.HandlerFunc(h.sharing)))
+}
+
+// sharing nennt für die Rückfrage vor dem Löschen, wie viele Personen die
+// eigenen Fahrzeuge mitbenutzen.
+func (h *Handler) sharing(w http.ResponseWriter, r *http.Request) {
+	u, _ := current(r)
+	var people int
+	err := h.Store.db.QueryRowContext(r.Context(), `SELECT COUNT(DISTINCT s.user_id) FROM car_shares s
+		JOIN cars c ON c.id = s.car_id WHERE c.owner_id = ?`, u.ID).Scan(&people)
+	if err != nil {
+		httpx.WriteAppError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]int{"people": people})
 }
 
 func current(r *http.Request) (User, string) {

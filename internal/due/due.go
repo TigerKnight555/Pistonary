@@ -1,4 +1,4 @@
-// Package due sammelt, was bei den Fahrzeugen eines Benutzers ansteht: die
+// Package due sammelt, was bei den eigenen und geteilten Fahrzeugen eines Benutzers ansteht: die
 // gemeinsame Grundlage für Discord-Erinnerungen und Kalender-Feed. Nichts wird
 // gespeichert, alles kommt aus den Berechnungen der Fachpakete.
 package due
@@ -6,10 +6,12 @@ package due
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/garage"
 	"github.com/TigerKnight555/Pistonary/internal/maint"
@@ -83,6 +85,9 @@ func (s *Source) Collect(ctx context.Context, userID int64, today string) ([]Ent
 		car := strconv.FormatInt(c.ID, 10)
 
 		ov, err := s.maint.Overview(ctx, userID, c.ID, today)
+		if errors.Is(err, apperr.ErrNotFound) {
+			continue // Freigabe oder Fahrzeug inzwischen weg
+		}
 		if err != nil {
 			return nil, err
 		}

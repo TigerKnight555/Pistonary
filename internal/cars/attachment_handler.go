@@ -9,7 +9,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/images"
 )
 
-func (h *Handler) attachmentRoutes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) attachmentRoutes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	route := func(pattern string, f func(w http.ResponseWriter, r *http.Request, id int64)) {
 		mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := httpx.PathID(r, "id")
@@ -37,7 +37,7 @@ func (h *Handler) attachmentRoutes(mux *http.ServeMux, require func(http.Handler
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})
 	route("GET /api/attachments/{id}", func(w http.ResponseWriter, r *http.Request, id int64) {
-		_, name, err := h.Store.attachment(r.Context(), userID(r), id)
+		_, _, name, err := h.Store.attachment(r.Context(), userID(r), id)
 		if err != nil {
 			httpx.WriteAppError(w, err)
 			return

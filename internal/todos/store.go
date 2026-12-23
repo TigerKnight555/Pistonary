@@ -76,10 +76,9 @@ func (s *Store) access(ctx context.Context, userID, id int64) (Todo, error) {
 	return t, nil
 }
 
-// check prüft die Eingabe; erlaubt sind Standardarten und die des Fahrzeugbesitzers.
+// check prüft die Eingabe; erlaubt sind die am Fahrzeug wählbaren Wartungsarten.
 func (s *Store) check(ctx context.Context, userID, carID int64, in *Input) error {
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
 		return err
 	}
 	if err := in.Normalize(); err != nil {
@@ -88,7 +87,7 @@ func (s *Store) check(ctx context.Context, userID, carID int64, in *Input) error
 	if in.TypeID == nil {
 		return nil
 	}
-	types, err := s.maint.Types(ctx, car.OwnerID)
+	types, err := s.maint.CarTypes(ctx, userID, carID)
 	if err != nil {
 		return err
 	}

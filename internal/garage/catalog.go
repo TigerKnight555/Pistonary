@@ -59,16 +59,12 @@ func (in *CatalogInput) normalize() error {
 	return nil
 }
 
-// checkType: Die Wartungsart muss es für den Besitzer des Fahrzeugs geben.
+// checkType: Die Wartungsart muss am Fahrzeug wählbar sein.
 func (s *Store) checkType(ctx context.Context, userID, carID int64, typeID *int64) error {
 	if typeID == nil {
 		return nil
 	}
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
-		return err
-	}
-	types, err := s.maint.Types(ctx, car.OwnerID)
+	types, err := s.maint.CarTypes(ctx, userID, carID)
 	if err != nil {
 		return err
 	}

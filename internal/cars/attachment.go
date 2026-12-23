@@ -176,24 +176,29 @@ func (s *Store) Plates(ctx context.Context, userID, carID int64) ([]Attachment, 
 	return out, rows.Err()
 }
 
-// attachment prüft den Zugriff und liefert Fahrzeug und Dateiname.
-func (s *Store) attachment(ctx context.Context, userID, id int64) (carID int64, name string, err error) {
-	err = s.db.QueryRowContext(ctx,
-		`SELECT car_id, file_name FROM attachments WHERE id = ? AND kind <> 'car_image'`, id).Scan(&carID, &name)
+// attachment prüft den Zugriff und liefert Rolle, Art und Dateiname.
+func (s *Store) attachment(ctx context.Context, userID, id int64) (role Role, kind, name string, err error) {
+	var carID int64
+	err = s.db.QueryRowContext(ctx, `SELECT car_id, kind, file_name FROM attachments WHERE id = ? AND kind <> 'car_image'`,
+		id).Scan(&carID, &kind, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", apperr.ErrNotFound
+		return RoleNone, "", "", apperr.ErrNotFound
 	}
 	if err != nil {
-		return 0, "", err
+		return RoleNone, "", "", err
 	}
-	_, err = s.Access(ctx, userID, carID)
-	return carID, name, err
+	role, err = s.Access(ctx, userID, carID)
+	return role, kind, name, err
 }
 
 func (s *Store) DeleteAttachment(ctx context.Context, userID, id int64) error {
-	_, name, err := s.attachment(ctx, userID, id)
+	role, kind, name, err := s.attachment(ctx, userID, id)
 	if err != nil {
 		return err
+	}
+	// Typenschild-Fotos gehören zu den FIN-Daten.
+	if kind == KindPlate && role != RoleOwner {
+		return apperr.ErrForbidden
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id); err != nil {
 		return err

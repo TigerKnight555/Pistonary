@@ -15,7 +15,7 @@ type Handler struct {
 	Updater *selfupdate.Updater // nil = nur Versionsanzeige
 }
 
-func (h *Handler) Routes(mux *http.ServeMux, require, requireAdmin func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require, requireAdmin func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/system/version", require(http.HandlerFunc(h.version)))
 	if h.Updater == nil {
 		return

@@ -43,7 +43,7 @@ func (h *Handler) allowSender(w http.ResponseWriter, r *http.Request) bool {
 	return h.allow(w, &h.senders, h.sender(r), maxPerSender)
 }
 
-func (h *Handler) Routes(mux *http.ServeMux) {
+func (h *Handler) Routes(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/config", h.handleConfig)
 	mux.HandleFunc("POST /api/auth/register", h.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)

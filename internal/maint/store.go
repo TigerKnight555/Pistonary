@@ -39,21 +39,40 @@ func query(ctx context.Context, db *sql.DB, scan func(*sql.Rows) error, q string
 	return rows.Err()
 }
 
-// Types liefert die Standardarten und die eigenen Arten des Benutzers.
-func (s *Store) Types(ctx context.Context, userID int64) ([]Type, error) {
+const typeColumns = `id, key, label, grp, interval_km, interval_months, user_id IS NOT NULL, ifnull(user_id = ?2, 0)
+	FROM maintenance_types `
+
+const typeOrder = ` ORDER BY user_id IS NOT NULL, sort_order, id`
+
+func (s *Store) types(ctx context.Context, q string, args ...any) ([]Type, error) {
 	out := []Type{}
 	err := query(ctx, s.db, func(r *sql.Rows) error {
 		var t Type
-		err := r.Scan(&t.ID, &t.Key, &t.Label, &t.Group, &t.IntervalKm, &t.IntervalMonths, &t.Custom)
+		err := r.Scan(&t.ID, &t.Key, &t.Label, &t.Group, &t.IntervalKm, &t.IntervalMonths, &t.Custom, &t.Own)
 		out = append(out, t)
 		return err
-	}, `SELECT id, key, label, grp, interval_km, interval_months, user_id IS NOT NULL FROM maintenance_types
-		WHERE user_id IS NULL OR user_id = ? ORDER BY user_id IS NOT NULL, sort_order, id`, userID)
+	}, q, args...)
 	return out, err
 }
 
-func (s *Store) typeMap(ctx context.Context, userID int64) (map[int64]Type, error) {
-	list, err := s.Types(ctx, userID)
+// Types liefert die Standardarten und die eigenen Arten des Benutzers.
+func (s *Store) Types(ctx context.Context, userID int64) ([]Type, error) {
+	// ?1 bleibt frei, damit typeColumns für beide Abfragen gilt.
+	return s.types(ctx, `SELECT `+typeColumns+`WHERE ?1 IS NULL AND (user_id IS NULL OR user_id = ?2)`+typeOrder, nil, userID)
+}
+
+// CarTypes liefert die an einem Fahrzeug sichtbaren und wählbaren Arten
+// (Regeln in internal/cars/types.go).
+func (s *Store) CarTypes(ctx context.Context, userID, carID int64) ([]Type, error) {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
+		return nil, err
+	}
+	return s.types(ctx, `SELECT `+typeColumns+`WHERE user_id IS NULL OR user_id = ?2 OR id IN (`+cars.UsedTypes+`)`+typeOrder,
+		carID, userID)
+}
+
+func (s *Store) typeMap(ctx context.Context, userID, carID int64) (map[int64]Type, error) {
+	list, err := s.CarTypes(ctx, userID, carID)
 	m := make(map[int64]Type, len(list))
 	for _, t := range list {
 		m[t.ID] = t
@@ -98,7 +117,7 @@ func (s *Store) CreateType(ctx context.Context, userID int64, in TypeInput) (Typ
 		return Type{}, err
 	}
 	return Type{ID: id, Key: key, Label: in.Label, Group: CustomGroup, IntervalKm: in.IntervalKm,
-		IntervalMonths: in.IntervalMonths, Custom: true}, tx.Commit()
+		IntervalMonths: in.IntervalMonths, Custom: true, Own: true}, tx.Commit()
 }
 
 // ownType liefert eine eigene Art; Standard- und fremde Arten gelten als nicht vorhanden.
@@ -142,6 +161,20 @@ func (s *Store) DeleteType(ctx context.Context, userID, id int64) error {
 	if used > 0 {
 		return apperr.Conflict("Diese Wartungsart wird in Einträgen verwendet und kann nicht gelöscht werden.")
 	}
+	// Nichts stillschweigend ändern, was andere sehen: Verweise an fremden
+	// Fahrzeugen und Einträge an eigenen geteilten.
+	const refs = `SELECT car_id FROM todos WHERE type_id = ?1
+		UNION SELECT car_id FROM catalog_parts WHERE type_id = ?1
+		UNION SELECT car_id FROM shopping_items WHERE type_id = ?1`
+	var shared bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cars c WHERE
+		c.owner_id <> ?2 AND c.id IN (`+refs+` UNION SELECT car_id FROM car_maintenance_settings WHERE type_id = ?1 AND tracked = 1)
+		OR c.id IN (`+refs+`) AND EXISTS(SELECT 1 FROM car_shares WHERE car_id = c.id))`, id, userID).Scan(&shared); err != nil {
+		return err
+	}
+	if shared {
+		return apperr.Conflict("Diese Wartungsart wird bei einem geteilten Fahrzeug verwendet. Bitte dort zuerst die Zuordnung bzw. Überwachung entfernen.")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -158,13 +191,9 @@ func (s *Store) DeleteType(ctx context.Context, userID, id int64) error {
 	return tx.Commit()
 }
 
-// carType prüft Fahrzeugzugriff und dass die Art zum Besitzer gehört.
+// carType prüft Fahrzeugzugriff und dass die Art an diesem Fahrzeug wählbar ist.
 func (s *Store) carType(ctx context.Context, userID, carID, typeID int64) error {
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
-		return err
-	}
-	types, err := s.typeMap(ctx, car.OwnerID)
+	types, err := s.typeMap(ctx, userID, carID)
 	if err != nil {
 		return err
 	}
@@ -193,11 +222,7 @@ func (s *Store) SaveSetting(ctx context.Context, userID, carID, typeID int64, in
 
 // SetTracked setzt die gesamte Auswahl überwachter Arten eines Fahrzeugs.
 func (s *Store) SetTracked(ctx context.Context, userID, carID int64, typeIDs []int64) error {
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
-		return err
-	}
-	types, err := s.typeMap(ctx, car.OwnerID)
+	types, err := s.typeMap(ctx, userID, carID)
 	if err != nil {
 		return err
 	}
@@ -335,11 +360,7 @@ func (s *Store) UpdateVisit(ctx context.Context, userID, id int64, in VisitInput
 // saveVisit legt einen Termin an (id 0) oder ersetzt ihn samt Positionen und
 // Teilen; had sind die bisherigen Teile.
 func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Part, in VisitInput) (Visit, error) {
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
-		return Visit{}, err
-	}
-	types, err := s.typeMap(ctx, car.OwnerID)
+	types, err := s.typeMap(ctx, userID, carID)
 	if err != nil {
 		return Visit{}, err
 	}

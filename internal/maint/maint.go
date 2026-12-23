@@ -30,6 +30,7 @@ type Type struct {
 	IntervalKm     *int64 `json:"intervalKm"`
 	IntervalMonths *int64 `json:"intervalMonths"`
 	Custom         bool   `json:"custom"`
+	Own            bool   `json:"own"` // vom anfragenden Benutzer angelegt
 }
 
 // TypeInput sind die änderbaren Felder einer eigenen Art.

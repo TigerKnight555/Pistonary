@@ -13,6 +13,7 @@ type TypeRef struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Group string `json:"group"`
+	Own   bool   `json:"own"`
 }
 
 type DefaultInterval struct {
@@ -93,7 +94,7 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		return Overview{}, err
 	}
 	soon := &Thresholds{Days: set.SoonDays, Km: set.SoonKm}
-	types, err := s.Types(ctx, car.OwnerID)
+	types, err := s.CarTypes(ctx, userID, carID)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -139,7 +140,7 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		set, recs := settings[t.ID], records[t.ID]
 		// Eigene Arten haben nie den Sonderschlüssel einer Standardart.
 		ts := TypeStatus{
-			Type:            TypeRef{t.ID, t.Key, t.Label, t.Group},
+			Type:            TypeRef{t.ID, t.Key, t.Label, t.Group, t.Own},
 			Tracked:         Tracked(facts, t.Key, set, len(recs) > 0),
 			Applicable:      Applicable(car.Fuel, car.Transmission, t.Key),
 			Interval:        EffectiveInterval(t.IntervalKm, t.IntervalMonths, set),
