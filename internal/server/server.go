@@ -56,9 +56,10 @@ func New(d Deps) http.Handler {
 	})
 
 	authH := &auth.Handler{
-		Store:         auth.NewStore(d.DB.DB),
-		AllowSignup:   d.Config.AllowSignup,
-		SecureCookies: d.Config.SecureCookies,
+		Store:          auth.NewStore(d.DB.DB),
+		AllowSignup:    d.Config.AllowSignup,
+		SecureCookies:  d.Config.SecureCookies,
+		TrustedProxies: d.Config.TrustedProxies,
 	}
 	carStore := cars.NewStore(d.DB.DB)
 	carStore.Files = uploads.In(d.Config.DataDir)

@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/crypto/bcrypt"
-
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 	"github.com/TigerKnight555/Pistonary/internal/prefs"
@@ -41,8 +39,8 @@ func current(r *http.Request) (User, string) {
 // checkPassword prüft das Passwort mit der Anmeldebremse und liefert den Hash.
 // Die Verbindung ist beim Rechnen schon wieder frei.
 func (h *Handler) checkPassword(w http.ResponseWriter, r *http.Request, userID int64, password string) (hash string, key string, ok bool) {
-	key = limitKey(r, "user:"+strconv.FormatInt(userID, 10))
-	if !h.allow(w, key) {
+	key = h.limitKey(r, "account", strconv.FormatInt(userID, 10))
+	if !h.allow(w, &h.limit, key, maxAttempts) {
 		return "", "", false
 	}
 	err := h.Store.db.QueryRowContext(r.Context(), `SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash)
@@ -50,8 +48,11 @@ func (h *Handler) checkPassword(w http.ResponseWriter, r *http.Request, userID i
 		httpx.WriteAppError(w, err)
 		return "", "", false
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		httpx.WriteAppError(w, errWrongPassword)
+	if err := h.Store.compare(r.Context(), hash, password); err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			err = errWrongPassword
+		}
+		httpx.WriteAppError(w, err)
 		return "", "", false
 	}
 	return hash, key, true
@@ -116,8 +117,14 @@ func (h *Handler) patchAccount(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
+	// Nur Genanntes schreiben, sonst gingen gleichzeitige Änderungen verloren.
+	var newName, newEmail *string
+	if in.Name != nil {
+		newName = &name
+	}
 	var hash, key string
 	if email != u.Email {
+		newEmail = &email
 		if err := checkEmail(email); err != nil {
 			httpx.WriteAppError(w, err)
 			return
@@ -127,21 +134,29 @@ func (h *Handler) patchAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err := h.Store.db.ExecContext(r.Context(),
-		`UPDATE users SET name = ?, email = ? WHERE id = ? AND (? = '' OR password_hash = ?)`, name, email, u.ID, hash, hash)
-	if err != nil {
-		// Der Versuch bleibt gezählt: so lassen sich keine Adressen durchprobieren.
-		if strings.Contains(err.Error(), "UNIQUE") {
-			httpx.WriteError(w, http.StatusConflict, ErrEmailTaken.Error())
-			return
+	err := h.Store.db.QueryRowContext(r.Context(),
+		`UPDATE users SET name = COALESCE(?, name), email = COALESCE(?, email)
+		 WHERE id = ? AND (? = '' OR password_hash = ?) RETURNING name, email`,
+		newName, newEmail, u.ID, hash, hash).Scan(&u.Name, &u.Email)
+	switch {
+	case errors.Is(err, sql.ErrNoRows): // inzwischen gelöscht oder Passwort geändert
+		if hash != "" {
+			httpx.WriteAppError(w, errWrongPassword)
+		} else {
+			httpx.WriteAppError(w, apperr.ErrNotFound)
 		}
+		return
+	case err != nil && strings.Contains(err.Error(), "UNIQUE"):
+		// Der Versuch bleibt gezählt: so lassen sich keine Adressen durchprobieren.
+		httpx.WriteError(w, http.StatusConflict, ErrEmailTaken.Error())
+		return
+	case err != nil:
 		httpx.WriteAppError(w, err)
 		return
 	}
 	if key != "" {
 		h.limit.reset(key)
 	}
-	u.Name, u.Email = name, email
 	h.writeMe(w, r, u, http.StatusOK)
 }
 
@@ -164,7 +179,7 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, apperr.Invalid("Das neue Passwort muss sich vom alten unterscheiden."))
 		return
 	}
-	hash, err := h.Store.hashPassword(in.NewPassword)
+	hash, err := h.Store.hashPassword(r.Context(), in.NewPassword)
 	if err == nil {
 		err = h.Store.replacePassword(r.Context(), u.ID, old, hash, token)
 	}

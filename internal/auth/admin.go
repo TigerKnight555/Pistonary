@@ -14,7 +14,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 )
 
-var errLastAdmin = apperr.Conflict("Das ist der letzte Admin. Bitte zuerst einen weiteren Admin ernennen.")
+var errLastAdmin = apperr.Conflict("Das ist der letzte Admin mit endgültigem Passwort. Bitte zuerst einen weiteren Admin ernennen, der sein Passwort selbst gesetzt hat.")
 
 // Account ist ein Benutzer in der Verwaltung (ohne Passwort-Hash).
 type Account struct {
@@ -52,10 +52,29 @@ func (s *Store) registrationOpen(ctx context.Context) (open bool, err error) {
 	return open, err
 }
 
-func (s *Store) SetRegistration(ctx context.Context, open bool) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO app_settings(key, value) VALUES('registration.open', ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, strconv.FormatBool(open))
-	return err
+func (s *Store) SetRegistration(ctx context.Context, actor int64, open bool) error {
+	return s.inAdminTx(ctx, actor, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO app_settings(key, value) VALUES('registration.open', ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, strconv.FormatBool(open))
+		return err
+	})
+}
+
+// CreateUser legt für einen Admin ein Konto mit vorläufigem Passwort an.
+func (s *Store) CreateUser(ctx context.Context, actor int64, name, email, password string) (User, error) {
+	u, hash, err := s.prepare(ctx, name, email, password)
+	if err != nil {
+		return User{}, err
+	}
+	u.MustChangePassword = true
+	err = s.inAdminTx(ctx, actor, func(tx *sql.Tx) error {
+		u, err = insert(ctx, tx, u, hash, "1")
+		return err
+	})
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
 }
 
 // inAdminTx führt f aus, wenn actor dann noch Admin ist.
@@ -79,10 +98,13 @@ func (s *Store) inAdminTx(ctx context.Context, actor int64, f func(*sql.Tx) erro
 	return tx.Commit()
 }
 
-// keepsAdmin lehnt ab, wenn id der einzige Admin ist. Unbekannte id: nicht gefunden.
+// keepsAdmin lehnt ab, wenn id Admin ist und kein anderer Admin ein
+// endgültiges Passwort hat (ein vorläufiges kennt auch, wer es vergeben hat,
+// und vielleicht meldet sich damit nie jemand an). Unbekannte id: nicht gefunden.
 func keepsAdmin(ctx context.Context, tx *sql.Tx, id int64) error {
 	var last bool
-	err := tx.QueryRowContext(ctx, `SELECT is_admin AND NOT EXISTS(SELECT 1 FROM users WHERE is_admin AND id <> u.id)
+	err := tx.QueryRowContext(ctx, `SELECT is_admin AND NOT EXISTS(SELECT 1 FROM users
+		WHERE is_admin AND must_change_password = 0 AND id <> u.id)
 		FROM users u WHERE id = ?`, id).Scan(&last)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apperr.ErrNotFound
@@ -113,11 +135,14 @@ func (s *Store) SetAdmin(ctx context.Context, actor, id int64, admin bool) error
 
 // SetTempPassword setzt ein vorläufiges Passwort und beendet alle Sitzungen.
 func (s *Store) SetTempPassword(ctx context.Context, actor, id int64, password string) error {
-	hash, err := s.hashPassword(password) // vor der Transaktion: bcrypt dauert
+	hash, err := s.hashPassword(ctx, password) // vor der Transaktion: bcrypt dauert
 	if err != nil {
 		return err
 	}
 	return s.inAdminTx(ctx, actor, func(tx *sql.Tx) error {
+		if err := keepsAdmin(ctx, tx, id); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?`, hash, id)
 		if err != nil {
 			return err
@@ -254,7 +279,8 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(w, r, &c); err != nil {
 		return err
 	}
-	u, err := h.Store.insert(r.Context(), c.Name, c.Email, c.Password, "1", true)
+	actor, _ := UserFrom(r.Context())
+	u, err := h.Store.CreateUser(r.Context(), actor.ID, c.Name, c.Email, c.Password)
 	if err != nil {
 		return err
 	}
@@ -334,7 +360,8 @@ func (h *Handler) setRegistration(w http.ResponseWriter, r *http.Request) error 
 	if *in.Open && !h.AllowSignup {
 		return apperr.Conflict("Die Registrierung ist per PISTONARY_ALLOW_SIGNUP gesperrt.")
 	}
-	if err := h.Store.SetRegistration(r.Context(), *in.Open); err != nil {
+	actor, _ := UserFrom(r.Context())
+	if err := h.Store.SetRegistration(r.Context(), actor.ID, *in.Open); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

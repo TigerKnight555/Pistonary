@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
@@ -31,8 +32,15 @@ type Handler struct {
 	SecureCookies bool
 	// CarAccess prüft, ob der Benutzer das Fahrzeug sehen darf (gewähltes Fahrzeug).
 	CarAccess func(ctx context.Context, userID, carID int64) error
+	// TrustedProxies: nur von ihnen gilt X-Forwarded-For (siehe sender).
+	TrustedProxies []netip.Prefix
 
-	limit limiter
+	limit   limiter // je Konto und Absender
+	senders limiter // je Absender, über alle Konten
+}
+
+func (h *Handler) allowSender(w http.ResponseWriter, r *http.Request) bool {
+	return h.allow(w, &h.senders, h.sender(r), maxPerSender)
 }
 
 func (h *Handler) Routes(mux *http.ServeMux) {
@@ -114,6 +122,9 @@ func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
+	if !h.allowSender(w, r) {
+		return
+	}
 	u, err := h.Store.SignUp(r.Context(), c.Name, c.Email, c.Password, h.AllowSignup)
 	switch {
 	case errors.Is(err, ErrSignupClosed):
@@ -138,8 +149,13 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	key := limitKey(r, normalizeEmail(c.Email))
-	if !h.allow(w, key) {
+	email := normalizeEmail(c.Email)
+	if len(email) > maxEmailLen {
+		httpx.WriteError(w, http.StatusUnauthorized, ErrInvalidCredentials.Error())
+		return
+	}
+	key := h.limitKey(r, "login", email)
+	if !h.allowSender(w, r) || !h.allow(w, &h.limit, key, maxAttempts) {
 		return
 	}
 	u, hash, err := h.Store.authenticate(r.Context(), c.Email, c.Password)

@@ -16,11 +16,16 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/prefs"
 )
 
 const (
 	MinPasswordLen = 8
 	SessionTTL     = 30 * 24 * time.Hour
+	maxEmailLen    = 254 // Bytes (RFC 5321)
+	// maxHashing begrenzt gleichzeitige bcrypt-Rechnungen, damit eine Flut von
+	// Anmeldungen nicht alle Kerne belegt.
+	maxHashing = 2
 )
 
 var (
@@ -44,13 +49,15 @@ type Store struct {
 	db   *sql.DB
 	now  func() time.Time
 	cost int
+	// crypt ist die Warteschlange für bcrypt.
+	crypt chan struct{}
 	// DeleteData entfernt in tx die Daten eines Benutzers (Fahrzeuge); cleanup
 	// läuft nach dem Commit.
 	DeleteData func(ctx context.Context, tx *sql.Tx, userID int64) (cleanup func(), err error)
 }
 
 func NewStore(db *sql.DB) *Store {
-	return &Store{db: db, now: time.Now, cost: bcrypt.DefaultCost}
+	return &Store{db: db, now: time.Now, cost: bcrypt.DefaultCost, crypt: make(chan struct{}, maxHashing)}
 }
 
 func normalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
@@ -65,16 +72,47 @@ func checkName(name string) error {
 }
 
 func checkEmail(email string) error {
-	if !strings.Contains(email, "@") {
+	if !strings.Contains(email, "@") || len(email) > maxEmailLen {
 		return apperr.Invalid("Bitte eine gültige E-Mail angeben.")
 	}
 	return nil
 }
 
-func (s *Store) hashPassword(password string) (string, error) {
+// hashing belegt einen Platz für bcrypt; wer wartet, gibt mit ctx auf.
+func (s *Store) hashing(ctx context.Context) (done func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case s.crypt <- struct{}{}:
+		return func() { <-s.crypt }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// compare meldet ErrInvalidCredentials, wenn das Passwort nicht zum Hash passt.
+func (s *Store) compare(ctx context.Context, hash, password string) error {
+	done, err := s.hashing(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
+func (s *Store) hashPassword(ctx context.Context, password string) (string, error) {
 	if len(password) < MinPasswordLen {
 		return "", apperr.Invalid(fmt.Sprintf("Das Passwort braucht mindestens %d Zeichen.", MinPasswordLen))
 	}
+	done, err := s.hashing(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.cost)
 	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
 		return "", apperr.Invalid("Das Passwort darf höchstens 72 Zeichen haben.")
@@ -87,17 +125,34 @@ const signupOpen = `COALESCE((SELECT value FROM app_settings WHERE key = 'regist
 
 // Register legt ein Konto ohne Rücksicht auf den Registrierungsschalter an.
 func (s *Store) Register(ctx context.Context, name, email, password string) (User, error) {
-	return s.insert(ctx, name, email, password, "1", false)
+	u, hash, err := s.prepare(ctx, name, email, password)
+	if err != nil {
+		return User{}, err
+	}
+	return insert(ctx, s.db, u, hash, "1")
 }
 
 // SignUp ist die Registrierung über die Anmeldeseite. Der erste Benutzer darf
 // immer; sonst muss die Konfiguration (allowed) und der Schalter offen sein.
 func (s *Store) SignUp(ctx context.Context, name, email, password string, allowed bool) (User, error) {
+	// Vorab, damit eine geschlossene Registrierung kein bcrypt kostet; es
+	// entscheidet die Bedingung im INSERT.
+	open, err := s.SignupOpen(ctx, allowed)
+	if err != nil {
+		return User{}, err
+	}
+	if !open {
+		return User{}, ErrSignupClosed
+	}
+	u, hash, err := s.prepare(ctx, name, email, password)
+	if err != nil {
+		return User{}, err
+	}
 	cond := "(SELECT COUNT(*) = 0 FROM users)"
 	if allowed {
 		cond += " OR " + signupOpen
 	}
-	return s.insert(ctx, name, email, password, cond, false)
+	return insert(ctx, s.db, u, hash, cond)
 }
 
 // SignupOpen meldet, ob sich gerade jemand registrieren kann.
@@ -106,19 +161,22 @@ func (s *Store) SignupOpen(ctx context.Context, allowed bool) (open bool, err er
 	return open, err
 }
 
+// prepare prüft die Angaben eines neuen Kontos und rechnet den Hash, bevor die
+// einzige Datenbankverbindung gebraucht wird.
+func (s *Store) prepare(ctx context.Context, name, email, password string) (User, string, error) {
+	u := User{Name: strings.TrimSpace(name), Email: normalizeEmail(email)}
+	if err := errors.Join(checkName(u.Name), checkEmail(u.Email)); err != nil {
+		return User{}, "", firstInvalid(err)
+	}
+	hash, err := s.hashPassword(ctx, password)
+	return u, hash, err
+}
+
 // insert prüft die Bedingung cond (fester SQL-Text) im selben Befehl.
-func (s *Store) insert(ctx context.Context, name, email, password, cond string, mustChange bool) (User, error) {
-	name, email = strings.TrimSpace(name), normalizeEmail(email)
-	if err := errors.Join(checkName(name), checkEmail(email)); err != nil {
-		return User{}, firstInvalid(err)
-	}
-	hash, err := s.hashPassword(password)
-	if err != nil {
-		return User{}, err
-	}
-	res, err := s.db.ExecContext(ctx,
+func insert(ctx context.Context, q prefs.Queryer, u User, hash, cond string) (User, error) {
+	res, err := q.ExecContext(ctx,
 		`INSERT INTO users(name, email, password_hash, is_admin, must_change_password)
-		 SELECT ?, ?, ?, (SELECT COUNT(*) = 0 FROM users), ? WHERE `+cond, name, email, hash, mustChange)
+		 SELECT ?, ?, ?, (SELECT COUNT(*) = 0 FROM users), ? WHERE `+cond, u.Name, u.Email, hash, u.MustChangePassword)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return User{}, ErrEmailTaken
@@ -130,13 +188,38 @@ func (s *Store) insert(ctx context.Context, name, email, password, cond string, 
 	} else if n == 0 {
 		return User{}, ErrSignupClosed
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
+	if u.ID, err = res.LastInsertId(); err != nil {
 		return User{}, err
 	}
-	u := User{ID: id, Name: name, Email: email, MustChangePassword: mustChange}
-	err = s.db.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ?`, id).Scan(&u.IsAdmin)
+	err = q.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ?`, u.ID).Scan(&u.IsAdmin)
 	return u, err
+}
+
+// ResetPassword setzt für `pistonary reset-password` ein vorläufiges Passwort
+// und beendet alle Sitzungen.
+func (s *Store) ResetPassword(ctx context.Context, email, password string) error {
+	hash, err := s.hashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1
+		WHERE email = ? RETURNING id`, hash, normalizeEmail(email)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return apperr.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := endSessions(ctx, tx, id, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // firstInvalid holt aus errors.Join den ersten Eingabefehler.
@@ -162,14 +245,19 @@ func (s *Store) authenticate(ctx context.Context, email, password string) (User,
 		Scan(&u.ID, &u.Name, &u.Email, &u.IsAdmin, &u.MustChangePassword, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Gleich lange rechnen wie bei bekannter E-Mail.
+		done, err := s.hashing(ctx)
+		if err != nil {
+			return User{}, "", err
+		}
+		defer done()
 		_, _ = bcrypt.GenerateFromPassword([]byte("unbekannt"), s.cost)
 		return User{}, "", ErrInvalidCredentials
 	}
 	if err != nil {
 		return User{}, "", err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return User{}, "", ErrInvalidCredentials
+	if err := s.compare(ctx, hash, password); err != nil {
+		return User{}, "", err
 	}
 	return u, hash, nil
 }
