@@ -274,11 +274,13 @@ func (s store) loadSecond(ctx context.Context) (st secondState, err error) {
 	return st, nil
 }
 
-// own liefert alle backup.*-Werte. Sie gehören zur Installation und überstehen
-// eine Wiederherstellung.
+// own liefert alle backup.*-Werte und den Registrierungsschalter. Sie gehören
+// zur Installation und überstehen eine Wiederherstellung.
 func (s store) own(ctx context.Context) (map[string]string, error) {
 	values, err := s.all(ctx)
-	maps.DeleteFunc(values, func(k, _ string) bool { return !strings.HasPrefix(k, keyPrefix) })
+	maps.DeleteFunc(values, func(k, _ string) bool {
+		return !strings.HasPrefix(k, keyPrefix) && !strings.HasPrefix(k, "registration.")
+	})
 	return values, err
 }
 

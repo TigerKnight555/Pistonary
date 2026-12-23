@@ -31,6 +31,7 @@ type TireInput struct {
 }
 
 type Warning struct {
+	Kind  string `json:"kind"`  // dot oder tread
 	Level string `json:"level"` // soon oder overdue
 	Text  string `json:"text"`
 }
@@ -123,7 +124,10 @@ func german(v float64) string {
 // warnings prüft Alter und Profil. Das Alter zählt ab Herstellung, nicht ab Kauf.
 func warnings(t TireInput, age *float64) []Warning {
 	out := []Warning{}
-	add := func(level, format string, a ...any) { out = append(out, Warning{level, fmt.Sprintf(format, a...)}) }
+	kind := "dot"
+	add := func(level, format string, a ...any) {
+		out = append(out, Warning{kind, level, fmt.Sprintf(format, a...)})
+	}
 	if pre2000(t.DOT) {
 		add("overdue", "Reifen laut DOT %s von vor 2000, bitte ersetzen", t.DOT)
 	}
@@ -140,6 +144,7 @@ func warnings(t TireInput, age *float64) []Warning {
 			add("soon", text+", Gummi wird hart", shown)
 		}
 	}
+	kind = "tread"
 	if t.TreadMM != nil {
 		least := 4.0
 		if t.Season == maint.SeasonSummer {

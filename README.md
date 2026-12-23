@@ -195,8 +195,37 @@ Sperrdatei und bleibt liegen.
 
 ### Eigene Daten exportieren
 
-In der Garage lädt „Meine Daten exportieren“ die eigenen Daten als JSON herunter (ohne Bilddaten, von
+In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
 Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
+
+### Einstellungen, Konto und Benutzer
+
+Unter „Einstellungen“ wählt jeder Design (System/Hell/Dunkel), Farben (auch aus dem Foto des gewählten
+Fahrzeugs), die Einheit für neue Fahrzeuge, die Diagramme im Tankbuch und ab wann etwas „bald fällig“ ist.
+Dort liegen auch Name, E-Mail, Passwort, „Alle anderen Geräte abmelden“ und das Löschen des eigenen Kontos.
+
+Admins verwalten unter „System“ die Benutzer: anlegen, Admin-Rechte vergeben und entziehen, ein vorläufiges
+Passwort setzen (muss bei der nächsten Anmeldung geändert werden) und Konten samt Fahrzeugen löschen. Der
+letzte Admin mit endgültigem Passwort kann weder gelöscht noch herabgestuft werden oder ein vorläufiges
+Passwort bekommen. Auf schmalen Bildschirmen führt ein Knopf in den Einstellungen zu „System“.
+
+Nach zehn Passwortversuchen ist ein Konto für den jeweiligen Absender 15 Minuten gesperrt; außerdem sind je
+Absender höchstens 60 Anmeldungen und Registrierungen in 15 Minuten möglich. Absender ist die IP-Adresse (bei
+IPv6 das /64-Netz). Hinter einem Reverse-Proxy haben alle dieselbe Adresse, und Fremde könnten dich
+aussperren: dann `PISTONARY_TRUSTED_PROXIES` setzen.
+
+#### Passwort vergessen
+
+Kommt kein Admin mehr hinein, setzt man das Passwort auf der Kommandozeile. Der Server darf dabei laufen.
+
+```bash
+docker compose exec pistonary pistonary reset-password du@example.org
+```
+
+Der Befehl fragt das neue Passwort ab (am Terminal unsichtbar; sonst weist er darauf hin, dass die Eingabe sichtbar
+ist) und nimmt es nie als Argument. Er beendet
+alle Sitzungen des Kontos; bei der nächsten Anmeldung muss das Passwort geändert werden. Eine laufende
+Sperre nach Fehlversuchen endet nach 15 Minuten oder mit einem Neustart des Servers.
 
 ### Konfiguration
 
@@ -205,13 +234,28 @@ Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import 
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `PISTONARY_PORT` | `3001` | Port auf dem Host |
-| `PISTONARY_ALLOW_SIGNUP` | `true` | Registrierung neuer Konten erlauben. Nach dem Anlegen aller Konten auf `false` setzen. |
+| `PISTONARY_ALLOW_SIGNUP` | `true` | `false` schließt die Registrierung fest (außer für den ersten Benutzer). Sonst schalten Admins sie unter „System“ ein und aus. |
 | `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
+| `PISTONARY_TRUSTED_PROXIES` | – | IP-Adressen oder Netze (CIDR) der Reverse-Proxys, durch Komma getrennt. Nur von ihnen wird `X-Forwarded-For` ausgewertet, sonst ignoriert. |
 | `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
 | `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
 | `PISTONARY_BACKUP_DIR` | – | Zweites Ziel für Sicherungen, siehe „Zweites Ziel“ |
 | `PISTONARY_UPDATE_REPO` | `TigerKnight555/Pistonary` | GitHub-Repo (`owner/name`), in dem nach Releases gesucht wird |
 | `PISTONARY_GITHUB_TOKEN` | – | Optionaler GitHub-Token gegen Rate-Limits oder für private Repos |
+
+`docker-compose.yml` reicht `PISTONARY_TRUSTED_PROXIES` nicht durch. Dafür daneben eine
+`docker-compose.override.yml` anlegen, mit der Adresse, unter der Pistonary den Proxy sieht (im
+Docker-Netz meist dessen Container- oder Gateway-Adresse, nicht die öffentliche):
+
+```yaml
+services:
+  pistonary:
+    environment:
+      PISTONARY_TRUSTED_PROXIES: "172.18.0.1"
+```
+
+Nur Proxys eintragen, die `X-Forwarded-For` selbst setzen oder ergänzen, und keine Netze, aus denen auch
+Benutzer kommen.
 
 ### Update
 
@@ -242,6 +286,40 @@ neu; den Ausgang zeigt das Protokoll.
 Der Watcher in `/usr/local/bin` wird durch ein Selbst-Update nicht aktualisiert. Steht in den
 Release-Notizen, dass er sich geändert hat, erneut `sudo sh deploy/host-watcher/install.sh` ausführen.
 Release-Tags dürfen nie verschoben oder neu erstellt werden.
+
+### Erinnerungen, Kalender, Handy
+
+**Discord:** In Discord unter Kanal bearbeiten → Integrationen → Webhooks eine Adresse erzeugen und unter
+„Einstellungen“ eintragen. Gemeldet werden fällige Wartungen samt HU, Vormerkungen mit Termin und
+Reifenwarnungen, je Eintrag einmal bei „bald fällig“ und einmal bei „überfällig“. Nach dem Einrichten kommt eine
+Übersicht. Geprüft wird täglich zur gewählten Uhrzeit in der Zeitzone des Servers (das Docker-Image setzt
+`TZ=Europe/Berlin`); war der Server aus, wird einmal nachgeholt. Kennt Discord den Webhook nicht mehr, schaltet sich die
+Erinnerung mit einer Meldung ab. Die Adresse ist ein Geheimnis: Sie wird nie wieder angezeigt, steht nicht im
+Export, aber in der Datenbank und damit auch in den Sicherungen.
+
+**Kalender-Abo:** „Adresse erzeugen“ liefert `…/kalender/<Token>.ics` für Kalender-Apps. Jeder mit der Adresse
+kann den Kalender lesen (Wartungen, HU, Vormerkungen; keine Preise, FIN oder Kennzeichen). Sie wird nur
+einmal angezeigt; neu erzeugen oder abschalten macht die alte ungültig. Auch ein neues
+Passwort (geändert oder zurückgesetzt) schaltet die Adresse ab. Ein Kalender-Dienst im Internet
+erreicht nur eine von außen erreichbare Adresse.
+
+**Handy und offline:** Über „Zum Startbildschirm hinzufügen“ startet Pistonary wie eine App. Offline
+funktioniert nur über HTTPS oder `localhost` (Browser-Vorgabe): Dann sind die zuletzt gesehenen Daten lesbar
+und neue Tankungen werden gespeichert und später übertragen. Beim Abmelden werden die gespeicherten Daten
+gelöscht, wartende Tankungen bleiben bis zur nächsten Anmeldung auf dem Gerät. Wird ohne Verbindung abgemeldet, holt die
+Oberfläche die Abmeldung beim Server nach, sobald er erreichbar ist.
+
+**Einbetten:** Pistonary lässt sich nicht mehr in fremde Seiten (iframe, z. B. Home-Server-Dashboards)
+einbetten (`frame-ancestors 'none'`).
+
+**Zurück auf v2.7.0:** Vorher auf jedem Gerät die wartenden Tankungen übertragen. Die ältere Oberfläche kennt
+die Warteschlange nicht.
+
+**Rückgängig:** Nach dem Löschen eines Eintrags bietet eine Meldung etwa 7 Sekunden „Rückgängig“ an.
+Fahrzeuge, Benutzer und Sicherungen fragen weiterhin vorher.
+
+Nach einer Wiederherstellung sind Kalender-Adressen ungültig (neu erzeugen); Discord übernimmt den Stand
+still, ohne alles erneut zu melden.
 
 ## Entwicklung
 

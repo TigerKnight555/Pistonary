@@ -178,17 +178,8 @@ func (s *Store) Delete(ctx context.Context, userID, carID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	// Die Datensätze verschwinden per Kaskade, die Dateien erst nach dem Commit.
-	files, err := attachmentFiles(ctx, tx, carID)
+	files, err := deleteCar(ctx, tx, carID)
 	if err != nil {
-		return err
-	}
-	// new_id 0 = "in v2 gelöscht": Ein erneuter v1-Import legt das Fahrzeug nicht
-	// wieder an und hängt nichts an ein Fahrzeug, das diese ID später bekommt.
-	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind = 'car' AND new_id = ?`, carID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM cars WHERE id = ?`, carID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -196,6 +187,52 @@ func (s *Store) Delete(ctx context.Context, userID, carID int64) error {
 	}
 	s.Files.Remove(files...)
 	return nil
+}
+
+// deleteCar löscht ein Fahrzeug in tx. Die Datensätze verschwinden per Kaskade;
+// die zurückgegebenen Dateien darf erst löschen, wer die Transaktion bestätigt hat.
+func deleteCar(ctx context.Context, tx *sql.Tx, carID int64) ([]string, error) {
+	files, err := attachmentFiles(ctx, tx, carID)
+	if err != nil {
+		return nil, err
+	}
+	// new_id 0 = "in v2 gelöscht": Ein erneuter v1-Import legt das Fahrzeug nicht
+	// wieder an und hängt nichts an ein Fahrzeug, das diese ID später bekommt.
+	if _, err := tx.ExecContext(ctx, `UPDATE import_map SET new_id = 0 WHERE kind = 'car' AND new_id = ?`, carID); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM cars WHERE id = ?`, carID)
+	return files, err
+}
+
+// DeleteOwnedBy löscht in tx alle Fahrzeuge eines Benutzers. cleanup entfernt
+// die Bild- und Belegdateien und darf erst nach dem Commit laufen.
+func (s *Store) DeleteOwnedBy(ctx context.Context, tx *sql.Tx, userID int64) (cleanup func(), err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM cars WHERE owner_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, id := range ids {
+		f, err := deleteCar(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, f...)
+	}
+	return func() { s.Files.Remove(files...) }, nil
 }
 
 func attachmentFiles(ctx context.Context, tx *sql.Tx, carID int64) ([]string, error) {

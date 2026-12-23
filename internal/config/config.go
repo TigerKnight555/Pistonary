@@ -3,6 +3,7 @@ package config
 
 import (
 	"log"
+	"net/netip"
 	"strings"
 )
 
@@ -16,6 +17,8 @@ type Config struct {
 	SignalDir     string // Ordner für die Signaldatei an den Host-Watcher; leer = Selbst-Update aus
 	UpdateAPI     string // GitHub-API-Basis (nur für Tests überschreiben)
 	BackupDir     string // optionales zweites Ziel für Sicherungen
+	// TrustedProxies: Reverse-Proxys, deren X-Forwarded-For gilt (leer = keiner).
+	TrustedProxies []netip.Prefix
 }
 
 // FromEnv baut die Konfiguration; get ist in Produktion os.Getenv.
@@ -39,7 +42,28 @@ func FromEnv(get func(string) string) Config {
 	c.SignalDir = get("PISTONARY_SIGNAL_DIR")
 	c.BackupDir = get("PISTONARY_BACKUP_DIR")
 	c.GitHubToken = get("PISTONARY_GITHUB_TOKEN")
+	c.TrustedProxies = parsePrefixes("PISTONARY_TRUSTED_PROXIES", get("PISTONARY_TRUSTED_PROXIES"))
 	return c
+}
+
+// parsePrefixes liest IP-Adressen und CIDR-Netze, durch Komma getrennt.
+// Unlesbares wird gewarnt und ausgelassen.
+func parsePrefixes(name, v string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		if a, err := netip.ParseAddr(s); err == nil {
+			a = a.Unmap()
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		} else if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p.Masked())
+		} else {
+			log.Printf("Warnung: %s: %q ist weder IP-Adresse noch Netz und wird ignoriert", name, s)
+		}
+	}
+	return out
 }
 
 // parseBool erkennt Wahr- und Falschwerte ausdrücklich. Leer oder unbekannt

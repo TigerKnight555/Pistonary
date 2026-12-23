@@ -4,12 +4,14 @@ import { onMount } from 'svelte';
 import { api } from './api.js';
 import { go, route } from './router.svelte.js';
 import { store } from './storage.js';
+import { session, patchSettings } from './session.svelte.js';
 
 const KEY = 'pistonary.tankbuch.car';
 
-// Zuletzt gewähltes Fahrzeug, sonst das erste (cars darf nicht leer sein).
+// Zuletzt gewähltes Fahrzeug (Server, sonst der alte Stand dieses Browsers), sonst
+// das erste (cars darf nicht leer sein).
 export function selectedCarId(cars) {
-  const saved = Number(store.get(KEY));
+  const saved = Number(session.settings?.selectedCarId ?? store.get(KEY));
   return cars.some(c => c.id === saved) ? saved : cars[0].id;
 }
 
@@ -36,7 +38,10 @@ export function carSelection(section) {
   });
 
   $effect(() => {
-    if (carId != null) store.set(KEY, carId);
+    if (carId != null && session.user && carId !== session.settings.selectedCarId) {
+      // Fehler bleiben ohne Folge: die Auswahl gilt dann nur auf dieser Seite.
+      patchSettings({ selectedCarId: carId }).catch(() => {});
+    }
   });
 
   return {

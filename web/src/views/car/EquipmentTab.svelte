@@ -48,9 +48,7 @@
     drafts[e.id] = body;
     run(() => api.put(`/api/equipment/${e.id}`, body));
   }
-  const remove = e => {
-    if (confirm(`„${e.name}“ aus der Ausstattung entfernen?`)) run(() => api.del(`/api/equipment/${e.id}`));
-  };
+  const remove = e => run(() => api.del(`/api/equipment/${e.id}`));
 
   async function addOwn(ev) {
     ev.preventDefault();

@@ -81,6 +81,7 @@ Die v1-Datenbank hatte strukturelle Fehler, die v2 vermeidet:
 |---|---|---|
 | `users` | Name, E-Mail, Passwort-Hash, `settings` (JSON, siehe Grundsätze) | 1 |
 | `users` (Erweiterung) | `is_admin` (erster registrierter Benutzer, darf System-Einstellungen und Updates) | 1b |
+| `users` (Erweiterung) | `must_change_password` (vom Admin gesetztes Passwort) | 10 |
 | `sessions` | Token-Hash, User, Ablauf | 1 |
 | `cars` | Hersteller, Modell, Baujahr, PS, Leistungseinheit, Kraftstoff, Getriebe, Hubraum, Tachostand beim Kauf, Tacho-Einheit, Kennzeichen, Notizen, Steuer, Versicherung, Kaufdatum, Kaufpreis | 1 |
 | `cars` (Erweiterung) | `unrecorded_default` (`purchase`/`due`/`none`), VIN, `vin_data` (JSON), Modell-/Motor-/Farbcode, Farbname, Katalog-Link | 2, 4, 7 |
@@ -260,6 +261,37 @@ nur eine Datei. Alles Privilegierte macht der Host-Watcher.
 **Admin-Rolle:** Der erste registrierte Benutzer wird Admin (`users.is_admin`). Nur Admins sehen
 „System" (Version, Update, später Registrierung freigeben, Backups). Weitere Admins ernennen kommt mit der
 Benutzerverwaltung (Phase 10).
+
+**Einstellungen und Konten (Phase 10):** `users.settings` ist ein Struct in `internal/prefs`; `PATCH /api/settings`
+ändert nur genannte Werte, unbekannte Schlüssel bleiben erhalten, `GET /api/auth/me` liefert die Einstellungen
+mit. Die Schwellen für „bald fällig“ sind die des anfragenden Benutzers. Admin-Rechte werden je Anfrage
+gelesen; Änderungen an Benutzern prüfen Rechte und letzten Admin in derselben Transaktion. Registrierung:
+`PISTONARY_ALLOW_SIGNUP=false` gewinnt, sonst gilt der Schalter `registration.open` in `app_settings` (übersteht
+wie `backup.*` die Wiederherstellung); der erste Benutzer darf immer. Mit vorläufigem Passwort sind nur
+`/api/auth/me`, Abmelden und die Passwortänderung erlaubt.
+
+**Komfort (Phase 10, Teil B):**
+- `internal/due` sammelt Fälligkeiten (Wartung, Vormerkung, Reifen) aus den Fachpaketen; nichts davon wird
+  gespeichert. Grundlage für Discord und iCal.
+- Discord (`internal/remind`, Migration 0014): Adresse nur `https` zu Discord, ohne Port, Anmeldedaten und
+  Weiterleitungen; sie erscheint in keiner Antwort, keinem Export und keinem Log. Gemerkt wird je Eintrag und
+  Fälligkeitszyklus die höchste gemeldete Stufe, erst nach erfolgreichem Versand. Ein Lauf je Tag, bei Fehlern
+  höchstens drei Versuche im Stundenabstand. Während HTTP ist keine Datenbankverbindung belegt. Benutzer mit
+  vorläufigem Passwort werden übersprungen.
+- iCal (`internal/feed`): 256-Bit-Token, gespeichert als SHA-256, unbekannte Adressen immer 404.
+- Wiederherstellung: Kalender-Adressen werden gelöscht (eine widerrufene käme sonst zurück), Discord bekommt
+  `rebaseline` und übernimmt den Stand ohne Nachricht.
+- Rückgängig (`internal/undo`): **Löschen wirkt sofort, der Server hält die Zeilen eine Minute im Speicher**
+  und legt sie bei `POST /api/undo/{token}` wieder an. So stimmen Listen und Summen ohne Sonderfälle, und ein
+  geschlossener Tab verliert nichts (anders als beim verzögerten Löschen im Browser; Spalten wie `deleted_at`
+  müsste jede Abfrage beachten). Bild-Dateien eines Termins bleiben bis zum Ablauf liegen; bleibt wegen eines
+  Neustarts etwas übrig, räumt der Start es in den Papierkorb. Inzwischen gelöschte Fahrzeuge oder Verweise
+  verhindern das Zurückholen.
+- PWA: `web/src/sw/sw.js` speichert nur die Oberfläche (Liste und Version setzt der Build), nie `/api/`,
+  `/healthz` oder `/kalender/`. Offline-Daten liegen in IndexedDB je angemeldetem Benutzer; offline
+  geschrieben werden nur neue Tankungen, mit `refuelings.idem_key` gegen Doppelte. Weicht eine Wiederholung
+  von der schon gespeicherten Tankung ab, antwortet der Server mit 409.
+- Die Oberfläche wird mit einer Content-Security-Policy ausgeliefert (nur eigener Server).
 
 **Release-Prozess:** Gitflow wie MSM: `release/*` nach `main`, Semver-Tag `vX.Y.Z`, GitHub-Release mit
 Notizen (`gh release create`). Erst das Release macht ein Update im Pistonary sichtbar.

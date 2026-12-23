@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
+	"github.com/TigerKnight555/Pistonary/internal/prefs"
 )
 
 const CookieName = "pistonary_session"
 
 type ctxKey struct{}
+type tokenKey struct{}
 
 func withUser(ctx context.Context, u User) context.Context {
 	return context.WithValue(ctx, ctxKey{}, u)
@@ -24,8 +28,19 @@ func UserFrom(ctx context.Context) (User, bool) {
 
 type Handler struct {
 	Store         *Store
-	AllowSignup   bool
+	AllowSignup   bool // false: per Konfiguration geschlossen, der Schalter ändert daran nichts
 	SecureCookies bool
+	// CarAccess prüft, ob der Benutzer das Fahrzeug sehen darf (gewähltes Fahrzeug).
+	CarAccess func(ctx context.Context, userID, carID int64) error
+	// TrustedProxies: nur von ihnen gilt X-Forwarded-For (siehe sender).
+	TrustedProxies []netip.Prefix
+
+	limit   limiter // je Konto und Absender
+	senders limiter // je Absender, über alle Konten
+}
+
+func (h *Handler) allowSender(w http.ResponseWriter, r *http.Request) bool {
+	return h.allow(w, &h.senders, h.sender(r), maxPerSender)
 }
 
 func (h *Handler) Routes(mux *http.ServeMux) {
@@ -33,12 +48,28 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/register", h.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
-	mux.Handle("GET /api/auth/me", h.Require(http.HandlerFunc(h.handleMe)))
+	mux.Handle("GET /api/auth/me", h.session(http.HandlerFunc(h.handleMe)))
+	h.accountRoutes(mux)
+	h.adminRoutes(mux)
 }
 
 // Require lässt nur Anfragen mit gültiger Session durch und legt den
-// Benutzer in den Context.
+// Benutzer in den Context. Wer sein vorläufiges Passwort noch ändern muss,
+// bleibt draußen.
 func (h *Handler) Require(next http.Handler) http.Handler {
+	return h.session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := UserFrom(r.Context()); u.MustChangePassword {
+			httpx.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"error": "Bitte zuerst das Passwort ändern.", "mustChangePassword": true})
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// session prüft nur die Anmeldung. Ohne Passwortsperre nutzen sie allein
+// /api/auth/me und die Passwortänderung.
+func (h *Handler) session(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(CookieName)
 		if err != nil {
@@ -54,7 +85,8 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 			httpx.WriteAppError(w, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(withUser(r.Context(), u)))
+		ctx := context.WithValue(withUser(r.Context(), u), tokenKey{}, c.Value)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -76,29 +108,39 @@ type credentials struct {
 }
 
 func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": h.AllowSignup})
+	open, err := h.Store.SignupOpen(r.Context(), h.AllowSignup)
+	if err != nil {
+		httpx.WriteAppError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": open})
 }
 
 func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
-	if !h.AllowSignup {
-		httpx.WriteError(w, http.StatusForbidden, "Die Registrierung ist deaktiviert.")
-		return
-	}
 	var c credentials
 	if err := httpx.DecodeJSON(w, r, &c); err != nil {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	u, err := h.Store.Register(r.Context(), c.Name, c.Email, c.Password)
-	if errors.Is(err, ErrEmailTaken) {
+	if !h.allowSender(w, r) {
+		return
+	}
+	u, err := h.Store.SignUp(r.Context(), c.Name, c.Email, c.Password, h.AllowSignup)
+	switch {
+	case errors.Is(err, ErrSignupClosed):
+		httpx.WriteError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, ErrEmailTaken):
 		httpx.WriteError(w, http.StatusConflict, err.Error())
-		return
-	}
-	if err != nil {
+	case err != nil:
 		httpx.WriteAppError(w, err)
-		return
+	default:
+		token, err := h.Store.CreateSession(r.Context(), u.ID)
+		if err != nil {
+			httpx.WriteAppError(w, err)
+			return
+		}
+		h.startSession(w, r, u, token, http.StatusCreated)
 	}
-	h.startSession(w, r, u, http.StatusCreated)
 }
 
 func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -107,16 +149,30 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	u, err := h.Store.Authenticate(r.Context(), c.Email, c.Password)
+	email := normalizeEmail(c.Email)
+	if len(email) > maxEmailLen {
+		httpx.WriteError(w, http.StatusUnauthorized, ErrInvalidCredentials.Error())
+		return
+	}
+	key := h.limitKey(r, "login", email)
+	if !h.allowSender(w, r) || !h.allow(w, &h.limit, key, maxAttempts) {
+		return
+	}
+	u, hash, err := h.Store.authenticate(r.Context(), c.Email, c.Password)
+	var token string
+	if err == nil {
+		token, err = h.Store.sessionFor(r.Context(), u.ID, hash)
+	}
 	if errors.Is(err, ErrInvalidCredentials) {
-		httpx.WriteError(w, http.StatusUnauthorized, err.Error())
+		httpx.WriteError(w, http.StatusUnauthorized, ErrInvalidCredentials.Error())
 		return
 	}
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	h.startSession(w, r, u, http.StatusOK)
+	h.limit.reset(key)
+	h.startSession(w, r, u, token, http.StatusOK)
 }
 
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -130,19 +186,48 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
-	u, _ := UserFrom(r.Context())
-	httpx.WriteJSON(w, http.StatusOK, u)
+// Me ist der angemeldete Benutzer samt Einstellungen.
+type Me struct {
+	User
+	Settings prefs.Settings `json:"settings"`
 }
 
-func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, u User, status int) {
-	token, err := h.Store.CreateSession(r.Context(), u.ID)
+// me lädt die Einstellungen; ein gewähltes, aber nicht (mehr) sichtbares
+// Fahrzeug fällt weg.
+func (h *Handler) me(ctx context.Context, u User) (Me, error) {
+	set, err := prefs.Load(ctx, h.Store.db, u.ID)
+	if err != nil {
+		return Me{}, err
+	}
+	if id := set.SelectedCarID; id != nil && h.CarAccess != nil {
+		err := h.CarAccess(ctx, u.ID, *id)
+		if errors.Is(err, apperr.ErrNotFound) || errors.Is(err, apperr.ErrForbidden) {
+			set.SelectedCarID = nil
+		} else if err != nil {
+			return Me{}, err
+		}
+	}
+	return Me{User: u, Settings: set}, nil
+}
+
+func (h *Handler) writeMe(w http.ResponseWriter, r *http.Request, u User, status int) {
+	me, err := h.me(r.Context(), u)
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, status, me)
+}
+
+func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFrom(r.Context())
+	h.writeMe(w, r, u, http.StatusOK)
+}
+
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, u User, token string, status int) {
 	http.SetCookie(w, h.cookie(token, int(SessionTTL.Seconds())))
-	httpx.WriteJSON(w, status, u)
+	h.writeMe(w, r, u, status)
 }
 
 func (h *Handler) cookie(value string, maxAge int) *http.Cookie {

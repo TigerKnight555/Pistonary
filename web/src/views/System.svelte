@@ -5,6 +5,7 @@
   import Markdown from '../components/Markdown.svelte';
   import PageHead from '../components/PageHead.svelte';
   import BackupCard from './system/BackupCard.svelte';
+  import UsersCard from './system/UsersCard.svelte';
 
   let s = $state(null);
   let error = $state('');
@@ -67,7 +68,7 @@
   }
 </script>
 
-<PageHead title="System" sub="Version, Updates und Sicherung" />
+<PageHead title="System" sub="Version, Updates, Benutzer und Sicherung" />
 {#if error}<div class="errline">{error}</div>{/if}
 
 {#if s}
@@ -108,5 +109,7 @@
     </section>
   {/if}
 {/if}
+
+<UsersCard />
 
 <BackupCard />

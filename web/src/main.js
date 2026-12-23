@@ -8,3 +8,8 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 
 mount(App, { target: document.getElementById('app') });
+
+// Nur im fertigen Build und nur dort, wo der Browser es erlaubt (HTTPS, localhost).
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
+}

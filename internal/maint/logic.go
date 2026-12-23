@@ -6,13 +6,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TigerKnight555/Pistonary/internal/prefs"
 )
 
-// Schwellen für den Status "soon".
-const (
-	SoonDays = 30
-	SoonKm   = 1000
-)
+// Thresholds sind die Schwellen für den Status "soon" (Einstellung des Benutzers).
+type Thresholds struct{ Days, Km int }
+
+var defaultThresholds = Thresholds{prefs.DefaultSoonDays, prefs.DefaultSoonKm}
 
 const (
 	StatusOK      = "ok"
@@ -216,6 +217,7 @@ func latest(records []Record) *Record {
 
 // Evaluation sind die Eingaben der Statusberechnung einer Art.
 type Evaluation struct {
+	Soon     *Thresholds // nil = Standardwerte
 	Car      CarFacts
 	Key      string
 	Interval Interval
@@ -261,7 +263,7 @@ func Evaluate(e Evaluation) Status {
 	if last.DueKm != nil {
 		st.DueKm, st.Manual = last.DueKm, true
 	}
-	return finish(st, cur, e.Today)
+	return finish(st, cur, e.Today, e.Soon)
 }
 
 // assumedStatus bewertet eine Art ohne Eintrag, z. B. nach dem Autokauf.
@@ -293,16 +295,19 @@ func assumedStatus(e Evaluation, cur float64) Status {
 		note += " bei " + distance(*km, e.Car.OdoUnit)
 	}
 	st.Note = note + " gerechnet"
-	return finish(st, cur, e.Today)
+	return finish(st, cur, e.Today, e.Soon)
 }
 
 // finish setzt Status und Restwerte aus der Fälligkeit.
-func finish(st Status, cur float64, today string) Status {
-	soon := addDays(today, SoonDays)
+func finish(st Status, cur float64, today string, t *Thresholds) Status {
+	if t == nil {
+		t = &defaultThresholds
+	}
+	soon := addDays(today, t.Days)
 	switch {
 	case (st.DueDate != nil && *st.DueDate <= today) || (st.DueKm != nil && cur >= *st.DueKm):
 		st.Status = StatusOverdue
-	case (st.DueDate != nil && *st.DueDate <= soon) || (st.DueKm != nil && cur >= *st.DueKm-SoonKm):
+	case (st.DueDate != nil && *st.DueDate <= soon) || (st.DueKm != nil && cur >= *st.DueKm-float64(t.Km)):
 		st.Status = StatusSoon
 	default:
 		st.Status = StatusOK
