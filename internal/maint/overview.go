@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/TigerKnight555/Pistonary/internal/fuel"
+	"github.com/TigerKnight555/Pistonary/internal/prefs"
 )
 
 type TypeRef struct {
@@ -87,6 +88,11 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 	if err != nil {
 		return Overview{}, err
 	}
+	set, err := prefs.Load(ctx, s.db, userID)
+	if err != nil {
+		return Overview{}, err
+	}
+	soon := &Thresholds{Days: set.SoonDays, Km: set.SoonKm}
 	types, err := s.Types(ctx, car.OwnerID)
 	if err != nil {
 		return Overview{}, err
@@ -147,7 +153,7 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		}
 		if ts.Tracked || len(recs) > 0 {
 			ts.Status = Evaluate(Evaluation{Car: facts, Key: t.Key, Interval: ts.Interval, Mode: ts.Unrecorded.Mode,
-				Records: recs, Points: points, Today: today})
+				Records: recs, Points: points, Today: today, Soon: soon})
 		}
 		if ts.Tracked {
 			ts.ForecastDate = Forecast(ts.Status, out.KmPerDay, today)

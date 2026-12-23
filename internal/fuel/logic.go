@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TigerKnight555/Pistonary/internal/prefs"
 )
 
 // Gültige Werte für view und range der Statistik.
 var (
-	Views  = []string{"cons", "cost", "ppl", "mileage", "price", "amount"}
+	Views  = prefs.ChartViews
 	Ranges = []string{"month", "ytd", "year", "all"}
 )
 

@@ -89,6 +89,11 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, fmt.Errorf("v1-Ereignisse und Ausgaben lesen: %w", err)
 	}
 
+	selected, err := readSelected(ctx, src)
+	if err != nil {
+		return rep, fmt.Errorf("v1-Fahrzeugauswahl lesen: %w", err)
+	}
+
 	staged, err := stageImages(ctx, dst, src, files, carRows, dryRun)
 	// Räumt alles weg, was am Ende nicht in der Datenbank steht.
 	defer staged.discard(files)
@@ -109,6 +114,9 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, err
 	}
 	if err := importCarInfo(ctx, tx, carRows, &rep); err != nil {
+		return rep, err
+	}
+	if err := importSelected(ctx, tx, selected); err != nil {
 		return rep, err
 	}
 	if err := importRefuelings(ctx, tx, carRows, refRows, &rep); err != nil {
@@ -286,7 +294,7 @@ func importCars(ctx context.Context, tx *sql.Tx, rows []v1Car, rep *Report) erro
 		if err != nil {
 			return err
 		}
-		if !c.userID.Valid || !ok {
+		if !c.userID.Valid || !ok || owner == 0 { // 0: Konto in v2 gelöscht
 			rep.warnf("Fahrzeug %d (%s) übersprungen: Besitzer (v1-Benutzer %d) wurde nicht übernommen.", c.id.Int64, label, c.userID.Int64)
 			rep.CarsSkipped++
 			continue
