@@ -11,6 +11,7 @@ import (
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
+	"github.com/TigerKnight555/Pistonary/internal/undo"
 )
 
 // Store liest und schreibt Wartungsdaten. Fahrzeugzugriffe werden geprüft, bevor
@@ -452,6 +453,9 @@ func (s *Store) DeleteVisit(ctx context.Context, userID, id int64) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.cars.Files.Remove(files...)
+	// Für "Rückgängig" bleiben die Dateien noch liegen.
+	if !undo.KeepsFiles(ctx) {
+		s.cars.Files.Remove(files...)
+	}
 	return nil
 }

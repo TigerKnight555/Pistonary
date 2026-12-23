@@ -1,10 +1,10 @@
 // Umwandlung zwischen Formularwerten (Strings, Anzeige-Einheiten) und API-Daten.
 import { parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
 
-export function emptyForm(year = new Date().getFullYear()) {
+export function emptyForm(year = new Date().getFullYear(), odoUnit = 'km') {
   return {
     manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
-    engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
+    engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit,
     mileage: '', notes: '', unrecordedDefault: 'purchase', tax: '', insurance: '', purchasePrice: '',
     vin: '', modelCode: '', engineCode: '', colorCode: '', colorName: '', catalogUrl: '',
   };

@@ -3,7 +3,7 @@
   import { api } from '../lib/api.js';
   import { LOGO } from '../lib/icons.js';
 
-  let { onLogin } = $props();
+  let { onLogin, notice = '' } = $props();
 
   let tab = $state('in');
   let name = $state('');
@@ -47,6 +47,7 @@
         <button role="tab" aria-selected={tab === 'reg'} onclick={() => { tab = 'reg'; error = ''; }}>Registrieren</button>
       </div>
     {/if}
+    {#if notice}<p class="warnline" role="status">{notice}</p>{/if}
     <form class="fgrid" style="grid-template-columns:1fr" novalidate onsubmit={submit}>
       {#if tab === 'reg'}
         <label class="f"><span class="req">Name</span><input bind:value={name} type="text" autocomplete="name"></label>

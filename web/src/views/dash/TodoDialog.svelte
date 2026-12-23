@@ -37,7 +37,7 @@
   }
 
   function remove() {
-    if (confirm('Diese Vormerkung wirklich löschen?')) run(() => api.del(`/api/todos/${todo.id}`));
+    run(() => api.del(`/api/todos/${todo.id}`));
   }
 </script>
 

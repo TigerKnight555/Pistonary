@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, unreachable } from '../../lib/api.js';
   import { quick } from '../../lib/quick.svelte.js';
   import { selectedCarId } from '../../lib/carSelection.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
@@ -35,7 +35,11 @@
         else error = 'Noch kein Fahrzeug angelegt.';
         return;
       }
-      [car, data] = await Promise.all([api.get(`/api/cars/${carId}`), api.get(URLS[kind])]);
+      const list = api.get(URLS[kind]).catch(e => {
+        if (kind === 'refuel' && unreachable(e.status)) return [];
+        throw e;
+      });
+      [car, data] = await Promise.all([api.get(`/api/cars/${carId}`), list]);
     } catch (e) {
       error = e.message;
     }

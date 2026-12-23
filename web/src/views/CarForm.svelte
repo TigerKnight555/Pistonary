@@ -1,4 +1,5 @@
 <script>
+  import { session } from '../lib/session.svelte.js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
@@ -13,7 +14,7 @@
   const isNew = $derived(id === 'new');
 
   let options = $state({ fuels: [], transmissions: [] });
-  let f = $state(emptyForm());
+  let f = $state(emptyForm(undefined, session.settings.unit));
   let car = null; // geladener Datensatz beim Bearbeiten
   let error = $state('');
   let busy = $state(false);

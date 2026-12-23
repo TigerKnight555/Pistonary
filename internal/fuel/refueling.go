@@ -20,6 +20,8 @@ type Input struct {
 	Grade      string  `json:"grade"`
 	Station    string  `json:"station"`
 	Notes      string  `json:"notes"`
+	// Key: Wiederholungsschlüssel des Clients (nur beim Anlegen).
+	Key string `json:"key,omitempty"`
 }
 
 type Refueling struct {

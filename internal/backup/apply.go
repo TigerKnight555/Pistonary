@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -261,11 +262,26 @@ func (a *applier) forward() error {
 		return err
 	}
 	err = store{db.DB}.put(context.Background(), a.m.Settings)
+	if err == nil {
+		err = afterRestore(context.Background(), db.DB)
+	}
 	if err := errors.Join(err, db.Close()); err != nil {
 		return err
 	}
 	step("opened")
 	return a.enter(phaseDone)
+}
+
+// afterRestore passt den zurückgeholten Stand an die Gegenwart an: Kalender-
+// Adressen verfallen wie Sitzungen (eine widerrufene käme sonst zurück), und die
+// Discord-Erinnerungen übernehmen den Stand still, statt alles erneut zu melden.
+func afterRestore(ctx context.Context, db *sql.DB) error {
+	for _, q := range []string{`DELETE FROM calendar_feeds`, `UPDATE discord_reminders SET rebaseline = 1`} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // begin prüft die Vormerkung und bereitet alles vor, was Platz braucht. Bis zum

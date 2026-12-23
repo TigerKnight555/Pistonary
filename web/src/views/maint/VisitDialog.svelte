@@ -184,7 +184,7 @@
   }
 
   function remove() {
-    if (confirm('Diesen Termin mit allen Positionen, Teilen und Bildern wirklich löschen?')) run(() => api.del(`/api/visits/${visit.id}`));
+    run(() => api.del(`/api/visits/${visit.id}`));
   }
 </script>
 

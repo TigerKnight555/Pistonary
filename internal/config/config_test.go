@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestFromEnvDefaults(t *testing.T) {
 	c := FromEnv(func(string) string { return "" })
@@ -58,5 +61,20 @@ func TestFromEnvUpdateSettings(t *testing.T) {
 	c = FromEnv(func(k string) string { return env[k] })
 	if c.UpdateRepo != "me/fork" || c.UpdateAPI != "http://localhost:9999" || c.SignalDir != "/signal" || c.GitHubToken != "t" {
 		t.Fatalf("Overrides: %+v", c)
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	c := FromEnv(func(k string) string {
+		if k == "PISTONARY_TRUSTED_PROXIES" {
+			return " 10.0.0.1, 172.16.5.4/12 ,::1, unsinn,"
+		}
+		return ""
+	})
+	if got := fmt.Sprint(c.TrustedProxies); got != "[10.0.0.1/32 172.16.0.0/12 ::1/128]" {
+		t.Fatal(got)
+	}
+	if FromEnv(func(string) string { return "" }).TrustedProxies != nil {
+		t.Fatal("ohne Angabe gilt kein Proxy")
 	}
 }

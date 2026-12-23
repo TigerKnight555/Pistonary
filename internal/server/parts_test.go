@@ -15,6 +15,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
 	"github.com/TigerKnight555/Pistonary/internal/storage/storagetest"
+	"github.com/TigerKnight555/Pistonary/internal/undo"
 	"github.com/TigerKnight555/Pistonary/internal/uploads"
 )
 
@@ -264,7 +265,8 @@ func post(h http.Handler, path, contentType string, body []byte, cookies []*http
 func TestAttachmentFlow(t *testing.T) {
 	dir := t.TempDir()
 	db := storagetest.Open(t)
-	h := New(Deps{DB: db, Config: config.Config{AllowSignup: true, DataDir: dir}})
+	removed := undo.NewStore(db.DB, uploads.In(dir))
+	h := New(Deps{DB: db, Config: config.Config{AllowSignup: true, DataDir: dir}, Undo: removed})
 	call := caller(t, h)
 	a := register(t, h, "a@example.org")
 	b := register(t, h, "b@example.org")
@@ -376,6 +378,11 @@ func TestAttachmentFlow(t *testing.T) {
 		return n
 	}
 	call("DELETE", fmt.Sprintf("/api/visits/%d", visit), obj{}, a, 204, nil)
+	// Solange "Rückgängig" möglich ist, bleiben die Dateien liegen.
+	if files() != 14 || count() != 5 {
+		t.Fatalf("vor Ablauf der Frist: %d Dateien, %d Zeilen", files(), count())
+	}
+	removed.Flush()
 	if files() != 5 || count() != 5 {
 		t.Fatalf("nach Termin: %d Dateien, %d Zeilen", files(), count())
 	}

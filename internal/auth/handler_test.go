@@ -65,6 +65,10 @@ func TestRegisterDuplicate(t *testing.T) {
 
 func TestRegisterDisabled(t *testing.T) {
 	h := newHandler(t, false)
+	// Der erste Benutzer darf immer, danach sperrt die Konfiguration.
+	if rec := httpxtest.Call(t, h, "POST", "/api/auth/register", creds, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("erster Benutzer: %d %s", rec.Code, rec.Body)
+	}
 	if rec := httpxtest.Call(t, h, "POST", "/api/auth/register", creds, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("register trotz Sperre: %d", rec.Code)
 	}
