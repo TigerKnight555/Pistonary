@@ -10,9 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
+	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
+	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
 	"github.com/TigerKnight555/Pistonary/internal/storage/storagetest"
 )
@@ -28,8 +32,13 @@ type shareEnv struct {
 
 func newShareEnv(t *testing.T) *shareEnv {
 	e := &shareEnv{t: t, db: storagetest.Open(t), ids: map[string]int64{}}
-	e.h = New(Deps{DB: e.db, Config: config.Config{AllowSignup: true, DataDir: t.TempDir()},
-		OnRoute: func(p string) { e.routes = append(e.routes, p) }})
+	// Mit Sicherung, Selbst-Update und Oberfläche, damit alle Routen erscheinen.
+	dir := t.TempDir()
+	e.h = New(Deps{DB: e.db, Config: config.Config{AllowSignup: true, DataDir: dir},
+		Backup:   backup.New(t.Context(), e.db.DB, dir, "", "v2.8.0"),
+		Updater:  &selfupdate.Updater{Backup: func(string) error { return nil }, Now: time.Now},
+		Frontend: fstest.MapFS{"index.html": {Data: []byte("x")}},
+		OnRoute:  func(p string) { e.routes = append(e.routes, p) }})
 	for name, who := range map[string]*[]*http.Cookie{"owner": &e.owner, "member": &e.member, "ex": &e.ex, "stranger": &e.stranger} {
 		*who = register(t, e.h, name+"@example.org")
 		e.ids[name] = userID(t, e.h, *who)
@@ -248,7 +257,11 @@ var otherRoutes = []string{
 	"GET /api/account/sharing",
 	"GET /api/system/users", "POST /api/system/users", "PATCH /api/system/users/{id}",
 	"PUT /api/system/users/{id}/password", "DELETE /api/system/users/{id}", "PUT /api/system/registration",
-	"GET /api/system/version", "POST /api/system/version/check", "POST /api/system/update", "GET /api/system/update/status",
+	"GET /api/system/version", "POST /api/system/update", "GET /api/system/update", "POST /api/system/update/check", "/",
+	"GET /api/system/backup", "PUT /api/system/backup/settings", "POST /api/system/backup/run",
+	"GET /api/system/backup/files/{name}", "DELETE /api/system/backup/files/{name}",
+	"POST /api/system/backup/restore/upload", "POST /api/system/backup/restore/check",
+	"POST /api/system/backup/restore/confirm", "POST /api/system/backup/restore/cancel",
 	"GET /api/cars", "GET /api/cars/options", "POST /api/cars",
 	"GET /api/maintenance/types", "POST /api/maintenance/types", "PUT /api/maintenance/types/{id}",
 	"DELETE /api/maintenance/types/{id}",
@@ -301,5 +314,43 @@ func TestShareAccessTable(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// IDs aus dem Rumpf, die zu einem anderen Fahrzeug gehören, werden abgewiesen.
+func TestShareForeignBodyIDs(t *testing.T) {
+	e := newShareEnv(t)
+	car, other := newCar(t, e.h, e.owner, nil), newCar(t, e.h, e.stranger, nil)
+	e.share(car, "member")
+	base := fmt.Sprintf("/api/cars/%d", car)
+	foreign := fmt.Sprintf("/api/cars/%d", other)
+	tire := e.create(e.stranger, foreign+"/tires", j{"name": "Winter", "season": "winter"})
+	todo := e.create(e.stranger, foreign+"/todos", j{"title": "fremd"})
+	typ := e.create(e.stranger, "/api/maintenance/types", j{"label": "fremd"})
+	types := maintTypes(t, e.h, e.owner)
+	for _, who := range [][]*http.Cookie{e.member, e.owner} {
+		visit := e.create(who, base+"/visits", j{"date": "2026-01-01", "items": []j{{"typeId": types["oil_change"]}}})
+		bad := []j{
+			{"date": "2026-01-02", "items": []j{{"typeId": types["tire_change"], "tireSetId": tire}}},
+			{"date": "2026-01-02", "items": []j{{"typeId": typ}}},
+		}
+		for _, body := range bad {
+			expect(t, e.h, "POST", base+"/visits", body, who, 400)
+			expect(t, e.h, "PUT", fmt.Sprintf("/api/visits/%d", visit), body, who, 400)
+		}
+		expect(t, e.h, "POST", base+"/visits", j{"date": "2026-01-02", "todoId": todo,
+			"items": []j{{"typeId": types["oil_change"]}}}, who, 404)
+		for _, path := range []string{"/todos", "/catalog", "/shopping"} {
+			body := j{"title": "x", "typeId": typ}
+			if path != "/todos" {
+				body = j{"name": "x", "typeId": typ}
+			}
+			expect(t, e.h, "POST", base+path, body, who, 400)
+		}
+		expect(t, e.h, "PUT", fmt.Sprintf("%s/maintenance/settings/%d", base, typ), j{"tracked": true}, who, 404)
+		expect(t, e.h, "PUT", base+"/maintenance/tracked", j{"typeIds": []int64{typ}}, who, 404)
+	}
+	if got := e.get(e.stranger, foreign+"/todos"); !strings.Contains(got, "fremd") {
+		t.Errorf("fremde Vormerkung: %s", got)
 	}
 }

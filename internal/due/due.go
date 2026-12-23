@@ -84,6 +84,7 @@ func (s *Source) Collect(ctx context.Context, userID int64, today string) ([]Ent
 		name := c.Manufacturer + " " + c.Model
 		car := strconv.FormatInt(c.ID, 10)
 
+		start := len(out)
 		ov, err := s.maint.Overview(ctx, userID, c.ID, today)
 		if errors.Is(err, apperr.ErrNotFound) {
 			continue // Freigabe oder Fahrzeug inzwischen weg
@@ -137,6 +138,10 @@ func (s *Source) Collect(ctx context.Context, userID int64, today string) ([]Ent
 		}
 
 		notes, err := s.todos.List(ctx, userID, c.ID)
+		if errors.Is(err, apperr.ErrNotFound) {
+			out = out[:start] // Zugriff inzwischen weg: nichts von diesem Fahrzeug
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -156,6 +161,10 @@ func (s *Source) Collect(ctx context.Context, userID int64, today string) ([]Ent
 		}
 
 		tires, err := s.garage.Tires(ctx, userID, c.ID, today)
+		if errors.Is(err, apperr.ErrNotFound) {
+			out = out[:start]
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

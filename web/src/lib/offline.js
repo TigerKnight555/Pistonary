@@ -30,6 +30,7 @@ export function goneCarKeys(keys, cars) {
 }
 
 const CAR_GONE = 'Das Fahrzeug ist nicht mehr verfügbar (gelöscht oder nicht mehr mit dir geteilt).';
+const REF_GONE = 'Diese Tankung wurde inzwischen gelöscht, die Korrektur lässt sich nicht übertragen. Bitte im Tankbuch prüfen und den Eintrag hier verwerfen.';
 
 // Fehler, bei denen die Übertragung anhält und später erneut versucht.
 const pause = status => status === 0 || status === 401 || status === 403 || status === 429 || status >= 500;
@@ -80,7 +81,15 @@ export function createQueue({ store, lock, send, me, car }) {
       res = await send(entry);
     } catch (e) {
       if (e.status == null || pause(e.status)) return false;
-      await reject(entry, e.status === 404 ? CAR_GONE : e.message);
+      let message = e.message;
+      if (e.status === 404) {
+        // Bei einer Korrektur kann auch nur die Tankung gelöscht sein.
+        message = entry.serverId
+          ? await car(entry.carId).then(c => c?.createdAt && REF_GONE, c => c.status === 404 && CAR_GONE)
+          : CAR_GONE;
+        if (!message) return false;
+      }
+      await reject(entry, message);
       return null;
     }
     if (!res?.id) return false;

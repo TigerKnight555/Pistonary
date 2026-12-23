@@ -21,6 +21,13 @@
   // Mit ungespeicherten Änderungen bleibt das Formular beim Tabwechsel bestehen.
   let dirty = $state(false);
   let vinDirty = $state(false); // ebenso bei FIN und Codes
+  // Auf schmalen Bildschirmen den gewählten Tab in den Blick holen (nur quer).
+  let tabs = $state();
+  $effect(() => {
+    current;
+    tabs?.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  });
+
   const unsaved = key => (key === 'details' && dirty) || (key === 'fin' && vinDirty);
 
   function back() {
@@ -41,7 +48,7 @@
 </PageHead>
 
 {#if !isNew}
-  <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist" bind:this={tabs}>
     {#each CAR_TABS as [key, label] (key)}
       <button type="button" role="tab" aria-selected={current === key} onclick={() => go(carTabPath(id, key))}>
         {label}{unsaved(key) ? ' •' : ''}

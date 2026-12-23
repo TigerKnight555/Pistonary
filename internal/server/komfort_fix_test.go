@@ -118,6 +118,33 @@ func TestUndoRequiredReferenceGone(t *testing.T) {
 	expect(t, e.h, "POST", undo, j{}, e.a, 204)
 }
 
+// Wird eine eigene Art innerhalb der Frist gelöscht, legt Rückgängig sie neu an.
+func TestUndoRecreatesDeletedType(t *testing.T) {
+	e := newUndoEnv(t)
+	var typ struct{ ID int64 }
+	json.Unmarshal([]byte(expect(t, e.h, "POST", "/api/maintenance/types", j{"label": "Politur", "intervalKm": 700}, e.a, 201)), &typ)
+	visit := e.create("/visits", j{"date": "2026-04-01", "items": []j{{"typeId": typ.ID}}})
+	todo := e.create("/todos", j{"title": "glänzen", "typeId": typ.ID})
+	undos := []string{
+		e.remove(fmt.Sprintf("/api/visits/%d", visit)),
+		e.remove(fmt.Sprintf("/api/todos/%d", todo)),
+	}
+	expect(t, e.h, "DELETE", fmt.Sprintf("/api/maintenance/types/%d", typ.ID), nil, e.a, 204)
+	for _, undo := range undos {
+		expect(t, e.h, "POST", undo, j{}, e.a, 204)
+	}
+	const q = `SELECT COUNT(*) FROM %s r JOIN maintenance_types t ON t.id = r.type_id
+		WHERE t.label = 'Politur' AND t.interval_km = 700 AND t.user_id IS NOT NULL`
+	for _, table := range []string{"visit_items", "todos"} {
+		if n := e.count(fmt.Sprintf(q, table)); n != 1 {
+			t.Errorf("%s: %d", table, n)
+		}
+	}
+	if n := e.count(`SELECT COUNT(*) FROM maintenance_types WHERE label LIKE 'Politur%'`); n != 1 {
+		t.Errorf("Arten: %d", n)
+	}
+}
+
 func TestUndoTireRelinkIgnoresReusedIDs(t *testing.T) {
 	e := newUndoEnv(t)
 	tire := e.create("/tires", j{"name": "Winter", "season": "winter"})

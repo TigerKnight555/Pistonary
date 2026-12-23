@@ -85,6 +85,12 @@ func AdoptTypes(ctx context.Context, tx *sql.Tx, carID int64) error {
 	return err
 }
 
+// RestoreType liefert dem Besitzer des Fahrzeugs eine Art mit diesen Angaben:
+// eine gleiche oder eine neu angelegte (für "Rückgängig").
+func RestoreType(ctx context.Context, tx *sql.Tx, carID, owner int64, label, grp string, km, months sql.NullInt64) (int64, error) {
+	return ownerType(ctx, tx, carID, customType{owner: owner, label: label, grp: grp, km: km, months: months})
+}
+
 // ownerType liefert die Art des Besitzers, die t ersetzt: eine gleiche oder
 // eine neue Kopie.
 func ownerType(ctx context.Context, tx *sql.Tx, carID int64, t customType) (int64, error) {

@@ -103,6 +103,58 @@ type snapshot struct {
 	owner   int64
 	created string // Fahrzeug: schützt vor einer wiederverwendeten ID
 	items   []item
+	types   map[int64]customType // verwendete eigene Arten, Schlüssel ist die alte ID
+}
+
+// customType hält eine eigene Wartungsart fest: Sie kann innerhalb der Frist
+// gelöscht werden.
+type customType struct {
+	user       int64
+	created    string
+	label, grp string
+	km, months sql.NullInt64
+}
+
+// keepType merkt sich die eigene Art, auf die die Zeile verweist.
+func (s *Store) keepType(ctx context.Context, snap *snapshot, r row) error {
+	id, ok := r.get("type_id").(int64)
+	if !ok {
+		return nil
+	}
+	var t customType
+	err := s.db.QueryRowContext(ctx, `SELECT user_id, created_at, label, grp, interval_km, interval_months
+		FROM maintenance_types WHERE id = ? AND user_id IS NOT NULL`, id).
+		Scan(&t.user, &t.created, &t.label, &t.grp, &t.km, &t.months)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // Standardart
+	}
+	if err != nil {
+		return err
+	}
+	snap.types[id] = t
+	return nil
+}
+
+// restoreTypes legt inzwischen gelöschte Arten für den Besitzer wieder an und
+// liefert alte -> neue ID.
+func restoreTypes(ctx context.Context, tx *sql.Tx, snap *snapshot) (map[int64]int64, error) {
+	ids := map[int64]int64{}
+	for id, t := range snap.types {
+		var found bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM maintenance_types WHERE id = ? AND user_id = ? AND created_at = ?)`,
+			id, t.user, t.created).Scan(&found); err != nil {
+			return nil, err
+		}
+		if found {
+			continue
+		}
+		new, err := cars.RestoreType(ctx, tx, snap.carID, snap.owner, t.label, t.grp, t.km, t.months)
+		if err != nil {
+			return nil, err
+		}
+		ids[id] = new
+	}
+	return ids, nil
 }
 
 type entry struct {
@@ -178,7 +230,7 @@ func (s *Store) capture(ctx context.Context, path string) (*snapshot, error) {
 	if err != nil || len(parents) == 0 {
 		return nil, err
 	}
-	snap := &snapshot{kind: k}
+	snap := &snapshot{kind: k, types: map[int64]customType{}}
 	snap.carID, _ = parents[0].get("car_id").(int64)
 	err = s.db.QueryRowContext(ctx, `SELECT owner_id, created_at FROM cars WHERE id = ?`, snap.carID).
 		Scan(&snap.owner, &snap.created)
@@ -205,6 +257,15 @@ func (s *Store) capture(ctx context.Context, path string) (*snapshot, error) {
 				x.typeID, _ = f.vals[2].(int64)
 				x.visitCreated, _ = f.vals[3].(string)
 				it.refs[l] = append(it.refs[l], x)
+			}
+		}
+		rows := []row{p}
+		for _, children := range it.children {
+			rows = append(rows, children...)
+		}
+		for _, r := range rows {
+			if err := s.keepType(ctx, snap, r); err != nil {
+				return nil, err
 			}
 		}
 		snap.items = append(snap.items, it)
@@ -446,14 +507,24 @@ func (s *Store) restore(ctx context.Context, userID int64, snap *snapshot) error
 	if err != nil {
 		return err
 	}
+	types, err := restoreTypes(ctx, tx, snap)
+	if err != nil {
+		return err
+	}
+	retype := func(r row, override map[string]any) map[string]any {
+		if old, ok := r.get("type_id").(int64); ok && types[old] != 0 {
+			override["type_id"] = types[old]
+		}
+		return override
+	}
 	for _, it := range snap.items {
-		id, err := insert(ctx, tx, snap.kind.table, it.row, nil)
+		id, err := insert(ctx, tx, snap.kind.table, it.row, retype(it.row, map[string]any{}))
 		if err != nil {
 			return err
 		}
 		for _, c := range snap.kind.children {
 			for _, child := range it.children[c] {
-				if _, err := insert(ctx, tx, c.table, child, map[string]any{c.column: id}); err != nil {
+				if _, err := insert(ctx, tx, c.table, child, retype(child, map[string]any{c.column: id})); err != nil {
 					return err
 				}
 			}

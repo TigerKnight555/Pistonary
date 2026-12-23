@@ -173,6 +173,18 @@ test('wiederverwendete Fahrzeug-ID: nicht an das neue Fahrzeug', async () => {
   assert.match(w.store.map.get('a').error, /Fahrzeug/);
 });
 
+test('404: fehlt nur die korrigierte Tankung, sagt die Meldung das', async () => {
+  const { w, tab } = await filled('a');
+  await w.store.change('a', e => ({ ...e, serverId: 5 }));
+  w.answers.a = 404;
+  await tab.flush(1);
+  assert.match(w.store.map.get('a').error, /Tankung wurde inzwischen gelöscht/);
+  await tab.update('a', 'a-2');
+  w.during = () => { delete w.cars[7]; };
+  await tab.flush(1);
+  assert.match(w.store.map.get('a').error, /Fahrzeug ist nicht mehr verfügbar/);
+});
+
 test('neue Tankung: ohne Netz, bei 401 und ohne ID in die Warteschlange', async () => {
   const run = async post => {
     let queued = 0;
