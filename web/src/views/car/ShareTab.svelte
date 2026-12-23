@@ -49,7 +49,7 @@
     if (!confirm(leaveText(car))) return;
     run(async () => {
       await api.del(`/api/cars/${car.id}/shares/${session.user.id}`);
-      go('/garage');
+      go('/garage', { force: true });
     });
   }
 </script>
