@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
@@ -85,6 +86,7 @@ type ItemInput struct {
 	Title      string   `json:"title"` // nur "Sonstiges"
 	CostCents  *int64   `json:"costCents"`
 	TireSeason *string  `json:"tireSeason"`
+	TireSetID  SetRef   `json:"tireSetId"` // nur Reifenwechsel und -ersatz
 	OilSpec    string   `json:"oilSpec"`
 	OilLiters  *float64 `json:"oilLiters"`
 	OilNorm    string   `json:"oilNorm"`
@@ -112,6 +114,8 @@ type VisitInput struct {
 	Parts       []Part      `json:"parts"`
 	// TodoID: mit dem neuen Termin erledigte Vormerkung (nur beim Anlegen).
 	TodoID *int64 `json:"todoId,omitempty"`
+	// Key: Wiederholungsschlüssel des Clients (nur beim Anlegen).
+	Key string `json:"key,omitempty"`
 }
 
 type Item struct {
@@ -134,6 +138,8 @@ type Visit struct {
 	Items       []Item   `json:"items"`
 	Parts       []Part   `json:"parts"`
 	TotalCents  int64    `json:"totalCents"`
+	// Attachments sind nur lesbar (POST /api/visits/{id}/attachments).
+	Attachments []cars.Attachment `json:"attachments"`
 }
 
 func (v *Visit) sum() {
@@ -204,6 +210,9 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 		it.OilSpec, it.OilNorm = strings.TrimSpace(it.OilSpec), strings.TrimSpace(it.OilNorm)
 		if it.TireSeason != nil && (*it.TireSeason == "" || !standard(KeyTireChange)) {
 			it.TireSeason = nil
+		}
+		if !standard(KeyTireChange) && !standard(KeyTireReplacement) {
+			it.TireSetID = SetRef{Given: true}
 		}
 		if !standard(KeyOilChange) {
 			it.OilSpec, it.OilNorm, it.OilLiters = "", "", nil

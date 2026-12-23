@@ -1,7 +1,22 @@
 <script>
-  import { SEASONS } from '../../lib/maint.js';
+  import { SEASONS, TIRE_KEYS, effectiveTireSet } from '../../lib/maint.js';
+  import { TIRE_SEASONS } from '../../lib/garage.js';
 
-  let { pos = $bindable(), unit } = $props();
+  let { pos = $bindable(), unit, sets = [], suggestedId = null } = $props();
+
+  const set = $derived(sets.find(s => s.id === effectiveTireSet(pos, suggestedId)));
+
+  // Der Satz bestimmt die Saison; eine abweichende Saison hebt die Zuordnung auf.
+  function pickSet(e) {
+    const picked = sets.find(s => s.id === Number(e.currentTarget.value));
+    pos.tireSetId = picked?.id ?? '';
+    if (picked) pos.tireSeason = picked.season;
+  }
+  function pickSeason(e) {
+    pos.tireSeason = e.currentTarget.value;
+    // Ab jetzt selbst gewählt: ein anderes Datum ändert den Satz nicht mehr.
+    pos.tireSetId = set?.season === pos.tireSeason ? set.id : '';
+  }
 </script>
 
 <div>
@@ -16,10 +31,19 @@
       {#if pos.typeKey === 'other'}
         <label class="f"><span class="req">Bezeichnung</span><input type="text" bind:value={pos.title} onfocus={() => (pos.open = true)}></label>
       {/if}
+      {#if TIRE_KEYS.includes(pos.typeKey) && sets.length}
+        <label class="f">
+          <span>{pos.typeKey === 'tire_change' ? 'Montierter Reifensatz' : 'Neuer Reifensatz'}</span>
+          <select value={set?.id ?? ''} onchange={pickSet}>
+            <option value="">Ohne Zuordnung</option>
+            {#each sets as s (s.id)}<option value={s.id}>{s.name} ({TIRE_SEASONS[s.season]})</option>{/each}
+          </select>
+        </label>
+      {/if}
       {#if pos.typeKey === 'tire_change'}
         <label class="f">
           <span>Jetzt montiert</span>
-          <select bind:value={pos.tireSeason}>
+          <select value={set?.season ?? pos.tireSeason} onchange={pickSeason}>
             <option value="">–</option>
             {#each Object.entries(SEASONS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>

@@ -149,3 +149,27 @@ func TestSweepRestoresReferencedFiles(t *testing.T) {
 		t.Fatalf("nicht wiederhergestellt: %q %v", data, err)
 	}
 }
+
+// Belege ohne Termin (ältere Version hat einen Termin gelöscht) verschwinden.
+func TestSweepDropsReceiptsWithoutVisit(t *testing.T) {
+	db := storagetest.Open(t)
+	d := In(t.TempDir())
+	receipt, _ := d.Write([]byte("x"))
+	plate, _ := d.Write([]byte("x"))
+	for _, q := range []string{
+		`INSERT INTO users(id, name, email, password_hash) VALUES(1, 'a', 'a@example.org', 'h')`,
+		`INSERT INTO cars(id, owner_id, manufacturer, model) VALUES(1, 1, 'VW', 'Golf')`,
+		`INSERT INTO attachments(car_id, kind, file_name, content_type, size_bytes) VALUES(1, 'invoice', '` + receipt + `', 'image/jpeg', 1)`,
+		`INSERT INTO attachments(car_id, kind, file_name, content_type, size_bytes) VALUES(1, 'plate', '` + plate + `', 'image/jpeg', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := d.Sweep(context.Background(), db.DB, 0)
+	var rows int
+	db.QueryRow(`SELECT COUNT(*) FROM attachments`).Scan(&rows)
+	if err != nil || n != 1 || rows != 1 {
+		t.Fatalf("%d Dateien, %d Zeilen, %v", n, rows, err)
+	}
+}

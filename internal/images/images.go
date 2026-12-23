@@ -16,6 +16,8 @@ import (
 const (
 	MaxWidth  = 1600
 	MaxHeight = 1200
+	// MaxReceipt: Belege und Typenschilder müssen lesbar bleiben.
+	MaxReceipt = 2000
 
 	maxPixels = 24_000_000
 	// maxDecodeBytes begrenzt den Speicher, den das Dekodieren braucht. Der
@@ -38,6 +40,18 @@ var mu sync.Mutex
 // Process liefert das Bild als JPEG mit höchstens MaxWidth × MaxHeight, richtig
 // gedreht und ohne Metadaten (EXIF, GPS). Transparenz wird weiß.
 func Process(data []byte) ([]byte, error) {
+	return resize(data, MaxWidth, MaxHeight, maxDecodeBytes)
+}
+
+// ProcessReceipt verkleinert auf höchstens MaxReceipt × MaxReceipt. Das größere
+// Ergebnis (samt gedrehter Kopie, je 4 Byte je Punkt) geht vom Dekodier-Budget
+// ab, damit die Spitze im Speicher dieselbe bleibt.
+func ProcessReceipt(data []byte) ([]byte, error) {
+	const extra = 2 * 4 * (MaxReceipt*MaxReceipt - MaxWidth*MaxHeight)
+	return resize(data, MaxReceipt, MaxReceipt, maxDecodeBytes-extra)
+}
+
+func resize(data []byte, maxW, maxH int, budget int64) ([]byte, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -45,7 +59,7 @@ func Process(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if need > maxDecodeBytes {
+	if need > budget {
 		return nil, errPixels
 	}
 	orientation, decode := head.orientation, head.decode
@@ -59,7 +73,7 @@ func Process(data []byte) ([]byte, error) {
 	if swapped {
 		w, h = h, w
 	}
-	w, h = fit(w, h)
+	w, h = fit(w, h, maxW, maxH)
 	if swapped {
 		w, h = h, w
 	}
@@ -105,13 +119,13 @@ func looksSupported(data []byte) bool {
 	return bytes.HasPrefix(data, []byte{0xff, 0xd8}) || bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n"))
 }
 
-// fit verkleinert auf höchstens MaxWidth × MaxHeight, ohne zu vergrößern.
-func fit(w, h int) (int, int) {
-	if w <= MaxWidth && h <= MaxHeight {
+// fit verkleinert auf höchstens maxW × maxH, ohne zu vergrößern.
+func fit(w, h, maxW, maxH int) (int, int) {
+	if w <= maxW && h <= maxH {
 		return w, h
 	}
-	if w*MaxHeight >= h*MaxWidth { // breiter als 4:3
-		return MaxWidth, max(1, (h*MaxWidth+w/2)/w)
+	if w*maxH >= h*maxW { // breiter als der Rahmen
+		return maxW, max(1, (h*maxW+w/2)/w)
 	}
-	return max(1, (w*MaxHeight+h/2)/h), MaxHeight
+	return max(1, (w*maxH+h/2)/h), maxH
 }

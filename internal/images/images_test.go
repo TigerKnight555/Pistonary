@@ -238,3 +238,14 @@ func progressiveHeader(w, h uint16) []byte {
 	out = append(out, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0)
 	return append(out, 0xff, 0xda, 0, 2)
 }
+
+func TestProcessReceiptSize(t *testing.T) {
+	out, err := ProcessReceipt(asJPEG(t, image.NewGray(image.Rect(0, 0, 3000, 2400))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(out))
+	if err != nil || cfg.Width != 2000 || cfg.Height != 1600 {
+		t.Fatal(cfg, err)
+	}
+}

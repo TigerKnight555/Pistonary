@@ -1,6 +1,7 @@
 <script>
   // Wiederverwendbarer Dialog auf Basis von <dialog>. children = Inhalt, actions = Fußzeile.
-  let { open = false, title, onsubmit, onclose, children, actions } = $props();
+  // locked: Escape schließt nicht, etwa während gespeichert wird.
+  let { open = false, title, onsubmit, onclose, locked = false, children, actions } = $props();
   let el = $state(null);
 
   $effect(() => {
@@ -13,7 +14,14 @@
   });
 </script>
 
-<dialog bind:this={el} {onclose}>
+<!-- Auch die Taste abfangen: Browser ignorieren ein zweites preventDefault auf cancel. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<dialog
+  bind:this={el}
+  {onclose}
+  oncancel={e => locked && e.preventDefault()}
+  onkeydown={e => locked && e.key === 'Escape' && e.preventDefault()}
+>
   <form
     novalidate
     onsubmit={e => {

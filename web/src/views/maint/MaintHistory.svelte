@@ -16,6 +16,10 @@
   const odo = v => (v.mileageKm == null ? '–' : dist(v.mileageKm, unit));
 </script>
 
+{#snippet images(v)}
+  {#if v.attachments.length}<span class="chip">{v.attachments.length === 1 ? '1 Bild' : `${v.attachments.length} Bilder`}</span>{/if}
+{/snippet}
+
 <section class="card">
   <header><h2>Verlauf</h2><span class="small muted">{visits.length} insgesamt</span></header>
   <div class="fgrid" style="margin-bottom:12px">
@@ -40,7 +44,7 @@
             <tr onclick={() => onedit(v)}>
               <td><button type="button" class="link" onclick={e => { e.stopPropagation(); onedit(v); }}>{fdate(v.date)}</button></td>
               <td class="n">{odo(v)}</td>
-              <td><span class="chips">{#each v.items as i (i.id)}<span class="chip">{itemLabel(i)}</span>{/each}</span></td>
+              <td><span class="chips">{#each v.items as i (i.id)}<span class="chip">{itemLabel(i)}</span>{/each}{@render images(v)}</span></td>
               <td>{performer(v)}</td>
               <td class="n">{eur(v.totalCents)}</td>
             </tr>
@@ -52,7 +56,7 @@
       {#each slice as v (v.id)}
         <button type="button" class="rcard" onclick={() => onedit(v)}>
           <span class="top"><strong>{fdate(v.date)}</strong><span class="chip num">{eur(v.totalCents)}</span></span>
-          <span class="chips">{#each v.items as i (i.id)}<span class="chip">{itemLabel(i)}</span>{/each}</span>
+          <span class="chips">{#each v.items as i (i.id)}<span class="chip">{itemLabel(i)}</span>{/each}{@render images(v)}</span>
           <span class="small muted num">{odo(v)} · {performer(v)}</span>
         </button>
       {/each}

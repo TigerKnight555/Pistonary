@@ -29,12 +29,23 @@ var tables = map[string]string{
 	"events":     `SELECT * FROM events WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"expenses":   `SELECT * FROM expenses WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"todos":      `SELECT * FROM todos WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"tireSets":   `SELECT * FROM tire_sets WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"equipment":  `SELECT * FROM car_equipment WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"valuations": `SELECT * FROM car_valuations WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
+
+	"catalogParts":  `SELECT * FROM catalog_parts WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"shoppingItems": `SELECT * FROM shopping_items WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	// Nur die Angaben zu Bildern und Belegen, keine Bilddaten.
+	"attachments": `SELECT id, car_id, visit_id, kind, content_type, size_bytes, created_at FROM attachments
+		WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
 }
 
 const (
 	visitItems = `SELECT i.*, t.key AS type_key, t.label AS type_label FROM visit_items i
 		JOIN maintenance_types t ON t.id = i.type_id
 		WHERE i.visit_id IN (SELECT id FROM visits WHERE car_id IN ` + ownCars + `) ORDER BY i.id`
+	partNumbers = `SELECT * FROM catalog_part_numbers
+		WHERE part_id IN (SELECT id FROM catalog_parts WHERE car_id IN ` + ownCars + `) ORDER BY id`
 	visitParts = `SELECT * FROM visit_parts
 		WHERE visit_id IN (SELECT id FROM visits WHERE car_id IN ` + ownCars + `) ORDER BY id`
 )
@@ -85,9 +96,29 @@ func Collect(ctx context.Context, db *sql.DB, userID int64) (map[string]any, err
 			return nil, err
 		}
 	}
+	for _, c := range out["cars"].([]row) {
+		if s, ok := c["vin_data"].(string); ok && json.Valid([]byte(s)) {
+			c["vin_data"] = json.RawMessage(s)
+		}
+	}
+	numbers, err := query(ctx, db, partNumbers, userID)
+	if err != nil {
+		return nil, err
+	}
+	parts := map[any]row{}
+	for _, p := range out["catalogParts"].([]row) {
+		p["numbers"] = []row{}
+		parts[p["id"]] = p
+	}
+	for _, n := range numbers {
+		if p := parts[n["part_id"]]; p != nil {
+			p["numbers"] = append(p["numbers"].([]row), n)
+		}
+	}
 	visits := out["visits"].([]row)
 	byID := map[any]row{}
 	for _, v := range visits {
+		delete(v, "idem_key") // nur für Wiederholungen, keine Nutzerangabe
 		v["items"], v["parts"] = []row{}, []row{}
 		byID[v["id"]] = v
 	}
