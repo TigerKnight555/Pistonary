@@ -34,7 +34,7 @@
       </div>
       <div class="row">
         <span class="chip">{c.year ?? '–'}</span>
-        <span class="chip">{powerText(c)}</span>
+        {#if c.powerPs != null}<span class="chip">{powerText(c)}</span>{/if}
         {#if c.fuel}<span class="chip" style="color:{fuelColor(c.fuel)}">{c.fuel}</span>{/if}
         {#if shareLabel(c)}<span class="chip share">{shareLabel(c)}</span>{/if}
       </div>

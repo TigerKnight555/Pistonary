@@ -55,6 +55,6 @@
   .open img { width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); display: block; }
   .del { position: absolute; top: -8px; right: -8px; background: var(--surface); border: 1px solid var(--line); border-radius: 50%; padding: 2px 6px; }
   .lightbox { width: min(1000px, calc(100vw - 16px)); }
-  .lightbox img { display: block; width: 100%; max-height: calc(100vh - 110px); object-fit: contain; }
+  .lightbox img { display: block; width: 100%; max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); object-fit: contain; }
   .bar { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px; }
 </style>

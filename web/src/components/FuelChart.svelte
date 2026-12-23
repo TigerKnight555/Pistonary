@@ -4,9 +4,14 @@
   // points: [{date, value, refuelingId, odd, partialCount}], type: 'line' | 'bar'
   let { points, type, color, avg, avgLabel, view, unit, decimals = 2, onpick } = $props();
 
-  const W = 640, H = 230, L = 52, R = 14, T = 14, B = 28;
-  const iw = W - L - R;
-  const ih = H - T - B;
+  // Auf schmalen Bildschirmen so breit wie der Platz, sonst schrumpft die Schrift mit.
+  let width = $state(640);
+  const W = $derived(Math.min(640, Math.max(260, width || 640)));
+  const H = $derived(W < 480 ? 200 : 230);
+  const L = $derived(W < 480 ? 42 : 52);
+  const R = 14, T = 14, B = 28;
+  const iw = $derived(W - L - R);
+  const ih = $derived(H - T - B);
 
   function niceStep(r) {
     if (r <= 0) return 1;
@@ -60,7 +65,7 @@
   });
 </script>
 
-<div class="chart">
+<div class="chart" bind:clientWidth={width}>
   <svg viewBox="0 0 {W} {H}" role="img" aria-label="Diagramm">
     {#each g.grid as t}
       <line x1={L} x2={W - R} y1={t.y} y2={t.y} stroke="var(--line)" stroke-width="1" />

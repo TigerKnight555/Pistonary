@@ -77,7 +77,7 @@
     {#each rows as e (e.id)}
       {@const u = lastUse(e)}
       <div class="part">
-        <div class="main">
+        <div class="info">
           <strong>{e.name}</strong>
           {#if e.typeId}<span class="small muted">{typeLabel(e.typeId)}</span>{/if}
           {#if e.oemNo}<span class="small">Original <span class="num">{e.oemNo}</span></span>{/if}
@@ -103,7 +103,7 @@
     </header>
     {#each extra as u (u.key)}
       <div class="part">
-        <div class="main">
+        <div class="info">
           <strong>{u.name}</strong>
           {#if u.partNo}<span class="small num">{u.partNo}</span>{/if}
           <span class="small muted">{u.typeIds.map(typeLabel).join(', ')}</span>
@@ -124,6 +124,6 @@
 <style>
   .part { display: flex; gap: 10px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .part:last-child { border-bottom: 0; }
-  .main { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  .info { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
   .code { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 </style>
