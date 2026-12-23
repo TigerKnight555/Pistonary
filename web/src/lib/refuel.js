@@ -41,13 +41,14 @@ export function recalc(f, order, edited) {
   return order;
 }
 
+// f.odo: im Dialog gewählte Einheit, sonst die des Fahrzeugs.
 export function toRefuelInput(f, odoUnit, oldKm = null) {
   const mileage = parseDecimal(f.mileage);
   return {
     date: f.date,
     liters: parseDecimal(f.liters),
     priceCents: toCents(f.total),
-    mileageKm: mileage == null ? null : odoToKm(mileage, odoUnit, oldKm),
+    mileageKm: mileage == null ? null : odoToKm(mileage, f.odo ?? odoUnit, oldKm),
     partial: !!f.partial,
     missed: !!f.missed,
     grade: f.grade.trim(),
@@ -58,7 +59,7 @@ export function toRefuelInput(f, odoUnit, oldKm = null) {
 
 export function validateRefuel(input) {
   if (!input.date) return 'Bitte ein Datum angeben.';
-  if (input.mileageKm == null) return 'Bitte den Kilometerstand angeben.';
+  if (input.mileageKm == null) return 'Bitte den Tachostand angeben.';
   if (input.liters == null || input.liters <= 0 || input.priceCents == null) {
     return 'Bitte zwei der Werte Liter, Preis pro Liter und Gesamtpreis angeben.';
   }

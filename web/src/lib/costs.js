@@ -20,12 +20,13 @@ export const eventForm = (e, unit, today) => ({
 });
 
 // oldKm = bisheriger Wert: bleibt bei unveränderter Anzeige erhalten (Meilen-Tacho).
+// f.odo: im Dialog gewählte Einheit, sonst die des Fahrzeugs.
 export function toEventInput(f, unit, oldKm = null) {
   return {
     title: f.title.trim(),
     type: f.type,
     date: f.date,
-    mileageKm: odoToKm(parseDecimal(f.mileage), unit, oldKm),
+    mileageKm: odoToKm(parseDecimal(f.mileage), f.odo ?? unit, oldKm),
     costCents: toCents(f.cost),
     description: f.description.trim(),
     notes: f.notes.trim(),

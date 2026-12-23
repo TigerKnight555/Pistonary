@@ -35,6 +35,21 @@ export function odoToKm(v, unit, oldKm = null) {
   return unit === 'mi' ? v * MI : v;
 }
 
+// Wechsel der Eingabe-Einheit: ein unveränderter Wert (oldKm) wird umgerechnet,
+// selbst Getipptes bleibt stehen und gilt ab jetzt in der neuen Einheit.
+export function switchOdo(value, from, to, oldKm = null) {
+  const v = parseDecimal(value);
+  return v != null && oldKm != null && kmToOdo(oldKm, from) === v ? kmToOdo(oldKm, to) : value;
+}
+
+// Umgerechneter Wert unter dem Eingabefeld, sobald Meilen im Spiel sind.
+export function odoHint(value, odo, unit, oldKm = null) {
+  const v = parseDecimal(value);
+  if (v == null || (odo !== 'mi' && unit !== 'mi')) return '';
+  const km = odoToKm(v, odo, oldKm);
+  return odo === 'mi' ? `= ${num(km, 1)} km` : `= ${num(kmToOdo(km, 'mi'), 1)} mi`;
+}
+
 // Fahrleistung der Meilen-Ansicht aus dem km-Wert der API (period: 'month' | 'year').
 export const mileageLabelMi = (km, period) =>
   km == null ? '' : `Ø ${num(km / MI, 0)} mi/${period === 'month' ? 'Monat' : 'Jahr'}`;
