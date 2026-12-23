@@ -81,17 +81,42 @@ func (s *Store) Create(ctx context.Context, userID, carID int64, in Input) (Refu
 	if err := in.Normalize(); err != nil {
 		return Refueling{}, err
 	}
+	key := in.Key
+	in.Key = ""
+	if err := cars.CheckKey(key); err != nil {
+		return Refueling{}, err
+	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km,
-		partial, missed, grade, station, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		carID, in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes)
+		partial, missed, grade, station, notes, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+		ON CONFLICT(car_id, idem_key) DO NOTHING`,
+		carID, in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes, key)
 	if err != nil {
 		return Refueling{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return Refueling{}, err
+	} else if n == 0 {
+		return s.repeated(ctx, carID, key, in)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
 		return Refueling{}, err
 	}
 	return s.get(ctx, id)
+}
+
+// repeated liefert die Tankung eines wiederholten Anlegens. Weichen die Werte
+// ab (nach dem Senden offline bearbeitet), wird nichts stillschweigend verworfen.
+func (s *Store) repeated(ctx context.Context, carID int64, key string, in Input) (Refueling, error) {
+	r, err := scanRef(s.db.QueryRowContext(ctx,
+		`SELECT `+columns+` FROM refuelings WHERE car_id = ? AND idem_key = ?`, carID, key))
+	if err != nil {
+		return Refueling{}, err
+	}
+	if r.Input != in {
+		return Refueling{}, apperr.ConflictError{Msg: "Diese Tankung wurde schon mit anderen Werten übertragen. Bitte im Tankbuch prüfen."}
+	}
+	return r, nil
 }
 
 func (s *Store) Update(ctx context.Context, userID, id int64, in Input) (Refueling, error) {

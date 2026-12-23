@@ -115,6 +115,9 @@ func Collect(ctx context.Context, db *sql.DB, userID int64) (map[string]any, err
 			p["numbers"] = append(p["numbers"].([]row), n)
 		}
 	}
+	for _, r := range out["refuelings"].([]row) {
+		delete(r, "idem_key")
+	}
 	visits := out["visits"].([]row)
 	byID := map[any]row{}
 	for _, v := range visits {
