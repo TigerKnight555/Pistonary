@@ -85,6 +85,7 @@ type ItemInput struct {
 	Title      string   `json:"title"` // nur "Sonstiges"
 	CostCents  *int64   `json:"costCents"`
 	TireSeason *string  `json:"tireSeason"`
+	TireSetID  SetRef   `json:"tireSetId"` // nur Reifenwechsel und -ersatz
 	OilSpec    string   `json:"oilSpec"`
 	OilLiters  *float64 `json:"oilLiters"`
 	OilNorm    string   `json:"oilNorm"`
@@ -204,6 +205,9 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 		it.OilSpec, it.OilNorm = strings.TrimSpace(it.OilSpec), strings.TrimSpace(it.OilNorm)
 		if it.TireSeason != nil && (*it.TireSeason == "" || !standard(KeyTireChange)) {
 			it.TireSeason = nil
+		}
+		if !standard(KeyTireChange) && !standard(KeyTireReplacement) {
+			it.TireSetID = SetRef{Given: true}
 		}
 		if !standard(KeyOilChange) {
 			it.OilSpec, it.OilNorm, it.OilLiters = "", "", nil

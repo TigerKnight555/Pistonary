@@ -243,13 +243,13 @@ func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visi
 		var visitID int64
 		var it Item
 		err := r.Scan(&visitID, &it.ID, &it.TypeID, &it.TypeKey, &it.Label, &it.Title, &it.CostCents, &it.TireSeason,
-			&it.OilSpec, &it.OilLiters, &it.OilNorm, &it.DueDate, &it.DueKm, &it.Notes)
+			&it.TireSetID.ID, &it.OilSpec, &it.OilLiters, &it.OilNorm, &it.DueDate, &it.DueKm, &it.Notes)
 		if v := index[visitID]; v != nil {
 			v.Items = append(v.Items, it)
 		}
 		return err
-	}, `SELECT i.visit_id, i.id, i.type_id, t.key, t.label, i.title, i.cost_cents, i.tire_season, i.oil_spec,
-		i.oil_liters, i.oil_norm, i.due_date, i.due_km, i.notes
+	}, `SELECT i.visit_id, i.id, i.type_id, t.key, t.label, i.title, i.cost_cents, i.tire_season, i.tire_set_id,
+		i.oil_spec, i.oil_liters, i.oil_norm, i.due_date, i.due_km, i.notes
 		FROM visit_items i JOIN visits v ON v.id = i.visit_id JOIN maintenance_types t ON t.id = i.type_id
 		WHERE `+where+` ORDER BY i.id`, arg)
 	if err != nil {
@@ -330,6 +330,9 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 	if err := in.normalize(types); err != nil {
 		return Visit{}, err
 	}
+	if err := s.resolveTireSets(ctx, carID, id, types, in.Items); err != nil {
+		return Visit{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Visit{}, err
@@ -370,8 +373,9 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 	}
 	for _, it := range in.Items {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_items(visit_id, type_id, title, cost_cents, tire_season,
-			oil_spec, oil_liters, oil_norm, due_date, due_km, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
+			tire_set_id, oil_spec, oil_liters, oil_norm, due_date, due_km, notes)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.TireSetID.ID, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
 			it.DueKm, it.Notes); err != nil {
 			return Visit{}, err
 		}

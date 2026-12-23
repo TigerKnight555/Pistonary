@@ -29,6 +29,9 @@ var tables = map[string]string{
 	"events":     `SELECT * FROM events WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"expenses":   `SELECT * FROM expenses WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"todos":      `SELECT * FROM todos WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"tireSets":   `SELECT * FROM tire_sets WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"equipment":  `SELECT * FROM car_equipment WHERE car_id IN ` + ownCars + ` ORDER BY car_id, id`,
+	"valuations": `SELECT * FROM car_valuations WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 }
 
 const (
@@ -83,6 +86,11 @@ func Collect(ctx context.Context, db *sql.DB, userID int64) (map[string]any, err
 	for name, q := range tables {
 		if out[name], err = query(ctx, db, q, userID); err != nil {
 			return nil, err
+		}
+	}
+	for _, c := range out["cars"].([]row) {
+		if s, ok := c["vin_data"].(string); ok && json.Valid([]byte(s)) {
+			c["vin_data"] = json.RawMessage(s)
 		}
 	}
 	visits := out["visits"].([]row)

@@ -13,6 +13,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/costs"
 	"github.com/TigerKnight555/Pistonary/internal/export"
 	"github.com/TigerKnight555/Pistonary/internal/fuel"
+	"github.com/TigerKnight555/Pistonary/internal/garage"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 	"github.com/TigerKnight555/Pistonary/internal/logbook"
 	"github.com/TigerKnight555/Pistonary/internal/maint"
@@ -21,6 +22,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/system"
 	"github.com/TigerKnight555/Pistonary/internal/todos"
 	"github.com/TigerKnight555/Pistonary/internal/uploads"
+	"github.com/TigerKnight555/Pistonary/internal/vin"
 )
 
 type Deps struct {
@@ -30,6 +32,7 @@ type Deps struct {
 	Version  string              // laufende Version (ldflags)
 	Updater  *selfupdate.Updater // nil = kein Selbst-Update
 	Backup   *backup.Service     // nil = keine Sicherung
+	VIN      vin.Client          // Nullwert = NHTSA; Tests setzen einen eigenen Server
 }
 
 // New baut den kompletten Handler. Neue Fachbereiche registrieren hier ihre Routen.
@@ -52,7 +55,7 @@ func New(d Deps) http.Handler {
 	authH.Routes(mux)
 	carStore := cars.NewStore(d.DB.DB)
 	carStore.Files = uploads.In(d.Config.DataDir)
-	(&cars.Handler{Store: carStore}).Routes(mux, authH.Require)
+	(&cars.Handler{Store: carStore, VIN: d.VIN}).Routes(mux, authH.Require)
 	fuelStore := fuel.NewStore(d.DB.DB, carStore)
 	maintStore := maint.NewStore(d.DB.DB, carStore)
 	(&fuel.Handler{Store: fuelStore}).Routes(mux, authH.Require)
@@ -61,6 +64,7 @@ func New(d Deps) http.Handler {
 	logStore := logbook.NewStore(d.DB.DB, carStore)
 	(&logbook.Handler{Store: logStore}).Routes(mux, authH.Require)
 	(&costs.Handler{Store: costs.NewStore(carStore, fuelStore, maintStore, logStore)}).Routes(mux, authH.Require)
+	(&garage.Handler{Store: garage.NewStore(d.DB.DB, carStore, maintStore)}).Routes(mux, authH.Require)
 	(&system.Handler{Version: d.Version, Updater: d.Updater}).Routes(mux, authH.Require, authH.RequireAdmin)
 
 	export.Routes(mux, d.DB.DB, authH.Require)

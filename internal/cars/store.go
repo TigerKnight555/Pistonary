@@ -3,6 +3,7 @@ package cars
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
@@ -49,16 +50,22 @@ func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 const columns = `id, owner_id, manufacturer, model, year, power_ps, power_unit, fuel, transmission,
 	engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents, purchase_date,
 	purchase_price_cents, unrecorded_default, created_at,
+	vin, model_code, engine_code, color_code, color_name, vin_data, vin_fetched_at,
 	(SELECT substr(a.file_name, 1, 16) FROM attachments a WHERE a.car_id = cars.id AND a.kind = 'car_image')`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanCar(row scanner) (Car, error) {
 	var c Car
+	var vinData sql.NullString
 	err := row.Scan(&c.ID, &c.OwnerID, &c.Manufacturer, &c.Model, &c.Year, &c.PowerPS, &c.PowerUnit,
 		&c.Fuel, &c.Transmission, &c.EngineCCM, &c.MileageKm, &c.OdoUnit, &c.Plate, &c.Notes,
 		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents,
-		&c.UnrecordedDefault, &c.CreatedAt, &c.ImageVersion)
+		&c.UnrecordedDefault, &c.CreatedAt, &c.VIN, &c.ModelCode, &c.EngineCode, &c.ColorCode, &c.ColorName,
+		&vinData, &c.VinFetchedAt, &c.ImageVersion)
+	if vinData.Valid && json.Valid([]byte(vinData.String)) {
+		c.VinData = json.RawMessage(vinData.String)
+	}
 	return c, err
 }
 
@@ -96,11 +103,12 @@ func (s *Store) Create(ctx context.Context, userID int64, in Input) (Car, error)
 	res, err := s.db.ExecContext(ctx, `INSERT INTO cars(owner_id, manufacturer, model, year, power_ps,
 		power_unit, fuel, transmission, engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents,
 		insurance_cents, purchase_date, purchase_price_cents,
-		unrecorded_default)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		unrecorded_default, vin, model_code, engine_code, color_code, color_name)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
-		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault)
+		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault,
+		in.VIN, in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName)
 	if err != nil {
 		return Car{}, err
 	}
@@ -119,13 +127,19 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 	if role != RoleOwner {
 		return Car{}, apperr.ErrForbidden
 	}
-	// Fehlt das Feld (z. B. älterer Client), bleibt der gespeicherte Wert.
+	// Fehlt ein Feld (z. B. älterer Client), bleibt der gespeicherte Wert.
+	cur, err := s.Get(ctx, userID, carID)
+	if err != nil {
+		return Car{}, err
+	}
 	if in.UnrecordedDefault == "" {
-		cur, err := s.Get(ctx, userID, carID)
-		if err != nil {
-			return Car{}, err
-		}
 		in.UnrecordedDefault = cur.UnrecordedDefault
+	}
+	for _, f := range []struct{ in, cur **string }{{&in.VIN, &cur.VIN}, {&in.ModelCode, &cur.ModelCode},
+		{&in.EngineCode, &cur.EngineCode}, {&in.ColorCode, &cur.ColorCode}, {&in.ColorName, &cur.ColorName}} {
+		if *f.in == nil {
+			*f.in = *f.cur
+		}
 	}
 	if err := in.Normalize(); err != nil {
 		return Car{}, err
@@ -133,10 +147,16 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 	_, err = s.db.ExecContext(ctx, `UPDATE cars SET manufacturer = ?, model = ?, year = ?, power_ps = ?,
 		power_unit = ?, fuel = ?, transmission = ?, engine_ccm = ?, mileage_km = ?, odo_unit = ?,
 		plate = ?, notes = ?, tax_cents = ?, insurance_cents = ?, purchase_date = ?,
-		purchase_price_cents = ?, unrecorded_default = ? WHERE id = ?`,
+		purchase_price_cents = ?, unrecorded_default = ?, model_code = ?, engine_code = ?, color_code = ?,
+		color_name = ?,
+		-- Die Antwort der NHTSA gehört zur alten FIN (rechts steht der alte Wert).
+		vin_data = CASE WHEN vin = ? THEN vin_data END,
+		vin_fetched_at = CASE WHEN vin = ? THEN vin_fetched_at END,
+		vin = ? WHERE id = ?`,
 		in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
-		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault, carID)
+		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault,
+		in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName, in.VIN, in.VIN, in.VIN, carID)
 	if err != nil {
 		return Car{}, err
 	}

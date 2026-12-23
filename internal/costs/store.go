@@ -2,6 +2,7 @@ package costs
 
 import (
 	"context"
+	"slices"
 
 	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/fuel"
@@ -72,6 +73,18 @@ func (s *Store) Summary(ctx context.Context, userID, carID int64, months int, to
 		return Summary{}, err
 	}
 	return Compute(in, months, today), nil
+}
+
+// SincePurchase sind alle Kosten seit dem Kaufdatum (ohne Kaufdatum: alle).
+func (s *Store) SincePurchase(ctx context.Context, userID, carID int64, today string) (Summary, error) {
+	_, _, in, err := s.load(ctx, userID, carID)
+	if err != nil {
+		return Summary{}, err
+	}
+	if in.PurchaseDate != nil {
+		in.Entries = slices.DeleteFunc(in.Entries, func(e Entry) bool { return e.Date < *in.PurchaseDate })
+	}
+	return Compute(in, 0, today), nil
 }
 
 // Years ist die Jahresübersicht, neuestes Jahr zuerst.
