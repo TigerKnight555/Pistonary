@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"io/fs"
 	"net/http"
@@ -52,9 +53,14 @@ func New(d Deps) http.Handler {
 		AllowSignup:   d.Config.AllowSignup,
 		SecureCookies: d.Config.SecureCookies,
 	}
-	authH.Routes(mux)
 	carStore := cars.NewStore(d.DB.DB)
 	carStore.Files = uploads.In(d.Config.DataDir)
+	authH.CarAccess = func(ctx context.Context, userID, carID int64) error {
+		_, err := carStore.Access(ctx, userID, carID)
+		return err
+	}
+	authH.Store.DeleteData = carStore.DeleteOwnedBy
+	authH.Routes(mux)
 	(&cars.Handler{Store: carStore, VIN: d.VIN}).Routes(mux, authH.Require)
 	fuelStore := fuel.NewStore(d.DB.DB, carStore)
 	maintStore := maint.NewStore(d.DB.DB, carStore)
