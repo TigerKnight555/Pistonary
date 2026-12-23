@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -53,13 +54,13 @@ func otherProcess(t *testing.T, mode, dir string) (stop func()) {
 	if line, err := bufio.NewReader(out).ReadString('\n'); !strings.HasPrefix(line, "bereit") {
 		t.Fatalf("zweiter Prozess: %q %v", line, err)
 	}
-	stopped := false
+	// Once: ein Test stoppt aus einem Timer, das Aufräumen aus der Test-Goroutine
+	var once sync.Once
 	stop = func() {
-		if !stopped {
-			stopped = true
+		once.Do(func() {
 			in.Close()
 			cmd.Wait()
-		}
+		})
 	}
 	t.Cleanup(stop)
 	return stop
