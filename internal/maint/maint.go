@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/dates"
 )
 
@@ -135,6 +136,8 @@ type Visit struct {
 	Items       []Item   `json:"items"`
 	Parts       []Part   `json:"parts"`
 	TotalCents  int64    `json:"totalCents"`
+	// Attachments sind nur lesbar (POST /api/visits/{id}/attachments).
+	Attachments []cars.Attachment `json:"attachments"`
 }
 
 func (v *Visit) sum() {

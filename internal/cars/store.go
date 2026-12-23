@@ -23,7 +23,7 @@ const (
 // Transaktion oder einer rows-Schleife führt zum Deadlock.
 type Store struct {
 	db    *sql.DB
-	Files uploads.Dir // Ablage der Fahrzeugbilder
+	Files uploads.Dir // Ablage der Bilder und Belege
 }
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
@@ -50,7 +50,7 @@ func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
 const columns = `id, owner_id, manufacturer, model, year, power_ps, power_unit, fuel, transmission,
 	engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents, insurance_cents, purchase_date,
 	purchase_price_cents, unrecorded_default, created_at,
-	vin, model_code, engine_code, color_code, color_name, vin_data, vin_fetched_at,
+	vin, model_code, engine_code, color_code, color_name, vin_data, vin_fetched_at, catalog_url,
 	(SELECT substr(a.file_name, 1, 16) FROM attachments a WHERE a.car_id = cars.id AND a.kind = 'car_image')`
 
 type scanner interface{ Scan(dest ...any) error }
@@ -62,7 +62,7 @@ func scanCar(row scanner) (Car, error) {
 		&c.Fuel, &c.Transmission, &c.EngineCCM, &c.MileageKm, &c.OdoUnit, &c.Plate, &c.Notes,
 		&c.TaxCents, &c.InsuranceCents, &c.PurchaseDate, &c.PurchasePriceCents,
 		&c.UnrecordedDefault, &c.CreatedAt, &c.VIN, &c.ModelCode, &c.EngineCode, &c.ColorCode, &c.ColorName,
-		&vinData, &c.VinFetchedAt, &c.ImageVersion)
+		&vinData, &c.VinFetchedAt, &c.CatalogURL, &c.ImageVersion)
 	if vinData.Valid && json.Valid([]byte(vinData.String)) {
 		c.VinData = json.RawMessage(vinData.String)
 	}
@@ -103,12 +103,12 @@ func (s *Store) Create(ctx context.Context, userID int64, in Input) (Car, error)
 	res, err := s.db.ExecContext(ctx, `INSERT INTO cars(owner_id, manufacturer, model, year, power_ps,
 		power_unit, fuel, transmission, engine_ccm, mileage_km, odo_unit, plate, notes, tax_cents,
 		insurance_cents, purchase_date, purchase_price_cents,
-		unrecorded_default, vin, model_code, engine_code, color_code, color_name)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		unrecorded_default, vin, model_code, engine_code, color_code, color_name, catalog_url)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
 		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault,
-		in.VIN, in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName)
+		in.VIN, in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName, in.CatalogURL)
 	if err != nil {
 		return Car{}, err
 	}
@@ -136,7 +136,8 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 		in.UnrecordedDefault = cur.UnrecordedDefault
 	}
 	for _, f := range []struct{ in, cur **string }{{&in.VIN, &cur.VIN}, {&in.ModelCode, &cur.ModelCode},
-		{&in.EngineCode, &cur.EngineCode}, {&in.ColorCode, &cur.ColorCode}, {&in.ColorName, &cur.ColorName}} {
+		{&in.EngineCode, &cur.EngineCode}, {&in.ColorCode, &cur.ColorCode}, {&in.ColorName, &cur.ColorName},
+		{&in.CatalogURL, &cur.CatalogURL}} {
 		if *f.in == nil {
 			*f.in = *f.cur
 		}
@@ -148,7 +149,7 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 		power_unit = ?, fuel = ?, transmission = ?, engine_ccm = ?, mileage_km = ?, odo_unit = ?,
 		plate = ?, notes = ?, tax_cents = ?, insurance_cents = ?, purchase_date = ?,
 		purchase_price_cents = ?, unrecorded_default = ?, model_code = ?, engine_code = ?, color_code = ?,
-		color_name = ?,
+		color_name = ?, catalog_url = ?,
 		-- Die Antwort der NHTSA gehört zur alten FIN (rechts steht der alte Wert).
 		vin_data = CASE WHEN vin = ? THEN vin_data END,
 		vin_fetched_at = CASE WHEN vin = ? THEN vin_fetched_at END,
@@ -156,7 +157,7 @@ func (s *Store) Update(ctx context.Context, userID, carID int64, in Input) (Car,
 		in.Manufacturer, in.Model, in.Year, in.PowerPS, in.PowerUnit, in.Fuel, in.Transmission,
 		in.EngineCCM, in.MileageKm, in.OdoUnit, in.Plate, in.Notes, in.TaxCents, in.InsuranceCents,
 		in.PurchaseDate, in.PurchasePriceCents, in.UnrecordedDefault,
-		in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName, in.VIN, in.VIN, in.VIN, carID)
+		in.ModelCode, in.EngineCode, in.ColorCode, in.ColorName, in.CatalogURL, in.VIN, in.VIN, in.VIN, carID)
 	if err != nil {
 		return Car{}, err
 	}

@@ -81,6 +81,19 @@ func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Han
 		out, err := h.Store.Valuations(r.Context(), userID, carID)
 		return http.StatusOK, out, err
 	})
+	route(mux, require, "GET /api/cars/{id}/catalog", func(_ http.ResponseWriter, r *http.Request, userID, carID int64) (int, any, error) {
+		out, err := h.Store.Catalog(r.Context(), userID, carID)
+		return http.StatusOK, out, err
+	})
+	route(mux, require, "GET /api/cars/{id}/shopping", func(_ http.ResponseWriter, r *http.Request, userID, carID int64) (int, any, error) {
+		out, err := h.Store.Shopping(r.Context(), userID, carID)
+		return http.StatusOK, out, err
+	})
+	route(mux, require, "DELETE /api/cars/{id}/shopping/done", func(_ http.ResponseWriter, r *http.Request, userID, carID int64) (int, any, error) {
+		return http.StatusNoContent, nil, h.Store.ClearShopping(r.Context(), userID, carID)
+	})
+	crud(mux, require, "catalog", h.Store.SaveCatalogPart, h.Store.DeleteCatalogPart)
+	crud(mux, require, "shopping", h.Store.SaveShopping, h.Store.DeleteShopping)
 	crud(mux, require, "tires", func(ctx context.Context, userID, carID, id int64, in TireInput) (TireSet, error) {
 		return h.Store.SaveTire(ctx, userID, carID, id, in, today())
 	}, h.Store.DeleteTire)

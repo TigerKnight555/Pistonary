@@ -26,6 +26,7 @@ func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Han
 	mux.Handle("GET /api/cars/{id}/image", require(http.HandlerFunc(h.getImage)))
 	mux.Handle("PUT /api/cars/{id}/image", require(http.HandlerFunc(h.putImage)))
 	mux.Handle("DELETE /api/cars/{id}/image", require(http.HandlerFunc(h.deleteImage)))
+	h.attachmentRoutes(mux, require)
 }
 
 func userID(r *http.Request) int64 {

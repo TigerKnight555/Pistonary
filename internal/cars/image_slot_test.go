@@ -2,6 +2,7 @@ package cars
 
 import (
 	"context"
+	"github.com/TigerKnight555/Pistonary/internal/images"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ func TestBodySlotsAreBounded(t *testing.T) {
 	read := func(ctx context.Context) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(ctx, "PUT", "/", strings.NewReader("kein Bild"))
 		rec := httptest.NewRecorder()
-		if _, ok := readImage(rec, req); ok {
+		if _, ok := readImage(rec, req, images.Process); ok {
 			t.Fatal("Text als Bild angenommen")
 		}
 		return rec

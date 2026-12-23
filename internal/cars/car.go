@@ -3,6 +3,7 @@ package cars
 
 import (
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -42,6 +43,7 @@ type Input struct {
 	EngineCode *string `json:"engineCode"`
 	ColorCode  *string `json:"colorCode"`
 	ColorName  *string `json:"colorName"`
+	CatalogURL *string `json:"catalogUrl"` // Link zum Originalteilekatalog, nur http(s)
 }
 
 type Car struct {
@@ -89,6 +91,14 @@ func (in *Input) Normalize() error {
 		return apperr.Invalid("Die FIN darf höchstens 30 Zeichen aus Buchstaben, Ziffern und Bindestrichen enthalten.")
 	}
 	in.VIN = &vin
+	link := ""
+	if in.CatalogURL != nil {
+		link = strings.TrimSpace(*in.CatalogURL)
+	}
+	if !validLink(link) {
+		return apperr.Invalid("Der Katalog-Link muss mit https:// oder http:// beginnen (höchstens 500 Zeichen).")
+	}
+	in.CatalogURL = &link
 	switch {
 	case in.Manufacturer == "" || in.Model == "":
 		return apperr.Invalid("Hersteller und Modell sind Pflichtfelder.")
@@ -112,6 +122,15 @@ func (in *Input) Normalize() error {
 		return dates.Check("Das Kaufdatum", *in.PurchaseDate, dates.NextYear)
 	}
 	return nil
+}
+
+// validLink erlaubt nur leere oder vollständige Web-Adressen: kein javascript: o. Ä.
+func validLink(s string) bool {
+	if s == "" {
+		return true
+	}
+	u, err := url.Parse(s)
+	return err == nil && len(s) <= 500 && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func anyNegative(vals ...*int64) bool {

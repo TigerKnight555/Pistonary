@@ -1,0 +1,189 @@
+package cars
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/TigerKnight555/Pistonary/internal/apperr"
+)
+
+// Belege und Fotos eines Termins sowie Fotos vom Typenschild. Das Fahrzeugbild
+// (kind car_image) läuft über eigene Wege (image.go).
+const (
+	KindInvoice = "invoice"
+	KindPhoto   = "photo"
+	KindPlate   = "plate"
+
+	MaxVisitAttachments = 10
+	MaxPlates           = 5
+)
+
+// Attachment: Version wechselt mit der Datei und gehört in die Adresse.
+type Attachment struct {
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind"`
+	Version string `json:"version"`
+}
+
+var (
+	errVisitFull  = apperr.Invalid(fmt.Sprintf("Je Termin sind höchstens %d Bilder möglich.", MaxVisitAttachments))
+	errPlatesFull = apperr.Invalid(fmt.Sprintf("Je Fahrzeug sind höchstens %d Typenschild-Fotos möglich.", MaxPlates))
+)
+
+// slot beschreibt, wohin ein neues Bild gehört: an einen Termin oder (visitID
+// nil) als Typenschild-Foto an das Fahrzeug.
+type slot struct {
+	carID   int64
+	visitID *int64
+	kind    string
+}
+
+func (sl slot) check(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
+	// Ziel und Anzahl in einer Abfrage: Termin bzw. Fahrzeug kann inzwischen weg sein.
+	query, args, limit, full := `SELECT (SELECT COUNT(*) FROM attachments WHERE car_id = cars.id AND kind = 'plate')
+		FROM cars WHERE id = ?`, []any{sl.carID}, MaxPlates, errPlatesFull
+	if sl.visitID != nil {
+		query, args, limit, full = `SELECT (SELECT COUNT(*) FROM attachments WHERE visit_id = visits.id)
+			FROM visits WHERE id = ? AND car_id = ?`, []any{*sl.visitID, sl.carID}, MaxVisitAttachments, errVisitFull
+	}
+	var n int
+	err := q.QueryRowContext(ctx, query, args...).Scan(&n)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return apperr.ErrNotFound
+	case err != nil:
+		return err
+	case n >= limit:
+		return full
+	}
+	return nil
+}
+
+// visitSlot prüft den Zugriff auf den Termin.
+func (s *Store) visitSlot(ctx context.Context, userID, visitID int64, kind string) (slot, error) {
+	var carID int64
+	err := s.db.QueryRowContext(ctx, `SELECT car_id FROM visits WHERE id = ?`, visitID).Scan(&carID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return slot{}, apperr.ErrNotFound
+	}
+	if err != nil {
+		return slot{}, err
+	}
+	if _, err := s.Access(ctx, userID, carID); err != nil {
+		return slot{}, err
+	}
+	if kind == "" {
+		kind = KindPhoto
+	}
+	if kind != KindPhoto && kind != KindInvoice {
+		return slot{}, apperr.Invalid("Unbekannte Bildart.")
+	}
+	return slot{carID, &visitID, kind}, nil
+}
+
+// addAttachment speichert das verarbeitete JPEG: erst die Datei, dann der
+// Datensatz, wie beim Fahrzeugbild.
+func (s *Store) addAttachment(ctx context.Context, sl slot, jpeg []byte) (Attachment, error) {
+	name, err := s.Files.Write(jpeg)
+	if err != nil {
+		return Attachment{}, err
+	}
+	id, err := s.insertAttachment(ctx, sl, name, len(jpeg))
+	if err != nil {
+		s.Files.Remove(name)
+		return Attachment{}, err
+	}
+	return Attachment{ID: id, Kind: sl.kind, Version: name[:16]}, nil
+}
+
+func (s *Store) insertAttachment(ctx context.Context, sl slot, name string, size int) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if err := sl.check(ctx, tx); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO attachments(car_id, visit_id, kind, file_name, content_type, size_bytes)
+		VALUES(?, ?, ?, ?, 'image/jpeg', ?)`, sl.carID, sl.visitID, sl.kind, name, size)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// Plates liefert die Typenschild-Fotos.
+func (s *Store) Plates(ctx context.Context, userID, carID int64) ([]Attachment, error) {
+	if _, err := s.Access(ctx, userID, carID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, substr(file_name, 1, 16) FROM attachments
+		WHERE car_id = ? AND kind = 'plate' ORDER BY id`, carID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Attachment{}
+	for rows.Next() {
+		var a Attachment
+		if err := rows.Scan(&a.ID, &a.Kind, &a.Version); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// attachment prüft den Zugriff und liefert Fahrzeug und Dateiname.
+func (s *Store) attachment(ctx context.Context, userID, id int64) (carID int64, name string, err error) {
+	err = s.db.QueryRowContext(ctx,
+		`SELECT car_id, file_name FROM attachments WHERE id = ? AND kind <> 'car_image'`, id).Scan(&carID, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", apperr.ErrNotFound
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	_, err = s.Access(ctx, userID, carID)
+	return carID, name, err
+}
+
+func (s *Store) DeleteAttachment(ctx context.Context, userID, id int64) error {
+	_, name, err := s.attachment(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id); err != nil {
+		return err
+	}
+	s.Files.Remove(name)
+	return nil
+}
+
+// DropVisitAttachments löscht die Datensätze eines Termins und nennt die
+// Dateien; der Aufrufer entfernt sie nach dem Commit.
+func DropVisitAttachments(ctx context.Context, tx *sql.Tx, visitID int64) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `DELETE FROM attachments WHERE visit_id = ? RETURNING file_name`, visitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}

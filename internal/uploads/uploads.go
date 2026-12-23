@@ -114,6 +114,12 @@ const (
 // dem Zurückspielen einer Sicherung), kommt sie zurück. Die Zahl nennt die
 // verschobenen Dateien.
 func (d Dir) Sweep(ctx context.Context, db *sql.DB, minAge time.Duration) (int, error) {
+	// Belege ohne Termin entstehen nur, wenn eine ältere Programmversion einen
+	// Termin löscht (ON DELETE SET NULL); sie sind nirgends mehr erreichbar.
+	if _, err := db.ExecContext(ctx,
+		`DELETE FROM attachments WHERE visit_id IS NULL AND kind IN ('invoice', 'photo')`); err != nil {
+		return 0, err
+	}
 	if _, err := os.Stat(string(d)); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
