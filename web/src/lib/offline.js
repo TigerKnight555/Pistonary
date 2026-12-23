@@ -1,5 +1,6 @@
 // Reine Logik für offline: was zwischengespeichert wird und wie wartende
 // Tankungen übertragen werden.
+import { unreachable } from './api.js';
 
 // Nur Dashboard und Tankbuch; nie Konto-, System- oder Geheimdaten.
 const CACHEABLE = /^\/api\/(auth\/me|cars|maintenance\/types|cars\/\d+(\/(maintenance|todos|costs|refuelings|tires|shopping|catalog|fuel\/stats))?)(\?.*)?$/;
@@ -21,21 +22,89 @@ export function carFromList(url, list) {
 // Fehler, bei denen die Übertragung anhält und später erneut versucht.
 const pause = status => status === 0 || status === 401 || status === 403 || status === 429 || status >= 500;
 
-// Sendet der Reihe nach. Einträge mit Fehlermeldung warten auf eine Korrektur;
-// verworfen wird nie etwas. Liefert die Zahl der übertragenen.
-export async function flushQueue(entries, { send, sent, rejected }) {
-  let count = 0;
-  for (const entry of [...entries].sort((a, b) => a.at - b.at)) {
-    if (entry.error) continue;
-    try {
-      await send(entry);
-    } catch (e) {
-      if (e.status == null || pause(e.status)) break;
-      await rejected(entry, e.message);
-      continue;
-    }
-    await sent(entry);
-    count++;
+// Neue Tankung aus dem Dialog: ohne Netz, bei abgelaufener Sitzung oder ohne
+// Antwort mit ID (Anmeldeseite eines Proxys) kommt sie in die Warteschlange.
+export async function createOrQueue(post, queue) {
+  let cause = new Error('Keine gültige Antwort vom Server.');
+  try {
+    if ((await post())?.id) return 'sent';
+  } catch (e) {
+    if (!unreachable(e.status) && e.status !== 401) throw e;
+    cause = e;
   }
-  return count;
+  try {
+    await queue();
+  } catch {
+    throw cause; // ohne Speicher bleibt die Eingabe im Dialog
+  }
+  return 'queued';
+}
+
+// Warteschlange auf einem gemeinsamen Speicher aller Tabs.
+//   store: get(key), all(), change(key, fn) — lesen und schreiben in einer
+//          Transaktion; fn liefert null (löschen), undefined (lassen) oder neu.
+//   lock:  führt fn aus, während kein anderer Tab überträgt.
+// Jede Korrektur zählt rev hoch: eine Antwort gilt nur der gesendeten Fassung.
+export function createQueue({ store, lock, send, me, car }) {
+  // Nur ändern, was noch da und unverändert ist; Verworfenes bleibt weg.
+  const unchanged = (sent, fn) => store.change(sent.key, now => (now && now.rev === sent.rev ? fn(now) : undefined));
+  const reject = (entry, error) => unchanged(entry, now => ({ ...now, error }));
+
+  // Liefert false, wenn die Übertragung anhalten muss.
+  async function transfer(entry, userId) {
+    let res;
+    try {
+      // Das Cookie gehört vielleicht inzwischen jemand anderem (anderer Tab).
+      if ((await me())?.id !== userId) return false;
+      if (entry.carCreatedAt) {
+        const created = (await car(entry.carId))?.createdAt;
+        if (!created) return false;
+        // Gelöschte IDs werden neu vergeben: nicht an ein anderes Fahrzeug.
+        if (created !== entry.carCreatedAt) {
+          await reject(entry, 'Das Fahrzeug gibt es nicht mehr.');
+          return null;
+        }
+      }
+      res = await send(entry);
+    } catch (e) {
+      if (e.status == null || pause(e.status)) return false;
+      await reject(entry, e.message);
+      return null;
+    }
+    if (!res?.id) return false;
+    // Währenddessen korrigiert: der Eintrag bleibt und ändert die Tankung.
+    await store.change(entry.key, now => {
+      if (!now) return undefined;
+      return now.rev === entry.rev ? null : { ...now, serverId: res.id };
+    });
+    return true;
+  }
+
+  return {
+    add: (entry, userId) => store.change(entry.key, () => ({ at: Date.now(), ...entry, userId, rev: 1, error: '' })),
+    async update(key, input) {
+      let found = false;
+      await store.change(key, now => {
+        found = !!now;
+        return now && { ...now, input, rev: now.rev + 1, error: '' };
+      });
+      if (!found) throw new Error('Diese Tankung wurde inzwischen übertragen oder verworfen. Bitte im Tankbuch prüfen.');
+    },
+    remove: key => store.change(key, () => null),
+    // Sendet der Reihe nach. Einträge mit Fehlermeldung warten auf eine
+    // Korrektur; verworfen wird nie etwas. Liefert die Zahl der übertragenen.
+    flush: userId => lock(async () => {
+      let count = 0;
+      const own = (await store.all()).filter(e => e.userId === userId).sort((a, b) => a.at - b.at);
+      for (const { key } of own) {
+        // Frisch lesen: ein anderer Tab kann gesendet oder verworfen haben.
+        const entry = await store.get(key);
+        if (!entry || entry.error || entry.userId !== userId) continue;
+        const done = await transfer(entry, userId);
+        if (done === false) break;
+        if (done) count++;
+      }
+      return count;
+    }),
+  };
 }

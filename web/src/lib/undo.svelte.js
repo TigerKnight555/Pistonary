@@ -2,11 +2,12 @@
 // verliert nichts.
 import { api, onUndoable } from './api.js';
 import { quick } from './quick.svelte.js';
-import { UNDO_MS, push } from './undo.js';
+import { UNDO_MS, push, undoTop } from './undo.js';
 
 let stack = $state([]);
 let message = $state('');
 let timer;
+let busy = false;
 
 function arm() {
   clearTimeout(timer);
@@ -32,14 +33,14 @@ export const undo = {
   },
   async restore() {
     const token = stack.at(-1);
-    if (!token) return;
-    stack = stack.slice(0, -1);
-    try {
-      await api.post(`/api/undo/${token}`);
-      message = 'Wiederhergestellt.';
-    } catch (e) {
-      message = e.message;
-    }
+    if (!token || busy) return;
+    busy = true;
+    clearTimeout(timer);
+    const result = await undoTop([token], t => api.post(`/api/undo/${t}`));
+    busy = false;
+    // Während des Wartens kann Neues dazugekommen sein.
+    if (!result.stack.length) stack = stack.filter(t => t !== token);
+    message = result.message;
     arm();
     quick.refresh();
   },

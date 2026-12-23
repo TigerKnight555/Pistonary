@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cacheable, carFromList, flushQueue, standText } from './offline.js';
-import { label, push } from './undo.js';
+import { cacheable, carFromList, createOrQueue, createQueue, standText } from './offline.js';
+import { createLogout } from './logout.js';
+import { label, push, undoTop } from './undo.js';
 import { validateReminder, feedUrl } from './reminders.js';
 
 test('nur Dashboard- und Tankdaten werden gespeichert', () => {
@@ -23,40 +24,190 @@ test('Stand in deutscher Schreibweise', () => {
   assert.equal(standText(new Date(2026, 0, 5, 7, 3).getTime()), 'Stand vom 05.01.2026, 07:03 Uhr');
 });
 
-async function flush(entries, answers) {
-  const sent = [], rejected = [], tried = [];
-  const count = await flushQueue(entries, {
-    send: async e => {
-      tried.push(e.key);
-      if (answers[e.key] != null) throw Object.assign(new Error('nein'), { status: answers[e.key] });
+// Nachgebaute Teile: ein gemeinsamer Speicher und eine Sperre für beide Tabs.
+function fakeStore() {
+  const map = new Map();
+  return {
+    map,
+    get: async key => structuredClone(map.get(key)),
+    all: async () => structuredClone([...map.values()]),
+    change: async (key, fn) => {
+      const next = fn(structuredClone(map.get(key)));
+      if (next === null) map.delete(key);
+      else if (next !== undefined) map.set(key, structuredClone(next));
     },
-    sent: e => sent.push(e.key),
-    rejected: (e, message) => rejected.push([e.key, message]),
+  };
+}
+function fakeLock() {
+  let tail = Promise.resolve();
+  return fn => {
+    const result = tail.then(fn);
+    tail = result.catch(() => {});
+    return result;
+  };
+}
+const fail = status => { throw Object.assign(new Error('nein'), { status }); };
+
+// server merkt sich Tankungen je Schlüssel wie das Backend.
+function world() {
+  const w = { store: fakeStore(), lock: fakeLock(), user: 1, saved: new Map(), calls: [], answers: {}, cars: { 7: 'alt' }, during: null };
+  w.send = async e => {
+    w.calls.push(e.serverId ? `PUT ${e.key}` : `POST ${e.key}`);
+    await w.during?.(e);
+    const status = w.answers[e.key];
+    if (status === 'lost') { w.saved.set(e.key, e.input); fail(0); }
+    if (status === 'html') return null;
+    if (status != null) fail(status);
+    if (!e.serverId && w.saved.has(e.key) && w.saved.get(e.key) !== e.input) fail(409);
+    w.saved.set(e.key, e.input);
+    return { id: 100 };
+  };
+  w.tab = () => createQueue({
+    store: w.store, lock: w.lock, send: w.send,
+    me: async () => ({ id: w.user }),
+    car: async id => (w.cars[id] ? { createdAt: w.cars[id] } : fail(404)),
   });
-  return { count, sent, rejected, tried };
+  return w;
+}
+const entry = (key, extra) => ({ key, carId: 7, carCreatedAt: 'alt', input: `${key}-1`, ...extra });
+
+async function filled(...keys) {
+  const w = world(), tab = w.tab();
+  let at = 0;
+  for (const key of keys) await tab.add(entry(key, { at: ++at }), 1);
+  return { w, tab };
 }
 
-const entries = [{ key: 'b', at: 2 }, { key: 'a', at: 1 }, { key: 'c', at: 3 }];
-
-test('sendet der Reihe nach', async () => {
-  const r = await flush(entries, {});
-  assert.deepEqual(r.sent, ['a', 'b', 'c']);
-  assert.equal(r.count, 3);
+test('sendet der Reihe nach und räumt auf', async () => {
+  const { w, tab } = await filled('a', 'b');
+  assert.equal(await tab.flush(1), 2);
+  assert.deepEqual(w.calls, ['POST a', 'POST b']);
+  assert.equal(w.store.map.size, 0);
 });
 
-test('abgelaufene Sitzung und Netzfehler halten an, ohne etwas zu verwerfen', async () => {
-  for (const status of [0, 401, 403, 429, 503]) {
-    const r = await flush(entries, { b: status });
-    assert.deepEqual([r.sent, r.tried, r.rejected], [['a'], ['a', 'b'], []], String(status));
+test('zwei Tabs: nichts doppelt, Verworfenes kommt nicht wieder', async () => {
+  const { w, tab } = await filled('a', 'b', 'c');
+  const other = w.tab();
+  w.during = async e => { if (e.key === 'a') await other.remove('b'); };
+  await Promise.all([tab.flush(1), other.flush(1)]);
+  assert.deepEqual(w.calls, ['POST a', 'POST c']);
+  assert.equal(w.store.map.size, 0);
+  // Während des Sendens verworfen und abgelehnt: kein Wiedergänger.
+  await tab.add(entry('d'), 1);
+  w.answers.d = 400;
+  w.during = () => other.remove('d');
+  await tab.flush(1);
+  assert.equal(w.store.map.size, 0);
+});
+
+test('Korrektur während des Sendens geht nicht verloren', async () => {
+  const { w, tab } = await filled('a');
+  w.during = async () => { w.during = null; await w.tab().update('a', 'a-2'); };
+  await tab.flush(1);
+  assert.equal(w.store.map.get('a').input, 'a-2');
+  await tab.flush(1);
+  assert.deepEqual(w.calls, ['POST a', 'PUT a']);
+  assert.equal(w.saved.get('a'), 'a-2');
+  assert.equal(w.store.map.size, 0);
+  await assert.rejects(tab.update('a', 'a-3'), /inzwischen/);
+});
+
+test('eine alte Ablehnung trifft die neue Fassung nicht', async () => {
+  const { w, tab } = await filled('a');
+  w.answers.a = 400;
+  w.during = async () => { w.during = null; await w.tab().update('a', 'a-2'); };
+  await tab.flush(1);
+  assert.equal(w.store.map.get('a').error, '');
+});
+
+test('verlorene Antwort: Wiederholung mit demselben Schlüssel', async () => {
+  const { w, tab } = await filled('a');
+  w.answers.a = 'lost';
+  assert.equal(await tab.flush(1), 0);
+  delete w.answers.a;
+  assert.equal(await tab.flush(1), 1);
+  assert.equal(w.saved.size, 1);
+});
+
+test('Netzfehler, 401 und Antwort ohne ID halten an, ohne etwas zu verwerfen', async () => {
+  for (const status of [0, 401, 403, 429, 503, 'html']) {
+    const { w, tab } = await filled('a', 'b', 'c');
+    w.answers.b = status;
+    await tab.flush(1);
+    assert.deepEqual(w.calls, ['POST a', 'POST b'], String(status));
+    assert.deepEqual([...w.store.map.values()].map(e => [e.key, e.error]), [['b', ''], ['c', '']]);
   }
 });
 
 test('abgelehnte Einträge bekommen die Meldung, die übrigen gehen weiter', async () => {
-  const r = await flush(entries, { a: 400 });
-  assert.deepEqual(r.rejected, [['a', 'nein']]);
-  assert.deepEqual(r.sent, ['b', 'c']);
-  const again = await flush([{ key: 'x', at: 1, error: 'alt' }], {});
-  assert.deepEqual(again.tried, []);
+  const { w, tab } = await filled('a', 'b');
+  w.answers.a = 400;
+  await tab.flush(1);
+  assert.equal(w.store.map.get('a').error, 'nein');
+  assert.equal(w.store.map.size, 1);
+  await tab.flush(1);
+  assert.deepEqual(w.calls, ['POST a', 'POST b']);
+});
+
+test('Benutzerwechsel: nur der eigene Benutzer sendet', async () => {
+  const { w, tab } = await filled('a', 'b');
+  await tab.flush(2);
+  w.user = 2; // anderes Cookie aus einem zweiten Tab
+  await tab.flush(1);
+  assert.deepEqual(w.calls, []);
+  w.user = 1;
+  w.during = () => { w.user = 2; };
+  await tab.flush(1);
+  assert.deepEqual(w.calls, ['POST a']);
+  w.during = null;
+  w.user = 1;
+  await tab.flush(1);
+  assert.equal(w.store.map.size, 0);
+});
+
+test('wiederverwendete Fahrzeug-ID: nicht an das neue Fahrzeug', async () => {
+  const { w, tab } = await filled('a');
+  w.cars[7] = 'neu';
+  await tab.flush(1);
+  assert.deepEqual(w.calls, []);
+  assert.match(w.store.map.get('a').error, /Fahrzeug/);
+});
+
+test('neue Tankung: ohne Netz, bei 401 und ohne ID in die Warteschlange', async () => {
+  const run = async post => {
+    let queued = 0;
+    const result = await createOrQueue(post, async () => { queued++; });
+    return [result, queued];
+  };
+  assert.deepEqual(await run(async () => ({ id: 1 })), ['sent', 0]);
+  assert.deepEqual(await run(async () => null), ['queued', 1]);
+  for (const status of [0, 401, 502, 504]) assert.deepEqual(await run(async () => fail(status)), ['queued', 1], String(status));
+  await assert.rejects(run(async () => fail(400)), /nein/);
+  await assert.rejects(createOrQueue(async () => fail(401), async () => { throw new Error('voll'); }), /nein/);
+});
+
+test('Rückgängig: bei Netz- und Serverfehlern bleibt der Schlüssel', async () => {
+  for (const status of [0, 500, 502, 503]) {
+    const r = await undoTop(['x', 'y'], async () => fail(status));
+    assert.deepEqual(r.stack, ['x', 'y'], String(status));
+  }
+  for (const status of [401, 409]) assert.deepEqual((await undoTop(['x', 'y'], async () => fail(status))).stack, ['x']);
+  const posted = [];
+  const ok = await undoTop(['x', 'y'], async t => { posted.push(t); });
+  assert.deepEqual([ok.stack, ok.message, posted], [['x'], 'Wiederhergestellt.', ['y']]);
+});
+
+test('Abmelden ohne Netz wird gemerkt und zuerst nachgeholt', async () => {
+  const data = new Map();
+  const storage = { get: k => data.get(k) ?? null, set: (k, v) => data.set(k, String(v)) };
+  let status = 0;
+  const logout = createLogout(storage, async () => { if (status != null) fail(status); });
+  assert.equal(await logout.run(), false);
+  assert.equal(logout.pending(), true);
+  assert.equal(await logout.finish(), false);
+  status = null;
+  assert.equal(await logout.finish(), true);
+  assert.equal(logout.pending(), false);
 });
 
 test('Rückgängig-Stapel und Formulare', () => {

@@ -1,8 +1,10 @@
 <script>
   import { untrack } from 'svelte';
-  import { api, unreachable } from '../lib/api.js';
+  import { api } from '../lib/api.js';
   import { newKey } from '../lib/attachments.js';
   import { offline } from '../lib/offline.svelte.js';
+  import { createOrQueue } from '../lib/offline.js';
+  import { session } from '../lib/session.svelte.js';
   import { num, parseDecimal, odoToKm, MI } from '../lib/format.js';
   import { emptyRefuelForm, refuelToForm, recalc, toRefuelInput, validateRefuel, refuelHint } from '../lib/refuel.js';
   import Dialog from '../components/Dialog.svelte';
@@ -19,6 +21,8 @@
   let f = $state(existing ? refuelToForm(existing, unit) : emptyRefuelForm(today, last));
   // Bleibt für jeden weiteren Versuch dieses Dialogs gleich.
   const key = untrack(() => pending?.key ?? newKey());
+  // Schon beim Öffnen: nach einem 401 ist niemand mehr angemeldet.
+  const userId = untrack(() => session.user?.id);
   let order = ['ppl', 'l', 'p']; // zuletzt bearbeitet = hinten
   let error = $state('');
   let busy = $state(false);
@@ -60,15 +64,14 @@
   }
 
   async function create(input) {
-    try {
-      await api.post(`/api/cars/${car.id}/refuelings`, { ...input, key });
-    } catch (e) {
-      if (!unreachable(e.status)) throw e;
-      try {
-        await offline.add({ key, carId: car.id, car: `${car.manufacturer} ${car.model}`, odoUnit: unit, input });
-      } catch {
-        throw e; // ohne Speicher bleibt die Eingabe im Dialog
-      }
+    const entry = { key, userId, carId: car.id, carCreatedAt: car.createdAt,
+      car: `${car.manufacturer} ${car.model}`, odoUnit: unit, input };
+    const result = await createOrQueue(
+      () => api.post(`/api/cars/${entry.carId}/refuelings`, { ...input, key }),
+      () => offline.add(entry),
+    );
+    if (result === 'queued' && !session.user) {
+      session.notice = 'Die Tankung ist auf diesem Gerät gespeichert und wird nach der Anmeldung gesendet.';
     }
   }
 

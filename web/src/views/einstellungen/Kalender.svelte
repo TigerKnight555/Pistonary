@@ -52,7 +52,7 @@
 <section class="card">
   <header><h2>Kalender-Abo</h2></header>
   <p class="small muted">Fällige Wartungen, HU und Vormerkungen mit Termin als Kalender (iCal) für Handy oder PC, ohne Preise, FIN und Kennzeichen.</p>
-  <p class="warnline">Jeder, der die Adresse kennt, kann den Kalender ohne Anmeldung lesen. Gib sie nicht weiter.</p>
+  <p class="warnline">Jeder, der die Adresse kennt, kann den Kalender ohne Anmeldung lesen. Gib sie nicht weiter. Ein neues Passwort schaltet sie ab.</p>
   {#if url}
     <label class="f"><span>Deine Adresse (wird nur jetzt angezeigt)</span><input type="text" readonly value={url} onfocus={e => e.currentTarget.select()}></label>
   {:else if active}

@@ -43,7 +43,10 @@ async function respond(kind, request) {
     return res;
   }
   try {
-    return await fetch(request);
+    const res = await fetch(request);
+    // Nur der Proxy antwortet: die gespeicherte Oberfläche ist besser als seine Fehlerseite.
+    if (kind === 'page' && [502, 503, 504].includes(res.status)) return (await fromCache('/')) ?? res;
+    return res;
   } catch (error) {
     const hit = await fromCache(kind === 'page' ? '/' : request);
     if (hit) return hit;

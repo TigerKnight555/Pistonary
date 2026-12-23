@@ -32,6 +32,16 @@ export const idb = {
   get: (store, key) => quiet(run(store, 'readonly', s => s.get(key))),
   all: store => quiet(run(store, 'readonly', s => s.getAll())).then(v => v ?? []),
   put: (store, key, value) => run(store, 'readwrite', s => s.put(value, key)),
+  // Lesen und Schreiben in einer Transaktion: null löscht, undefined lässt stehen.
+  change: (store, key, fn) => run(store, 'readwrite', s => {
+    const req = s.get(key);
+    req.onsuccess = () => {
+      const next = fn(req.result);
+      if (next === null) s.delete(key);
+      else if (next !== undefined) s.put(next, key);
+    };
+    return req;
+  }),
   del: (store, key) => run(store, 'readwrite', s => s.delete(key)),
   clear: store => quiet(run(store, 'readwrite', s => s.clear())),
 };

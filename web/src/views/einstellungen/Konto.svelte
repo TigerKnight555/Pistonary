@@ -60,7 +60,7 @@
     run(async () => {
       session.user = await api.put('/api/account/password', { currentPassword, newPassword });
       dlg = null;
-    }, 'Passwort geändert. Andere Geräte wurden abgemeldet.');
+    }, 'Passwort geändert. Andere Geräte wurden abgemeldet, die Kalender-Adresse gilt nicht mehr.');
   }
 
   const logoutOthers = () => run(() => api.post('/api/account/logout-others'), 'Alle anderen Geräte wurden abgemeldet.');

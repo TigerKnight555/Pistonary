@@ -27,3 +27,16 @@ test('nur GET vom eigenen Server', () => {
   assert.equal(of('/', 'POST'), null);
   assert.equal(strategy('GET', 'cors', 'https://fremd.test/assets/a.js', origin), null);
 });
+
+test('Seite: antwortet nur ein Proxy, kommt die gespeicherte Oberfläche', async () => {
+  const run = async (kind, status) => {
+    const caches = { open: async () => ({ match: async () => 'gespeichert', put() {} }) };
+    const respond = new Function('self', 'caches', 'fetch', `${source}; return respond;`)(
+      { addEventListener() {} }, caches, async () => ({ status, ok: status < 300, clone() {} }));
+    const res = await respond(kind, {});
+    return res === 'gespeichert' ? res : res.status;
+  };
+  for (const status of [502, 503, 504]) assert.equal(await run('page', status), 'gespeichert');
+  assert.equal(await run('page', 200), 200);
+  assert.equal(await run('page', 500), 500);
+});

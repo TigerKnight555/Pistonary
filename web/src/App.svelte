@@ -7,6 +7,8 @@
   import { loadAutoColors } from './lib/autocolor.svelte.js';
   import { offline } from './lib/offline.svelte.js';
   import { undo } from './lib/undo.svelte.js';
+  import { createLogout } from './lib/logout.js';
+  import { store } from './lib/storage.js';
   import Einstellungen from './views/Einstellungen.svelte';
   import PasswordChange from './views/PasswordChange.svelte';
   import Layout from './components/Layout.svelte';
@@ -64,16 +66,35 @@
     });
   });
 
+  const signOut = createLogout(store, () => api.post('/api/auth/logout'));
+  const LOGOUT_PENDING = 'Ohne Verbindung abgemeldet. Die Sitzung wird beim Server beendet, sobald er wieder erreichbar ist.';
+
+  async function finishLogout() {
+    if (!signOut.pending()) return true;
+    const done = await signOut.finish();
+    session.notice = done ? '' : LOGOUT_PENDING;
+    return done;
+  }
+
   onMount(async () => {
-    try {
-      session.user = await api.get('/api/auth/me');
-    } catch {
-      session.user = null;
+    // Erst die offene Abmeldung, vorher werden keine Benutzerdaten gezeigt.
+    if (await finishLogout()) {
+      try {
+        session.user = await api.get('/api/auth/me');
+      } catch {
+        session.user = null;
+      }
     }
     loading = false;
   });
+  onMount(() => {
+    window.addEventListener('online', finishLogout);
+    return () => window.removeEventListener('online', finishLogout);
+  });
 
   function loggedIn(u) {
+    signOut.forget();
+    session.notice = '';
     session.user = u;
     go('/');
   }
@@ -81,18 +102,15 @@
   async function logout() {
     const waiting = offline.queue.length;
     if (waiting && !confirm(`Noch ${waiting === 1 ? 'eine Tankung wartet' : `${waiting} Tankungen warten`} auf die Übertragung. Sie bleiben auf diesem Gerät und werden nach der nächsten Anmeldung gesendet. Trotzdem abmelden?`)) return;
-    try {
-      await api.post('/api/auth/logout');
-    } finally {
-      session.user = null;
-    }
+    session.notice = (await signOut.run()) ? '' : LOGOUT_PENDING;
+    session.user = null;
   }
 </script>
 
 {#if loading}
   <div class="login"><p class="muted">Pistonary wird geladen …</p></div>
 {:else if !user}
-  <Login onLogin={loggedIn} />
+  <Login onLogin={loggedIn} notice={session.notice} />
 {:else if user.mustChangePassword}
   <PasswordChange onDone={u => (session.user = u)} onLogout={logout} />
 {:else}

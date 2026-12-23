@@ -1,8 +1,8 @@
 // Offline: zuletzt gesehene Daten des angemeldeten Benutzers und neue
 // Tankungen, die auf ihre Übertragung warten.
-import { api, unreachable, useReadCache } from './api.js';
+import { api, useReadCache } from './api.js';
 import { idb } from './idb.js';
-import { cacheable, carFromList, flushQueue } from './offline.js';
+import { cacheable, carFromList, createQueue } from './offline.js';
 import { quick } from './quick.svelte.js';
 
 let stale = $state(null); // Zeitpunkt des ältesten angezeigten Stands
@@ -30,6 +30,20 @@ useReadCache({
     if (hit && (stale == null || hit.at < stale)) stale = hit.at;
     return hit ?? null;
   },
+});
+
+const queued = createQueue({
+  store: {
+    get: key => idb.get('queue', key),
+    all: () => idb.all('queue'),
+    change: (key, fn) => idb.change('queue', key, fn),
+  },
+  lock: fn => (navigator.locks ? navigator.locks.request('pistonary-queue', fn) : fn()),
+  send: e => (e.serverId
+    ? api.put(`/api/refuelings/${e.serverId}`, e.input)
+    : api.post(`/api/cars/${e.carId}/refuelings`, { ...e.input, key: e.key })),
+  me: () => api.live('/api/auth/me'),
+  car: id => api.live(`/api/cars/${id}`),
 });
 
 async function reload() {
@@ -62,18 +76,24 @@ export const offline = {
     if (user) offline.flush();
   },
 
-  // entry: { key, carId, car, odoUnit, input }
-  async add(entry) {
-    await idb.put('queue', entry.key, { ...entry, userId, at: Date.now(), error: '' });
+  // entry: { key, userId, carId, carCreatedAt, car, odoUnit, input }. userId
+  // stammt vom Öffnen des Dialogs: nach einem 401 ist niemand mehr angemeldet.
+  async add({ userId: owner, ...entry }) {
+    // Der Browser soll wartende Tankungen nicht bei Platzmangel wegräumen.
+    if (!(await idb.all('queue')).length) navigator.storage?.persist?.().catch(() => {});
+    await queued.add(entry, owner);
     await reload();
   },
   async update(entry, input) {
-    await idb.put('queue', entry.key, { ...$state.snapshot(entry), input, error: '' });
-    await reload();
+    try {
+      await queued.update(entry.key, input);
+    } finally {
+      await reload();
+    }
     offline.flush();
   },
   async remove(key) {
-    await idb.del('queue', key);
+    await queued.remove(key);
     await reload();
   },
   // Beim Löschen des Kontos.
@@ -84,23 +104,14 @@ export const offline = {
   },
 
   async flush() {
-    if (sending || userId == null || !queue.length) return;
+    if (sending || userId == null) return;
     sending = true;
-    const id = userId;
     try {
-      // Das Cookie gehört vielleicht inzwischen jemand anderem (anderer Tab).
-      const me = await api.live('/api/auth/me');
-      if (me.id !== id) return;
-      const count = await flushQueue($state.snapshot(queue), {
-        send: e => api.post(`/api/cars/${e.carId}/refuelings`, { ...e.input, key: e.key }),
-        sent: e => idb.del('queue', e.key),
-        rejected: (e, error) => idb.put('queue', e.key, { ...e, error }),
-      });
+      const count = await queued.flush(userId);
       await reload();
       if (count) quick.refresh();
     } catch (e) {
-      // Noch offline oder abgemeldet: die Einträge bleiben liegen.
-      if (!unreachable(e.status) && e.status !== 401) console.warn(e);
+      console.warn(e);
     } finally {
       sending = false;
     }
