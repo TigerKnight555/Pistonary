@@ -100,7 +100,7 @@
           <dt>Fahrzeuge</dt><dd>{p.counts.cars}</dd>
           <dt>Tankungen</dt><dd>{p.counts.refuelings}</dd>
           <dt>Wartungen</dt><dd>{p.counts.maintenance}</dd>
-          <dt>Bilder</dt><dd>{p.counts.images}</dd>
+          <dt>Bilder und Belege</dt><dd>{p.counts.images}</dd>
         </dl>
         {#if p.missingImages}<p class="banner">In dieser Sicherung fehlen {p.missingImages} Bild(er).</p>{/if}
         <p>

@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { num, eur, fdate, parseDecimal, odoToKm } from '../../lib/format.js';
   import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, OILS } from '../../lib/maint.js';
@@ -7,6 +7,10 @@
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
   import VisitPosition from './VisitPosition.svelte';
+  import Thumbs from '../../components/Thumbs.svelte';
+  import { shrinkImage } from '../../lib/image.js';
+  import { usedParts, numberFor, mainNumber } from '../../lib/parts.js';
+  import { MAX_VISIT_IMAGES, RECEIPT_SIZE, KIND_LABELS, attachmentUrl, roomFor, saveVisitWithImages } from '../../lib/attachments.js';
 
   // todo: Vormerkung, die mit dem neuen Termin erledigt wird.
   let { car, overview, visit, preTypeId, todo = null, onsaved, onclose } = $props();
@@ -25,7 +29,12 @@
   let open = $state(true);
 
   const shops = $derived([...new Set(overview.visits.map(v => v.shop).filter(Boolean))]);
-  const partNames = $derived([...new Set(overview.visits.flatMap(v => v.parts.map(p => p.name)).filter(Boolean))]);
+  const catalog = resource(() => `/api/cars/${car.id}/catalog`);
+  const used = $derived(usedParts(overview.visits));
+  const partNames = $derived([...new Set([...(catalog.data ?? []).map(e => e.name), ...used.map(u => u.name)])]);
+  const fromCatalog = $derived(
+    (catalog.data ?? []).filter(e => e.typeId != null && f.positions.some(p => p.on && p.typeId === e.typeId)),
+  );
   const more = $derived(overview.types.map(e => e.type).filter(t => t.key === 'other' || !f.positions.some(p => p.typeId === t.id)));
   const tires = resource(() => `/api/cars/${car.id}/tires`);
   const sets = $derived(tires.data?.sets ?? []);
@@ -69,15 +78,81 @@
     partsNote = `Teile vom ${fdate(prev.date)} übernommen, Preise bitte prüfen.`;
   }
 
+  function fillNumber(part) {
+    if (!part.partNo.trim()) part.partNo = numberFor(part.name, catalog.data ?? [], used);
+  }
+  function takeCatalogPart(e) {
+    f.parts.push({ ...emptyPart(), name: e.name, partNo: mainNumber(e) });
+  }
+
+  /* Belege und Fotos: hochgeladen wird erst nach dem Speichern des Termins. */
+  // Was schon erledigt ist, merkt sich der Zustand für einen neuen Versuch.
+  const job = { savedId: untrack(() => visit?.id ?? null), removed: [], pending: [] };
+  let images = $state(untrack(() => (visit?.attachments ?? []).map(a => ({ key: a.id, url: attachmentUrl(a), label: KIND_LABELS[a.kind], id: a.id }))));
+  let progress = $state('');
+  let reading = $state(0);
+  let uid = 0;
+  let written = false; // Termin gespeichert, aber der Aufrufer weiß es noch nicht
+
+  async function addImages(event, kind) {
+    const files = [...event.currentTarget.files];
+    event.currentTarget.value = '';
+    const n = roomFor(images.length + reading, files.length, MAX_VISIT_IMAGES);
+    error = n < files.length ? `Je Termin sind höchstens ${MAX_VISIT_IMAGES} Bilder möglich.` : '';
+    reading += n;
+    for (const file of files.slice(0, n)) {
+      try {
+        const blob = await shrinkImage(file, RECEIPT_SIZE, RECEIPT_SIZE);
+        const p = { key: `neu${++uid}`, kind, blob, url: URL.createObjectURL(blob), label: KIND_LABELS[kind] };
+        job.pending.push(p);
+        images.push(p);
+      } catch (e) {
+        error = e.message;
+      } finally {
+        reading--;
+      }
+    }
+  }
+
+  function removeImage(key) {
+    const i = images.findIndex(a => a.key === key);
+    const [a] = images.splice(i, 1);
+    if (a.blob) {
+      job.pending.splice(job.pending.findIndex(p => p.key === key), 1);
+      URL.revokeObjectURL(a.url);
+    } else {
+      job.removed.push(a.id);
+    }
+  }
+
+  // Ein hochgeladenes Bild ist ab jetzt ein gespeichertes.
+  function uploaded(p, saved) {
+    const i = images.findIndex(a => a.key === p.key);
+    if (i >= 0) images[i] = { key: saved.id, id: saved.id, url: attachmentUrl(saved), label: p.label };
+    URL.revokeObjectURL(p.url);
+  }
+
+  onDestroy(() => job.pending.forEach(p => URL.revokeObjectURL(p.url)));
+
+  // Schließen nach einem gescheiterten Bild: der Termin ist trotzdem gespeichert.
+  function closed() {
+    if (written) {
+      written = false;
+      onsaved();
+    } else onclose();
+  }
+
   async function run(request) {
     if (busy) return;
     busy = true;
     error = '';
     try {
       await request();
+      written = false;
       open = false;
       onsaved();
     } catch (e) {
+      written = job.savedId != null;
       error = e.message;
     } finally {
       busy = false;
@@ -87,16 +162,18 @@
   function save() {
     const input = toVisitInput(f, unit, suggestedId);
     error = validateVisit(input);
-    if (error) return;
-    run(() => (visit ? api.put(`/api/visits/${visit.id}`, input) : api.post(`/api/cars/${car.id}/visits`, todo ? { ...input, todoId: todo.id } : input)));
+    if (error || reading) return;
+    run(() => saveVisitWithImages(api, job, {
+      carId: car.id, input, todoId: todo?.id ?? null, onprogress: t => (progress = t), onuploaded: uploaded,
+    }));
   }
 
   function remove() {
-    if (confirm('Diesen Termin mit allen Positionen und Teilen wirklich löschen?')) run(() => api.del(`/api/visits/${visit.id}`));
+    if (confirm('Diesen Termin mit allen Positionen, Teilen und Bildern wirklich löschen?')) run(() => api.del(`/api/visits/${visit.id}`));
   }
 </script>
 
-<Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} {onclose}>
+<Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} onclose={closed}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}</p>
   {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
   <div class="fgrid">
@@ -149,7 +226,7 @@
     <div style="display:flex;flex-direction:column;gap:6px">
       {#each f.parts as part, i (part.uid)}
         <div class="part">
-          <input type="text" list="partnames" aria-label="Teil oder Material" placeholder="Teil / Material" bind:value={part.name}>
+          <input type="text" list="partnames" aria-label="Teil oder Material" placeholder="Teil / Material" bind:value={part.name} onchange={() => fillNumber(part)}>
           <input type="text" aria-label="Teilenummer" placeholder="Teilenr." bind:value={part.partNo}>
           <input type="number" min="0" step="0.01" aria-label="Preis" placeholder="€" bind:value={part.price}>
           <button type="button" class="icon-btn" aria-label="Teil entfernen" onclick={() => f.parts.splice(i, 1)}>✕</button>
@@ -161,6 +238,29 @@
       <button type="button" class="btn" onclick={takeLastParts}>Teile vom letzten Mal übernehmen</button>
     </div>
     {#if partsNote}<p class="small muted" role="status" style="margin:6px 0 0">{partsNote}</p>{/if}
+    {#each fromCatalog as e (e.id)}
+      <div class="row small" style="margin-top:6px">
+        <span>Aus deinem Katalog: <strong>{e.name}</strong> {e.oemNo}
+          {#if e.numbers.length}<span class="muted">(alternativ {e.numbers.map(n => `${n.brand} ${n.number}`.trim()).join(', ')})</span>{/if}</span>
+        <button type="button" class="btn small" onclick={() => takeCatalogPart(e)}>Als Teil eintragen</button>
+      </div>
+    {/each}
+  </div>
+
+  <div>
+    <div class="label" style="margin-bottom:6px">Belege &amp; Fotos</div>
+    <Thumbs items={images} onremove={removeImage} disabled={busy} />
+    <div class="row" style="margin-top:8px">
+      {#each [['invoice', '+ Beleg'], ['photo', '+ Foto']] as [kind, label] (kind)}
+        <label class="btn filebtn" class:disabled={busy || images.length >= MAX_VISIT_IMAGES}>
+          {label}
+          <input type="file" accept="image/*" multiple disabled={busy || images.length >= MAX_VISIT_IMAGES} onchange={e => addImages(e, kind)}>
+        </label>
+      {/each}
+    </div>
+    <p class="small muted" style="margin:6px 0 0">Rechnung, Kassenbon, Foto vom Teil: bis zu {MAX_VISIT_IMAGES} Bilder, sie werden verkleinert gespeichert.</p>
+    {#if reading}<p class="small muted" role="status" style="margin:0">Bild wird gelesen …</p>{/if}
+    {#if progress}<p class="small muted" role="status" style="margin:0">{progress}</p>{/if}
   </div>
 
   <div class="row" style="justify-content:space-between"><span class="label">Gesamtkosten</span><strong class="num">{eur(total)}</strong></div>
@@ -169,7 +269,7 @@
   {#snippet actions()}
     {#if visit}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
     <button type="button" class="btn" onclick={() => (open = false)}>Abbrechen</button>
-    <button type="submit" class="btn primary" disabled={busy}>Speichern</button>
+    <button type="submit" class="btn primary" disabled={busy || reading > 0}>Speichern</button>
   {/snippet}
 </Dialog>
 
