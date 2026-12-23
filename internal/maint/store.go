@@ -191,33 +191,26 @@ func (s *Store) DeleteType(ctx context.Context, userID, id int64) error {
 	return tx.Commit()
 }
 
-// carType prüft Fahrzeugzugriff und dass die Art an diesem Fahrzeug wählbar ist.
-func (s *Store) carType(ctx context.Context, userID, carID, typeID int64) error {
-	types, err := s.typeMap(ctx, userID, carID)
-	if err != nil {
-		return err
-	}
-	if _, ok := types[typeID]; !ok {
-		return apperr.ErrNotFound
-	}
-	return nil
-}
-
 // SaveSetting ersetzt die Einstellung einer Art für ein Fahrzeug.
 func (s *Store) SaveSetting(ctx context.Context, userID, carID, typeID int64, in SettingInput) error {
-	if err := s.carType(ctx, userID, carID, typeID); err != nil {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
 		return err
 	}
 	if err := in.Normalize(); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, tracked, interval_custom,
-		interval_km, interval_months, active, unrecorded) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked, interval_custom = excluded.interval_custom,
-		interval_km = excluded.interval_km, interval_months = excluded.interval_months, active = excluded.active,
-		unrecorded = excluded.unrecorded`,
-		carID, typeID, in.Tracked, in.IntervalCustom, in.IntervalKm, in.IntervalMonths, in.Active == nil || *in.Active, in.Unrecorded)
-	return err
+	return s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		if ok, err := cars.Selectable(ctx, tx, userID, carID, typeID); err != nil || !ok {
+			return errors.Join(apperr.ErrNotFound, err)
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, tracked, interval_custom,
+			interval_km, interval_months, active, unrecorded) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked, interval_custom = excluded.interval_custom,
+			interval_km = excluded.interval_km, interval_months = excluded.interval_months, active = excluded.active,
+			unrecorded = excluded.unrecorded`,
+			carID, typeID, in.Tracked, in.IntervalCustom, in.IntervalKm, in.IntervalMonths, in.Active == nil || *in.Active, in.Unrecorded)
+		return err
+	})
 }
 
 // SetTracked setzt die gesamte Auswahl überwachter Arten eines Fahrzeugs.
@@ -226,25 +219,36 @@ func (s *Store) SetTracked(ctx context.Context, userID, carID int64, typeIDs []i
 	if err != nil {
 		return err
 	}
-	selected := map[int64]bool{}
-	for _, id := range typeIDs {
-		if _, ok := types[id]; !ok {
-			return apperr.ErrNotFound
+	return s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		selected := map[int64]bool{}
+		for _, id := range typeIDs {
+			if ok, err := cars.Selectable(ctx, tx, userID, carID, id); err != nil || !ok {
+				return errors.Join(apperr.ErrNotFound, err)
+			}
+			selected[id] = true
 		}
-		selected[id] = true
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for id := range types {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO car_maintenance_settings(car_id, type_id, tracked) VALUES(?, ?, ?)
-			ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked`, carID, id, selected[id]); err != nil {
-			return err
+		// Arten, die inzwischen nicht mehr wählbar sind, bleiben unberührt.
+		for id, t := range types {
+			if ok, err := cars.Selectable(ctx, tx, userID, carID, id); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+			// Nicht gewählte eigene Arten bekommen keine neue Zeile: Ohne Zeile
+			// sind sie ohnehin nicht überwacht, und mit ihr stünden private Arten
+			// am Fahrzeug.
+			q := `INSERT INTO car_maintenance_settings(car_id, type_id, tracked) VALUES(?, ?, ?)
+				ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked`
+			args := []any{carID, id, selected[id]}
+			if t.Custom && !selected[id] {
+				q, args = `UPDATE car_maintenance_settings SET tracked = 0 WHERE car_id = ? AND type_id = ?`, args[:2]
+			}
+			if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+				return err
+			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 const visitColumns = `v.id, v.car_id, v.date, v.mileage_km, v.performed_by, v.shop, v.labor_cents, v.invoice, v.notes`
@@ -374,80 +378,83 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 	if err := s.resolveTireSets(ctx, carID, id, types, in.Items); err != nil {
 		return Visit{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Visit{}, err
-	}
-	defer tx.Rollback()
-	// Wiederholung eines Anlegens: den vorhandenen Termin liefern. Gesucht wird
-	// nur an diesem (schon geprüften) Fahrzeug.
-	if id == 0 && in.Key != "" {
-		var existing int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM visits WHERE car_id = ? AND idem_key = ?`, carID, in.Key).Scan(&existing)
-		if err == nil {
-			tx.Rollback() // es gibt nur eine Verbindung
-			return s.Visit(ctx, userID, existing)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return Visit{}, err
-		}
-	}
-	if id == 0 && in.TodoID != nil {
-		// Erledigte Vormerkung und Termin in derselben Transaktion.
-		res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
-		if err != nil {
-			return Visit{}, err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return Visit{}, err
-		} else if n == 0 {
-			return Visit{}, apperr.ErrNotFound
-		}
-	}
-	args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
-	if id == 0 {
-		res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
-			notes, car_id, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`, append(args, carID, in.Key)...)
-		if err != nil {
-			return Visit{}, err
-		}
-		if id, err = res.LastInsertId(); err != nil {
-			return Visit{}, err
-		}
-	} else {
-		for _, q := range []string{`DELETE FROM visit_items WHERE visit_id = ?`, `DELETE FROM visit_parts WHERE visit_id = ?`} {
-			if _, err := tx.ExecContext(ctx, q, id); err != nil {
-				return Visit{}, err
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		// Wiederholung eines Anlegens: den vorhandenen Termin liefern. Gesucht wird
+		// nur an diesem (schon geprüften) Fahrzeug.
+		if id == 0 && in.Key != "" {
+			var existing int64
+			err := tx.QueryRowContext(ctx, `SELECT id FROM visits WHERE car_id = ? AND idem_key = ?`, carID, in.Key).Scan(&existing)
+			if err == nil {
+				id = existing // gelesen wird nach der Transaktion
+				return nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE visits SET date = ?, mileage_km = ?, performed_by = ?, shop = ?,
-			labor_cents = ?, invoice = ?, notes = ? WHERE id = ?`, append(args, id)...); err != nil {
-			return Visit{}, err
+		// Vor jeder Änderung: Die Freigabe eines Erstellers kann geendet haben.
+		for _, it := range in.Items {
+			if ok, err := cars.Selectable(ctx, tx, userID, carID, it.TypeID); err != nil {
+				return err
+			} else if !ok {
+				return apperr.Invalid("Unbekannte Wartungsart.")
+			}
 		}
-	}
-	for _, it := range in.Items {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_items(visit_id, type_id, title, cost_cents, tire_season,
+		if id == 0 && in.TodoID != nil {
+			// Erledigte Vormerkung und Termin in derselben Transaktion.
+			res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil {
+				return err
+			} else if n == 0 {
+				return apperr.ErrNotFound
+			}
+		}
+		args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
+		if id == 0 {
+			res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
+			notes, car_id, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`, append(args, carID, in.Key)...)
+			if err != nil {
+				return err
+			}
+			if id, err = res.LastInsertId(); err != nil {
+				return err
+			}
+		} else {
+			for _, q := range []string{`DELETE FROM visit_items WHERE visit_id = ?`, `DELETE FROM visit_parts WHERE visit_id = ?`} {
+				if _, err := tx.ExecContext(ctx, q, id); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE visits SET date = ?, mileage_km = ?, performed_by = ?, shop = ?,
+			labor_cents = ?, invoice = ?, notes = ? WHERE id = ?`, append(args, id)...); err != nil {
+				return err
+			}
+		}
+		for _, it := range in.Items {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO visit_items(visit_id, type_id, title, cost_cents, tire_season,
 			tire_set_id, oil_spec, oil_liters, oil_norm, due_date, due_km, notes)
 			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.TireSetID.ID, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
-			it.DueKm, it.Notes); err != nil {
-			return Visit{}, err
+				id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.TireSetID.ID, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
+				it.DueKm, it.Notes); err != nil {
+				return err
+			}
 		}
-	}
-	for _, p := range in.Parts {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_parts(visit_id, name, part_no, price_cents) VALUES(?, ?, ?, ?)`,
-			id, p.Name, p.PartNo, p.PriceCents); err != nil {
-			return Visit{}, err
+		for _, p := range in.Parts {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO visit_parts(visit_id, name, part_no, price_cents) VALUES(?, ?, ?, ?)`,
+				id, p.Name, p.PartNo, p.PriceCents); err != nil {
+				return err
+			}
 		}
-	}
-	added := addedParts(had, in.Parts)
-	if created && backdated(in.Date, time.Now()) {
-		added = nil
-	}
-	if err := tickShopping(ctx, tx, carID, added); err != nil {
-		return Visit{}, err
-	}
-	if err := tx.Commit(); err != nil {
+		added := addedParts(had, in.Parts)
+		if created && backdated(in.Date, time.Now()) {
+			added = nil
+		}
+		return tickShopping(ctx, tx, carID, added)
+	})
+	if err != nil {
 		return Visit{}, err
 	}
 	return s.Visit(ctx, userID, id)
@@ -459,19 +466,14 @@ func (s *Store) DeleteVisit(ctx context.Context, userID, id int64) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	var files []string
+	if err := s.cars.Write(ctx, userID, old.CarID, func(tx *sql.Tx) error {
+		if files, err = cars.DropVisitAttachments(ctx, tx, old.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM visits WHERE id = ?`, id)
 		return err
-	}
-	defer tx.Rollback()
-	files, err := cars.DropVisitAttachments(ctx, tx, old.ID)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM visits WHERE id = ?`, id); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
+	}); err != nil {
 		return err
 	}
 	// Für "Rückgängig" bleiben die Dateien noch liegen.

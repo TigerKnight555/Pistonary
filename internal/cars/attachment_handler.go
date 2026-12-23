@@ -26,7 +26,7 @@ func (h *Handler) attachmentRoutes(mux httpx.Router, require func(http.Handler) 
 	})
 	route("POST /api/cars/{id}/plates", func(w http.ResponseWriter, r *http.Request, id int64) {
 		err := h.Store.requireOwner(r.Context(), userID(r), id)
-		h.receiveAttachment(w, r, slot{carID: id, kind: KindPlate}, err)
+		h.receiveAttachment(w, r, slot{userID: userID(r), carID: id, kind: KindPlate}, err)
 	})
 	route("GET /api/cars/{id}/plates", func(w http.ResponseWriter, r *http.Request, id int64) {
 		out, err := h.Store.Plates(r.Context(), userID(r), id)
@@ -37,7 +37,7 @@ func (h *Handler) attachmentRoutes(mux httpx.Router, require func(http.Handler) 
 		httpx.WriteJSON(w, http.StatusOK, out)
 	})
 	route("GET /api/attachments/{id}", func(w http.ResponseWriter, r *http.Request, id int64) {
-		_, _, name, err := h.Store.attachment(r.Context(), userID(r), id)
+		_, _, _, name, err := h.Store.attachment(r.Context(), userID(r), id)
 		if err != nil {
 			httpx.WriteAppError(w, err)
 			return

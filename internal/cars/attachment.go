@@ -50,6 +50,7 @@ type querier interface {
 // slot beschreibt, wohin ein neues Bild gehört: an einen Termin oder (visitID
 // nil) als Typenschild-Foto an das Fahrzeug.
 type slot struct {
+	userID  int64
 	carID   int64
 	visitID *int64
 	kind    string
@@ -111,7 +112,7 @@ func (s *Store) visitSlot(ctx context.Context, userID, visitID int64, kind strin
 	if kind != KindPhoto && kind != KindInvoice {
 		return slot{}, apperr.Invalid("Unbekannte Bildart.")
 	}
-	return slot{carID: carID, visitID: &visitID, kind: kind}, nil
+	return slot{userID: userID, carID: carID, visitID: &visitID, kind: kind}, nil
 }
 
 // addAttachment speichert das verarbeitete JPEG: erst die Datei, dann der
@@ -135,6 +136,10 @@ func (s *Store) insertAttachment(ctx context.Context, sl slot, name string, size
 		return Attachment{}, false, err
 	}
 	defer tx.Rollback()
+	// Die Freigabe kann während der Bildverarbeitung geendet haben.
+	if _, err = access(ctx, tx, sl.userID, sl.carID); err != nil {
+		return Attachment{}, false, err
+	}
 	// Vor der Anzahl: die Wiederholung zählt nicht gegen das Limit.
 	if a, replay, err = sl.existing(ctx, tx); err != nil || replay {
 		return a, replay, err
@@ -177,22 +182,21 @@ func (s *Store) Plates(ctx context.Context, userID, carID int64) ([]Attachment, 
 }
 
 // attachment prüft den Zugriff und liefert Rolle, Art und Dateiname.
-func (s *Store) attachment(ctx context.Context, userID, id int64) (role Role, kind, name string, err error) {
-	var carID int64
+func (s *Store) attachment(ctx context.Context, userID, id int64) (role Role, carID int64, kind, name string, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT car_id, kind, file_name FROM attachments WHERE id = ? AND kind <> 'car_image'`,
 		id).Scan(&carID, &kind, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RoleNone, "", "", apperr.ErrNotFound
+		return RoleNone, 0, "", "", apperr.ErrNotFound
 	}
 	if err != nil {
-		return RoleNone, "", "", err
+		return RoleNone, 0, "", "", err
 	}
 	role, err = s.Access(ctx, userID, carID)
-	return role, kind, name, err
+	return role, carID, kind, name, err
 }
 
 func (s *Store) DeleteAttachment(ctx context.Context, userID, id int64) error {
-	role, kind, name, err := s.attachment(ctx, userID, id)
+	role, carID, kind, name, err := s.attachment(ctx, userID, id)
 	if err != nil {
 		return err
 	}
@@ -200,7 +204,10 @@ func (s *Store) DeleteAttachment(ctx context.Context, userID, id int64) error {
 	if kind == KindPlate && role != RoleOwner {
 		return apperr.ErrForbidden
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id); err != nil {
+	if err := s.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.Files.Remove(name)

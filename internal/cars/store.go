@@ -20,7 +20,8 @@ const (
 
 // Store-Code muss Access aufrufen, bevor eine Transaktion geöffnet wird: Es gibt
 // nur eine DB-Verbindung, ein verschachtelter Zugriff auf s.db innerhalb einer
-// Transaktion oder einer rows-Schleife führt zum Deadlock.
+// Transaktion oder einer rows-Schleife führt zum Deadlock. Schreibzugriffe auf
+// Einträge geteilter Fahrzeuge prüfen in der Transaktion erneut (Write).
 type Store struct {
 	db    *sql.DB
 	Files uploads.Dir // Ablage der Bilder und Belege
@@ -33,9 +34,13 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 // gelten als nicht vorhanden. Aufruf immer vor dem Öffnen einer Transaktion
 // (siehe Store).
 func (s *Store) Access(ctx context.Context, userID, carID int64) (Role, error) {
+	return access(ctx, s.db, userID, carID)
+}
+
+func access(ctx context.Context, q querier, userID, carID int64) (Role, error) {
 	var owner int64
 	var shared bool
-	err := s.db.QueryRowContext(ctx, `SELECT owner_id, EXISTS(SELECT 1 FROM car_shares WHERE car_id = cars.id AND user_id = ?)
+	err := q.QueryRowContext(ctx, `SELECT owner_id, EXISTS(SELECT 1 FROM car_shares WHERE car_id = cars.id AND user_id = ?)
 		FROM cars WHERE id = ?`, userID, carID).Scan(&owner, &shared)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RoleNone, apperr.ErrNotFound
@@ -107,7 +112,11 @@ func (s *Store) Get(ctx context.Context, userID, carID int64) (Car, error) {
 	if _, err := s.Access(ctx, userID, carID); err != nil {
 		return Car{}, err
 	}
-	return scanCar(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM cars WHERE id = ?`, carID), userID)
+	c, err := scanCar(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM cars WHERE id = ?`, carID), userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Car{}, apperr.ErrNotFound // inzwischen gelöscht
+	}
+	return c, err
 }
 
 func (s *Store) Create(ctx context.Context, userID int64, in Input) (Car, error) {

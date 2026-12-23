@@ -13,6 +13,7 @@ package cars
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -67,7 +68,8 @@ func AdoptTypes(ctx context.Context, tx *sql.Tx, carID int64) error {
 			`UPDATE todos SET type_id = ?1 WHERE type_id = ?2 AND car_id = ?3`,
 			`UPDATE catalog_parts SET type_id = ?1 WHERE type_id = ?2 AND car_id = ?3`,
 			`UPDATE shopping_items SET type_id = ?1 WHERE type_id = ?2 AND car_id = ?3`,
-			`UPDATE OR REPLACE car_maintenance_settings SET type_id = ?1 WHERE type_id = ?2 AND car_id = ?3`,
+			// Die Einstellung des Besitzers gewinnt; der Rest wird unten entfernt.
+			`UPDATE OR IGNORE car_maintenance_settings SET type_id = ?1 WHERE type_id = ?2 AND car_id = ?3`,
 			// Schon gemeldete Fälligkeiten nicht erneut melden.
 			`UPDATE OR IGNORE discord_sent SET item_key = 'maint-' || ?3 || '-' || ?1 WHERE item_key = 'maint-' || ?3 || '-' || ?2`,
 		} {
@@ -76,7 +78,11 @@ func AdoptTypes(ctx context.Context, tx *sql.Tx, carID int64) error {
 			}
 		}
 	}
-	return nil
+	// Auch unbenutzte Einstellungen dürfen an keinem fremden Konto hängen.
+	_, err = tx.ExecContext(ctx, `DELETE FROM car_maintenance_settings WHERE car_id = ?1 AND type_id IN (
+		SELECT t.id FROM maintenance_types t, cars c WHERE c.id = ?1 AND t.user_id <> c.owner_id
+		AND t.user_id NOT IN (SELECT user_id FROM car_shares WHERE car_id = ?1))`, carID)
+	return err
 }
 
 // ownerType liefert die Art des Besitzers, die t ersetzt: eine gleiche oder
@@ -103,7 +109,18 @@ func ownerType(ctx context.Context, tx *sql.Tx, carID int64, t customType) (int6
 				carID, t.id, e.id).Scan(&both); err != nil {
 				return 0, err
 			}
-			if !both {
+			// Weicht die Einstellung von t ab, ginge sie beim Zusammenlegen
+			// verloren, außer e ist schon genauso eingestellt (frühere Kopie).
+			var differs bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM car_maintenance_settings m
+				WHERE m.car_id = ?1 AND m.type_id = ?2 AND (m.interval_custom = 1 OR m.active = 0 OR m.unrecorded IS NOT NULL)
+				AND NOT EXISTS(SELECT 1 FROM car_maintenance_settings o WHERE o.car_id = ?1 AND o.type_id = ?3
+					AND o.interval_custom = m.interval_custom AND o.interval_km IS m.interval_km
+					AND o.interval_months IS m.interval_months AND o.active = m.active AND o.unrecorded IS m.unrecorded))`,
+				carID, t.id, e.id).Scan(&differs); err != nil {
+				return 0, err
+			}
+			if !both && !differs {
 				return e.id, nil
 			}
 		}
@@ -124,9 +141,20 @@ func ownerType(ctx context.Context, tx *sql.Tx, carID int64, t customType) (int6
 }
 
 // leaveAll beendet alle Freigaben an userID (Kontolöschung) und sichert dabei
-// dessen Arten für die Besitzer.
+// dessen Arten für die Besitzer: an jedem fremden Fahrzeug, das sie verwendet,
+// auch ohne Freigabe (Reste).
 func leaveAll(ctx context.Context, tx *sql.Tx, userID int64) error {
-	rows, err := tx.QueryContext(ctx, `DELETE FROM car_shares WHERE user_id = ? RETURNING car_id`, userID)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM car_shares WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT c.id FROM cars c, maintenance_types t
+		WHERE t.user_id = ?1 AND c.owner_id <> ?1 AND (
+			EXISTS(SELECT 1 FROM visit_items i JOIN visits v ON v.id = i.visit_id WHERE v.car_id = c.id AND i.type_id = t.id)
+			OR EXISTS(SELECT 1 FROM car_maintenance_settings WHERE car_id = c.id AND type_id = t.id)
+			OR EXISTS(SELECT 1 FROM todos WHERE car_id = c.id AND type_id = t.id)
+			OR EXISTS(SELECT 1 FROM catalog_parts WHERE car_id = c.id AND type_id = t.id)
+			OR EXISTS(SELECT 1 FROM shopping_items WHERE car_id = c.id AND type_id = t.id))
+		GROUP BY c.id`, userID)
 	if err != nil {
 		return err
 	}
@@ -139,10 +167,9 @@ func leaveAll(ctx context.Context, tx *sql.Tx, userID int64) error {
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	rows.Close()
 	for _, id := range ids {
 		if err := AdoptTypes(ctx, tx, id); err != nil {
 			return err

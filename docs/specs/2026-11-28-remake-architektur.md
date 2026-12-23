@@ -350,7 +350,7 @@ mit einem lokalen Test-Repo in WSL.
 ## Verbindliche Regeln für Phase 2–10
 
 1. Migrationen fügen nur Spalten (`ADD COLUMN`) oder neue Tabellen hinzu. Tabellen-Rebuilds nur mit der ersten Zeile `-- pistonary:foreign-keys-off`.
-2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock).
+2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock). Schreibzugriffe auf Einträge geteilter Fahrzeuge laufen zusätzlich über `cars.Store.Write`: Zugriff und Wählbarkeit der Wartungsart (`cars.Selectable`) werden in der Schreibtransaktion auf dem tx-Handle erneut geprüft, denn die Freigabe kann dazwischen enden.
 3. Jedes neue schreibgeschützte `Car`-Feld braucht einen Round-Trip-Test im Frontend (`toInput`-Whitelist).
 4. Migrationsnummern müssen branchübergreifend eindeutig sein; der Runner verweigert Duplikate.
 5. Eine ältere Programmversion muss ein neueres Schema tolerieren: Migrationen bleiben additiv, damit ein Rollback nach einer Migration weiter funktioniert.
