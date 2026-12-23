@@ -1,7 +1,7 @@
 <script>
-  import { go } from '../lib/router.svelte.js';
+  import { go, guardLeave } from '../lib/router.svelte.js';
   import { resource } from '../lib/resource.svelte.js';
-  import { CAR_TABS, carTab, carTabPath } from '../lib/garage.js';
+  import { CAR_TABS, carTab, carTabPath, leaveCarText } from '../lib/garage.js';
   import PageHead from '../components/PageHead.svelte';
   import CarForm from './CarForm.svelte';
   import TiresTab from './car/TiresTab.svelte';
@@ -30,21 +30,18 @@
 
   const unsaved = key => (key === 'details' && dirty) || (key === 'fin' && vinDirty);
 
-  function back() {
-    const where = [dirty && '„Details“', vinDirty && '„Fahrzeugdaten (FIN)“'].filter(Boolean).join(' und ');
-    if (where && !confirm(`Die ungespeicherten Änderungen unter ${where} verwerfen?`)) return;
-    go('/garage');
-  }
+  // Gilt für jeden Weg von der Seite: Menü, Zurück, Abmelden, Schließen.
+  $effect(() => guardLeave(next => leaveCarText(id, next, { details: dirty, fin: vinDirty })));
 
   // Speichern unter „Details“ verlässt die Seite.
-  const mayLeave = () => !vinDirty || confirm('Die ungespeicherten Änderungen unter „Fahrzeugdaten (FIN)“ verwerfen?');
+  const mayLeave = () => !vinDirty || confirm(leaveCarText(id, null, { fin: true }));
 </script>
 
 <PageHead
   title={isNew ? 'Fahrzeug anlegen' : car.data ? `${car.data.manufacturer} ${car.data.model}` : 'Fahrzeug'}
   sub={[car.data?.plate, shareLabel(car.data)].filter(Boolean).join(' · ')}
 >
-  <button class="btn" type="button" onclick={back}>Zurück</button>
+  <button class="btn" type="button" onclick={() => go('/garage')}>Zurück</button>
 </PageHead>
 
 {#if !isNew}

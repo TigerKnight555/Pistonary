@@ -1,7 +1,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, onUnauthorized } from './lib/api.js';
-  import { go, route } from './lib/router.svelte.js';
+  import { go, mayLeave, route } from './lib/router.svelte.js';
   import { session } from './lib/session.svelte.js';
   import { themeValue } from './lib/theme.js';
   import { loadAutoColors } from './lib/autocolor.svelte.js';
@@ -100,6 +100,7 @@
   }
 
   async function logout() {
+    if (!mayLeave()) return;
     const waiting = offline.queue.length;
     if (waiting && !confirm(`Noch ${waiting === 1 ? 'eine Tankung wartet' : `${waiting} Tankungen warten`} auf die Übertragung. Sie bleiben auf diesem Gerät und werden nach der nächsten Anmeldung gesendet. Trotzdem abmelden?`)) return;
     session.notice = (await signOut.run()) ? '' : LOGOUT_PENDING;
