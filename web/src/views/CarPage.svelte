@@ -18,11 +18,17 @@
   const car = resource(() => (id === 'new' ? null : `/api/cars/${id}`));
   // Mit ungespeicherten Änderungen bleibt das Formular beim Tabwechsel bestehen.
   let dirty = $state(false);
+  let vinDirty = $state(false); // ebenso bei FIN und Codes
+  const unsaved = key => (key === 'details' && dirty) || (key === 'fin' && vinDirty);
 
   function back() {
-    if (dirty && !confirm('Die ungespeicherten Änderungen unter „Details“ verwerfen?')) return;
+    const where = [dirty && '„Details“', vinDirty && '„Fahrzeugdaten (FIN)“'].filter(Boolean).join(' und ');
+    if (where && !confirm(`Die ungespeicherten Änderungen unter ${where} verwerfen?`)) return;
     go('/garage');
   }
+
+  // Speichern unter „Details“ verlässt die Seite.
+  const mayLeave = () => !vinDirty || confirm('Die ungespeicherten Änderungen unter „Fahrzeugdaten (FIN)“ verwerfen?');
 </script>
 
 <PageHead
@@ -36,7 +42,7 @@
   <div class="tabs" role="tablist">
     {#each CAR_TABS as [key, label] (key)}
       <button type="button" role="tab" aria-selected={current === key} onclick={() => go(carTabPath(id, key))}>
-        {label}{key === 'details' && dirty ? ' •' : ''}
+        {label}{unsaved(key) ? ' •' : ''}
       </button>
     {/each}
   </div>
@@ -44,7 +50,13 @@
 
 {#if current === 'details' || dirty}
   <div hidden={current !== 'details'}>
-    <CarForm {id} ondirty={d => (dirty = d)} />
+    <CarForm {id} ondirty={d => (dirty = d)} {mayLeave} />
+  </div>
+{/if}
+
+{#if car.data && (current === 'fin' || vinDirty)}
+  <div class="stack" hidden={current !== 'fin'}>
+    {#key car.data.id}<VinTab car={car.data} blocked={dirty} ondirty={d => (vinDirty = d)} />{/key}
   </div>
 {/if}
 
@@ -59,8 +71,11 @@
     {#key car.data.id}<PartsTab car={car.data} />{/key}
   {:else if current === 'wert'}
     <ValueTab car={car.data} />
-  {:else}
-    <VinTab car={car.data} blocked={dirty} />
+  {:else if current === 'fin'}
     {#key car.data.id}<PlatePhotos car={car.data} />{/key}
   {/if}
 {/if}
+
+<style>
+  .stack:not([hidden]) { display: flex; flex-direction: column; gap: 18px; }
+</style>

@@ -3,39 +3,59 @@
   import { quick } from '../../lib/quick.svelte.js';
   import { resource } from '../../lib/resource.svelte.js';
   import { EQUIPMENT_STATES, openSuggestions } from '../../lib/garage.js';
+  import { serialQueue } from '../../lib/queue.js';
 
   let { car } = $props();
 
   const equipment = resource(() => `/api/cars/${car.id}/equipment`);
   let name = $state('');
   let error = $state('');
-  let busy = $state(false);
+  // Zuletzt gewählter Stand je Eintrag, bis die Liste neu geladen ist: spätere
+  // Änderungen bauen darauf auf und das Nachladen setzt kein Feld zurück.
+  let drafts = $state({});
+  const adding = new Set();
+  // Erst nach dem letzten Auftrag neu laden, auch nach Fehlern.
+  const queue = serialQueue(() => quick.saved());
+
+  $effect(() => {
+    void equipment.data;
+    if (!queue.busy) drafts = {};
+  });
 
   async function run(request) {
-    if (busy) return false;
-    busy = true;
-    error = '';
     try {
-      await request();
+      await queue.run(() => {
+        error = '';
+        return request();
+      });
       return true;
     } catch (e) {
       error = e.message;
       return false;
-    } finally {
-      busy = false;
-      quick.saved(); // auch nach Fehlern den gespeicherten Stand zeigen
     }
   }
 
-  const add = n => run(() => api.post(`/api/cars/${car.id}/equipment`, { name: n, state: 'original', note: '' }));
-  const change = (e, patch) => run(() => api.put(`/api/equipment/${e.id}`, { name: e.name, state: e.state, note: e.note, ...patch }));
+  async function add(n) {
+    if (adding.has(n)) return false;
+    adding.add(n);
+    const ok = await run(() => api.post(`/api/cars/${car.id}/equipment`, { name: n, state: 'original', note: '' }));
+    adding.delete(n);
+    return ok;
+  }
+  function change(e, patch) {
+    const { name, state, note } = drafts[e.id] ?? e;
+    const body = { name, state, note, ...patch };
+    drafts[e.id] = body;
+    run(() => api.put(`/api/equipment/${e.id}`, body));
+  }
   const remove = e => {
     if (confirm(`„${e.name}“ aus der Ausstattung entfernen?`)) run(() => api.del(`/api/equipment/${e.id}`));
   };
 
   async function addOwn(ev) {
     ev.preventDefault();
-    if (name.trim() && (await add(name))) name = '';
+    const n = name.trim();
+    if (n && (await add(n)) && name.trim() === n) name = '';
   }
 </script>
 
@@ -54,10 +74,10 @@
     {#each equipment.data as e (e.id)}
       <div class="row eq">
         <strong>{e.name}</strong>
-        <select aria-label="Zustand von {e.name}" value={e.state} onchange={ev => change(e, { state: ev.currentTarget.value })}>
+        <select aria-label="Zustand von {e.name}" value={drafts[e.id]?.state ?? e.state} onchange={ev => change(e, { state: ev.currentTarget.value })}>
           {#each Object.entries(EQUIPMENT_STATES) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
-        <input type="text" aria-label="Notiz zu {e.name}" placeholder="Notiz, z. B. nachgerüstet 2023" value={e.note} onchange={ev => change(e, { note: ev.currentTarget.value })}>
+        <input type="text" aria-label="Notiz zu {e.name}" placeholder="Notiz, z. B. nachgerüstet 2023" value={drafts[e.id]?.note ?? e.note} onchange={ev => change(e, { note: ev.currentTarget.value })}>
         <button type="button" class="icon-btn" aria-label="{e.name} entfernen" onclick={() => remove(e)}>✕</button>
       </div>
     {:else}
@@ -70,7 +90,7 @@
   {/if}
   <form class="row" style="margin-top:12px;flex-wrap:nowrap" novalidate onsubmit={addOwn}>
     <input type="text" aria-label="Eigene Ausstattung" placeholder="Eigene Ausstattung" bind:value={name} style="flex:1;min-width:0">
-    <button type="submit" class="btn" disabled={busy}>Hinzufügen</button>
+    <button type="submit" class="btn">Hinzufügen</button>
   </form>
 </section>
 

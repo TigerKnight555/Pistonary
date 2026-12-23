@@ -14,7 +14,8 @@
   }
   function pickSeason(e) {
     pos.tireSeason = e.currentTarget.value;
-    if (set && set.season !== pos.tireSeason) pos.tireSetId = '';
+    // Ab jetzt selbst gewählt: ein anderes Datum ändert den Satz nicht mehr.
+    pos.tireSetId = set?.season === pos.tireSeason ? set.id : '';
   }
 </script>
 

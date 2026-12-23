@@ -9,6 +9,8 @@
   import VisitPosition from './VisitPosition.svelte';
   import Thumbs from '../../components/Thumbs.svelte';
   import { shrinkImage } from '../../lib/image.js';
+  import { suggestedTireSet, replacedSet } from '../../lib/garage.js';
+  import TireDialog from '../car/TireDialog.svelte';
   import { usedParts, numberFor, mainNumber } from '../../lib/parts.js';
   import { MAX_VISIT_IMAGES, RECEIPT_SIZE, KIND_LABELS, attachmentUrl, roomFor, saveVisitWithImages } from '../../lib/attachments.js';
 
@@ -39,7 +41,9 @@
   const tires = resource(() => `/api/cars/${car.id}/tires`);
   const sets = $derived(tires.data?.sets ?? []);
   // Vorgeschlagen wird nur bei neuen Terminen.
-  const suggestedId = $derived(untrack(() => visit) ? null : (tires.data?.suggestedId ?? null));
+  const suggestedId = $derived(untrack(() => visit) ? null : suggestedTireSet(tires.data, f.date));
+  // Nach neuen Reifen: Satzdaten nachtragen (überspringbar), erst dann ist der Termin fertig.
+  let followUp = $state(null);
   const hints = $derived(visitHints(toVisitInput(f, unit), today));
   // Vergleichsstände für den km-Hinweis; die Termine stecken schon in overview.
   const refuelings = resource(() => `/api/cars/${car.id}/refuelings`);
@@ -136,21 +140,23 @@
 
   // Schließen nach einem gescheiterten Bild: der Termin ist trotzdem gespeichert.
   function closed() {
+    if (followUp) return;
     if (written) {
       written = false;
       onsaved();
     } else onclose();
   }
 
-  async function run(request) {
+  async function run(request, next = () => null) {
     if (busy) return;
     busy = true;
     error = '';
     try {
       await request();
       written = false;
+      followUp = next();
       open = false;
-      onsaved();
+      if (!followUp) onsaved();
     } catch (e) {
       written = job.savedId != null;
       error = e.message;
@@ -163,9 +169,13 @@
     const input = toVisitInput(f, unit, suggestedId);
     error = validateVisit(input);
     if (error || reading) return;
-    run(() => saveVisitWithImages(api, job, {
-      carId: car.id, input, todoId: todo?.id ?? null, onprogress: t => (progress = t), onuploaded: uploaded,
-    }));
+    const keys = Object.fromEntries(f.positions.map(p => [p.typeId, p.typeKey]));
+    run(
+      () => saveVisitWithImages(api, job, {
+        carId: car.id, input, todoId: todo?.id ?? null, onprogress: t => (progress = t), onuploaded: uploaded,
+      }),
+      () => replacedSet(input, keys, visit, sets),
+    );
   }
 
   function remove() {
@@ -272,6 +282,10 @@
     <button type="submit" class="btn primary" disabled={busy || reading > 0}>Speichern</button>
   {/snippet}
 </Dialog>
+
+{#if followUp}
+  <TireDialog {car} item={followUp} followUp onclose={onsaved} />
+{/if}
 
 <style>
   .part { display: grid; grid-template-columns: 2fr 1fr 90px auto; gap: 6px; align-items: center; }

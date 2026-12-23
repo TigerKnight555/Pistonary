@@ -38,7 +38,7 @@
           <dl class="kv">
             {#if t.size}<dt>Dimension</dt><dd>{t.size}</dd>{/if}
             {#if t.brand}<dt>Reifen</dt><dd>{t.brand}</dd>{/if}
-            {#if t.dot}<dt>DOT</dt><dd>{t.dot}{t.ageYears == null ? '' : ` (${num(t.ageYears, 1)} J.)`}</dd>{/if}
+            {#if t.dot}<dt>DOT</dt><dd>{t.dot}{t.ageYears == null ? '' : ` (${num(Math.floor(t.ageYears * 10) / 10, 1)} J.)`}</dd>{/if}
             {#if t.treadMm != null}<dt>Profil</dt><dd>{num(t.treadMm, 1)} mm{#if t.treadDate} <span class="muted">({fdate(t.treadDate)})</span>{/if}</dd>{/if}
             <dt>Gefahren</dt><dd>{t.kmIncomplete ? 'mind. ' : ''}{dist(t.km, car.odoUnit)}</dd>
             {#if t.mounted}<dt>Lagerort</dt><dd>am Auto</dd>{:else if t.storage}<dt>Lagerort</dt><dd>{t.storage}</dd>{/if}

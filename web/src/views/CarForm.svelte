@@ -9,7 +9,7 @@
   import CarImage from '../components/CarImage.svelte';
 
   // id: 'new' oder ID als String; ondirty meldet ungespeicherte Änderungen.
-  let { id, ondirty } = $props();
+  let { id, ondirty, mayLeave } = $props();
   const isNew = $derived(id === 'new');
 
   let options = $state({ fuels: [], transmissions: [] });
@@ -105,6 +105,7 @@
 
   async function save(e) {
     e.preventDefault();
+    if (mayLeave && !mayLeave()) return;
     error = '';
     busy = true;
     try {

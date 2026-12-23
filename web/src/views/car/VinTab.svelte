@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { quick } from '../../lib/quick.svelte.js';
   import { fdate } from '../../lib/format.js';
@@ -8,7 +8,7 @@
 
   // blocked: unter „Details“ liegen ungespeicherte Änderungen; Speichern hier
   // würde beim nächsten Speichern dort wieder überschrieben.
-  let { car, blocked } = $props();
+  let { car, blocked, ondirty } = $props();
 
   const KEYS = ['vin', 'modelCode', 'engineCode', 'colorCode', 'colorName'];
   const pick = c => Object.fromEntries(KEYS.map(k => [k, c[k] ?? '']));
@@ -20,6 +20,9 @@
   let preview = $state(false);
 
   const changed = $derived(KEYS.some(k => (k === 'vin' ? cleanVin(f[k]) : f[k].trim()) !== car[k]));
+  // Ungespeicherte Eingaben halten den Tab beim Wechsel am Leben.
+  $effect(() => ondirty?.(changed));
+  onDestroy(() => ondirty?.(false));
   const info = $derived(f.vin.trim() ? vinInfo(f.vin, car.year) : null);
   const plan = $derived(vinApplyPlan(car, car.vinData));
   const diffs = $derived(vinDiffs(car, car.vinData));

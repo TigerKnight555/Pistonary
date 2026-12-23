@@ -14,7 +14,7 @@ export const CAR_TABS = [
 export const carTab = (id, tab) => (id !== 'new' && CAR_TABS.some(([k]) => k === tab) ? tab : 'details');
 export const carTabPath = (id, tab) => (tab === 'details' ? `/cars/${id}` : `/cars/${id}/${tab}`);
 
-export const TIRE_SEASONS = { summer: 'Sommer', winter: 'Winter', allseason: 'Ganzjahres' };
+export const TIRE_SEASONS = { summer: 'Sommer', winter: 'Winter', allseason: 'Ganzjahr' };
 
 export function tireForm(set, unit, today) {
   return {
@@ -34,6 +34,23 @@ export function toTireInput(f, unit) {
     treadDate: tread == null ? null : f.treadDate || null,
     storage: f.storage.trim(), kmBefore: odoToKm(parseDecimal(f.kmBefore), unit, f.oldKmBefore), notes: f.notes,
   };
+}
+
+// Vorschlag aus /tires für einen neuen Termin am date; ein nachgetragener Termin
+// vor dem letzten Wechsel bekommt keinen.
+export const suggestedTireSet = (tires, date) =>
+  tires && (!tires.lastChangeDate || date >= tires.lastChangeDate) ? tires.suggestedId : null;
+
+// Satz, der mit diesem Termin neue Reifen bekommen hat (noch nicht schon vorher
+// beim selben Termin): Vorbelegung für den Dialog, alte Messwerte geleert.
+export function replacedSet(input, typeKeys, visit, sets) {
+  for (const item of input.items) {
+    if (typeKeys[item.typeId] !== 'tire_replacement' || !item.tireSetId) continue;
+    if (visit?.items.some(i => i.typeKey === 'tire_replacement' && i.tireSetId === item.tireSetId)) continue;
+    const set = sets.find(s => s.id === item.tireSetId);
+    if (set) return { ...set, dot: '', treadMm: null, treadDate: input.date };
+  }
+  return null;
 }
 
 export const EQUIPMENT = [

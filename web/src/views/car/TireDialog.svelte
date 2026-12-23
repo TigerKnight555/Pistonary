@@ -5,7 +5,8 @@
   import { TIRE_SEASONS, tireForm, toTireInput } from '../../lib/garage.js';
   import Dialog from '../../components/Dialog.svelte';
 
-  let { car, item, onclose } = $props();
+  // followUp: Nachfrage nach einem Termin mit neuen Reifen.
+  let { car, item, followUp = false, onclose } = $props();
 
   const unit = untrack(() => car.odoUnit);
   let f = $state(untrack(() => tireForm(item, unit, new Date().toLocaleDateString('sv-SE'))));
@@ -38,7 +39,10 @@
   }
 </script>
 
-<Dialog {open} title={item ? 'Reifensatz bearbeiten' : 'Reifensatz anlegen'} onsubmit={save} {onclose}>
+<Dialog {open} title={followUp ? 'Neue Reifen eintragen' : item ? 'Reifensatz bearbeiten' : 'Reifensatz anlegen'} onsubmit={save} {onclose}>
+  {#if followUp}
+    <p class="small" style="margin:0">Der Termin ist gespeichert. Trage für „{item.name}“ DOT und Profil der neuen Reifen ein.</p>
+  {/if}
   <div class="fgrid">
     <label class="f"><span class="req">Bezeichnung</span><input type="text" placeholder="z. B. Winterräder" bind:value={f.name}></label>
     <label class="f">
@@ -59,8 +63,8 @@
   <p class="small muted" style="margin:0">Die gefahrene Strecke zählt Pistonary über die Reifenwechsel, bei denen dieser Satz montiert wurde.</p>
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
-    {#if item}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
-    <button type="button" class="btn" onclick={() => (open = false)}>Abbrechen</button>
+    {#if item && !followUp}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
+    <button type="button" class="btn" onclick={() => (open = false)}>{followUp ? 'Überspringen' : 'Abbrechen'}</button>
     <button type="submit" class="btn primary" disabled={busy}>Speichern</button>
   {/snippet}
 </Dialog>
