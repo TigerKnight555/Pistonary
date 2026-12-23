@@ -72,7 +72,7 @@
     {:else}
       <p class="small muted" style="margin:0">
         Herkunft laut erstem Zeichen: {info.region}{info.maker ? `, Hersteller vermutlich ${info.maker}` : ''}.
-        {#if info.year}Modelljahr möglicherweise {info.year}{info.northAmerica ? '' : ' (bei europäischen Fahrzeugen oft nicht kodiert)'}.{/if}
+        {#if info.year}Modelljahr möglicherweise {info.year}{info.northAmerica ? '' : ' (außerhalb Nordamerikas oft nicht kodiert)'}.{/if}
         {#if info.check}
           Prüfziffer passt.
         {:else if info.northAmerica}

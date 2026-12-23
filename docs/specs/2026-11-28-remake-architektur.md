@@ -177,7 +177,7 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 | `users` (email, name, password) | `users` | bcrypt-Hash (`$2b$`) wird 1:1 übernommen, **altes Passwort bleibt gültig**. `selectedCarId` → Einstellung „gewähltes Fahrzeug" |
 | `car` | `cars` | `licensePlate`→`plate`, `power` (PS)→`power_ps`, `powerUnit`, `engineSize`→`engine_ccm`, `mileage`+`mileageUnit` (`miles`/`mi`→`mi`)→`mileage_km`/`odo_unit`, `taxCosts`/`insuranceCosts` (€)→Cent, `useIndividualIntervals` |
 | `car.image` (Base64) | Fahrzeugbild-Datei + `attachments` | dekodieren, wie ein Upload verkleinern (nur JPEG/PNG, sonst Warnung); in v2 gesetzte oder gelöschte Bilder bleiben unangetastet (`import_map` kind `car_image`) |
-| `car.additionalInfo` (JSON: vin, color) | `vin`, Farbe | nur falls befüllt (in v1 ohne Oberfläche) |
+| `car.additionalInfo` (JSON: vin, color) | `vin`, `color_name` | nur in leere Felder, auch bei schon übernommenen Fahrzeugen, je Fahrzeug einmal (`import_map` kind `car_info`); Unlesbares wird ignoriert |
 | `refueling` | `refuelings` | `amount`→Liter, `price` (€)→Cent, `isPartialRefueling`→Teiltankung, `notes` |
 | `maintenance` | `visits` + `visit_items` (je Eintrag ein Termin mit einer Position) | `type` 1:1 (gleiche 22 Schlüssel; Altschlüssel `engine_oil`/`oil_filter`→`oil_change`), `lastPerformed`→Datum, `lastMileage`→km, `cost`→Cent, Reifentyp aus dem Namen („Reifenwechsel auf Winterreifen"). `nextDue`/`intervalMonths` usw. werden **nicht** übernommen, v2 rechnet selbst |
 | `maintenance_types` (`is_standard = 0`) | `maintenance_types` mit `user_id` | Standardarten nicht übernehmen (in v2 per Migration vorhanden), v1-Standardarten über ihren Namen auf die v2-Schlüssel abbilden |

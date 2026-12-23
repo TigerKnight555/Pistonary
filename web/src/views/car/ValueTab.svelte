@@ -61,25 +61,26 @@
   <div class="errline" role="alert">{error}</div>
   {#if chart}
     <div class="chart">
-      <svg viewBox="0 0 600 196" role="img" aria-label="Wertverlauf von {fdate(chart.from)} bis {fdate(chart.to)}">
+      <svg viewBox="0 0 600 180" role="img" aria-label="Wertverlauf von {fdate(chart.from)} bis {fdate(chart.to)}">
         <polyline points={chart.points.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke="var(--brand)" stroke-width="2" />
         {#each chart.points as p (p.id)}
           <circle cx={p.x} cy={p.y} r="4" fill="var(--brand)"><title>{fdate(p.date)}: {eur(p.valueCents)}</title></circle>
         {/each}
-        <text x="0" y="194">{fdate(chart.from)}</text>
-        <text x="600" y="194" text-anchor="end">{fdate(chart.to)}</text>
       </svg>
+      <div class="row small muted" style="justify-content:space-between"><span>{fdate(chart.from)}</span><span>{fdate(chart.to)}</span></div>
       <div class="small muted">zwischen {eur(chart.lo)} und {eur(chart.hi)}</div>
     </div>
   {/if}
   {#if !valuations.data}
     {#if !valuations.error}<p class="muted">Wird geladen …</p>{/if}
   {:else}
-    <div class="next">
+    <div>
       {#each valuations.data as v (v.id)}
-        <div>
-          <span class="small num">{fdate(v.date)}</span>
-          <span><strong class="num">{eur(v.valueCents)}</strong>{#if v.source} <span class="small muted">{v.source}</span>{/if}</span>
+        <div class="row val">
+          <div>
+            <strong class="num">{eur(v.valueCents)}</strong> <span class="small muted num">{fdate(v.date)}</span>
+            {#if v.source}<div class="small muted">{v.source}</div>{/if}
+          </div>
           <span class="row" style="gap:6px;flex-wrap:nowrap">
             <button type="button" class="btn small" onclick={() => (dlg = { item: v })}>Bearbeiten</button>
             <button type="button" class="icon-btn" aria-label="Wert vom {fdate(v.date)} löschen" onclick={() => remove(v)}>✕</button>
@@ -95,3 +96,8 @@
 {#if dlg}
   <ValuationDialog {car} item={dlg.item} onclose={() => (dlg = null)} />
 {/if}
+
+<style>
+  .val { justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .val > div { min-width: 0; overflow-wrap: anywhere; }
+</style>
