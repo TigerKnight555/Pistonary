@@ -15,10 +15,14 @@
   import IntervalsDialog from './maint/IntervalsDialog.svelte';
 
   const VIEW_KEY = 'pistonary.wartung.view';
+  const UNIT_KEY = 'pistonary.wartung.unit.'; // + Fahrzeug-ID
 
   const sel = carSelection('wartung');
   const car = $derived(sel.car);
-  const unit = $derived(car?.odoUnit === 'mi' ? 'mi' : 'km');
+  const carUnit = $derived(car?.odoUnit === 'mi' ? 'mi' : 'km');
+  // Nur die Anzeige dieser Seite; '' = wie der Tacho. Dialoge folgen dem Fahrzeug.
+  let picked = $state('');
+  const unit = $derived(picked || carUnit);
 
   let overview = $state(null);
   let error = $state('');
@@ -40,6 +44,8 @@
     stale = false;
     typeFilter = null;
     error = '';
+    const saved = store.get(UNIT_KEY + id);
+    picked = saved === 'mi' || saved === 'km' ? saved : '';
   });
 
   // Laufende Nummer: Antworten überholter Anfragen werden verworfen.
@@ -66,6 +72,10 @@
   function setView(v) {
     view = v;
     store.set(VIEW_KEY, v);
+  }
+  function setUnit(u) {
+    picked = u === carUnit ? '' : u;
+    store.set(UNIT_KEY + sel.carId, picked);
   }
   // Antwort einer Einstellungsänderung: komplette Übersicht des Fahrzeugs id
   function apply(id, data) {
@@ -98,6 +108,10 @@
     <div class="seg">
       <button type="button" aria-pressed={view === 'cards'} onclick={() => setView('cards')}>Karten</button>
       <button type="button" aria-pressed={view === 'history'} onclick={() => setView('history')}>Verlauf</button>
+    </div>
+    <div class="seg" role="group" aria-label="Anzeige der Strecken">
+      <button type="button" aria-pressed={unit === 'km'} aria-label="Kilometer" onclick={() => setUnit('km')}>km</button>
+      <button type="button" aria-pressed={unit === 'mi'} aria-label="Meilen" onclick={() => setUnit('mi')}>mi</button>
     </div>
     <button class="btn" type="button" onclick={() => (dlg = { kind: 'types' })}>Arten auswählen</button>
     <button class="btn" type="button" onclick={() => (dlg = { kind: 'intervals' })}>Intervalle</button>
