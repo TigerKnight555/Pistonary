@@ -12,9 +12,9 @@ export function fitSize(width, height, maxWidth = MAX_WIDTH, maxHeight = MAX_HEI
 export const NO_SIZE = 'Das Bild hat keine Breite oder Höhe und kann nicht verwendet werden.';
 
 // Zielgröße für das gelesene Bild; Bilder ohne Maße (z. B. manche SVGs) gehen nicht.
-export function targetSize({ width, height }) {
+export function targetSize({ width, height }, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT) {
   if (!(width > 0 && height > 0)) throw new Error(NO_SIZE);
-  return fitSize(width, height);
+  return fitSize(width, height, maxWidth, maxHeight);
 }
 
 // Die Version in der Adresse wechselt mit jedem neuen Bild, so zeigt der Browser
@@ -60,14 +60,14 @@ async function decode(file) {
 }
 
 // Verkleinert die gewählte Datei im Browser und liefert ein JPEG.
-export async function shrinkImage(file) {
+export async function shrinkImage(file, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT) {
   let source;
   try {
     source = await decode(file);
   } catch {
     throw new Error(UNREADABLE);
   }
-  const { width, height } = targetSize(source);
+  const { width, height } = targetSize(source, maxWidth, maxHeight);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

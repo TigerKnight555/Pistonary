@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
@@ -227,7 +228,7 @@ const visitColumns = `v.id, v.car_id, v.date, v.mileage_km, v.performed_by, v.sh
 func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visit, error) {
 	out := []Visit{}
 	err := query(ctx, s.db, func(r *sql.Rows) error {
-		v := Visit{Items: []Item{}, Parts: []Part{}}
+		v := Visit{Items: []Item{}, Parts: []Part{}, Attachments: []cars.Attachment{}}
 		err := r.Scan(&v.ID, &v.CarID, &v.Date, &v.MileageKm, &v.PerformedBy, &v.Shop, &v.LaborCents, &v.Invoice, &v.Notes)
 		out = append(out, v)
 		return err
@@ -243,13 +244,13 @@ func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visi
 		var visitID int64
 		var it Item
 		err := r.Scan(&visitID, &it.ID, &it.TypeID, &it.TypeKey, &it.Label, &it.Title, &it.CostCents, &it.TireSeason,
-			&it.OilSpec, &it.OilLiters, &it.OilNorm, &it.DueDate, &it.DueKm, &it.Notes)
+			&it.TireSetID.ID, &it.OilSpec, &it.OilLiters, &it.OilNorm, &it.DueDate, &it.DueKm, &it.Notes)
 		if v := index[visitID]; v != nil {
 			v.Items = append(v.Items, it)
 		}
 		return err
-	}, `SELECT i.visit_id, i.id, i.type_id, t.key, t.label, i.title, i.cost_cents, i.tire_season, i.oil_spec,
-		i.oil_liters, i.oil_norm, i.due_date, i.due_km, i.notes
+	}, `SELECT i.visit_id, i.id, i.type_id, t.key, t.label, i.title, i.cost_cents, i.tire_season, i.tire_set_id,
+		i.oil_spec, i.oil_liters, i.oil_norm, i.due_date, i.due_km, i.notes
 		FROM visit_items i JOIN visits v ON v.id = i.visit_id JOIN maintenance_types t ON t.id = i.type_id
 		WHERE `+where+` ORDER BY i.id`, arg)
 	if err != nil {
@@ -265,6 +266,19 @@ func (s *Store) loadVisits(ctx context.Context, where string, arg int64) ([]Visi
 		return err
 	}, `SELECT p.visit_id, p.name, p.part_no, p.price_cents FROM visit_parts p JOIN visits v ON v.id = p.visit_id
 		WHERE `+where+` ORDER BY p.id`, arg)
+	if err != nil {
+		return nil, err
+	}
+	err = query(ctx, s.db, func(r *sql.Rows) error {
+		var visitID int64
+		var a cars.Attachment
+		err := r.Scan(&visitID, &a.ID, &a.Kind, &a.Version)
+		if v := index[visitID]; v != nil {
+			v.Attachments = append(v.Attachments, a)
+		}
+		return err
+	}, `SELECT a.visit_id, a.id, a.kind, substr(a.file_name, 1, 16) FROM attachments a JOIN visits v ON v.id = a.visit_id
+		WHERE `+where+` ORDER BY a.id`, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +320,7 @@ func (s *Store) Visit(ctx context.Context, userID, id int64) (Visit, error) {
 }
 
 func (s *Store) CreateVisit(ctx context.Context, userID, carID int64, in VisitInput) (Visit, error) {
-	return s.saveVisit(ctx, userID, carID, 0, in)
+	return s.saveVisit(ctx, userID, carID, 0, nil, in)
 }
 
 func (s *Store) UpdateVisit(ctx context.Context, userID, id int64, in VisitInput) (Visit, error) {
@@ -314,11 +328,12 @@ func (s *Store) UpdateVisit(ctx context.Context, userID, id int64, in VisitInput
 	if err != nil {
 		return Visit{}, err
 	}
-	return s.saveVisit(ctx, userID, old.CarID, id, in)
+	return s.saveVisit(ctx, userID, old.CarID, id, old.Parts, in)
 }
 
-// saveVisit legt einen Termin an (id 0) oder ersetzt ihn samt Positionen und Teilen.
-func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in VisitInput) (Visit, error) {
+// saveVisit legt einen Termin an (id 0) oder ersetzt ihn samt Positionen und
+// Teilen; had sind die bisherigen Teile.
+func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Part, in VisitInput) (Visit, error) {
 	car, err := s.cars.Get(ctx, userID, carID)
 	if err != nil {
 		return Visit{}, err
@@ -330,11 +345,31 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 	if err := in.normalize(types); err != nil {
 		return Visit{}, err
 	}
+	if err := cars.CheckKey(in.Key); err != nil {
+		return Visit{}, err
+	}
+	created := id == 0
+	if err := s.resolveTireSets(ctx, carID, id, types, in.Items); err != nil {
+		return Visit{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Visit{}, err
 	}
 	defer tx.Rollback()
+	// Wiederholung eines Anlegens: den vorhandenen Termin liefern. Gesucht wird
+	// nur an diesem (schon geprüften) Fahrzeug.
+	if id == 0 && in.Key != "" {
+		var existing int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM visits WHERE car_id = ? AND idem_key = ?`, carID, in.Key).Scan(&existing)
+		if err == nil {
+			tx.Rollback() // es gibt nur eine Verbindung
+			return s.Visit(ctx, userID, existing)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Visit{}, err
+		}
+	}
 	if id == 0 && in.TodoID != nil {
 		// Erledigte Vormerkung und Termin in derselben Transaktion.
 		res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
@@ -350,7 +385,7 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 	args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
-			notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, append(args, carID)...)
+			notes, car_id, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`, append(args, carID, in.Key)...)
 		if err != nil {
 			return Visit{}, err
 		}
@@ -370,8 +405,9 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 	}
 	for _, it := range in.Items {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_items(visit_id, type_id, title, cost_cents, tire_season,
-			oil_spec, oil_liters, oil_norm, due_date, due_km, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
+			tire_set_id, oil_spec, oil_liters, oil_norm, due_date, due_km, notes)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, it.TypeID, it.Title, it.CostCents, it.TireSeason, it.TireSetID.ID, it.OilSpec, it.OilLiters, it.OilNorm, it.DueDate,
 			it.DueKm, it.Notes); err != nil {
 			return Visit{}, err
 		}
@@ -382,16 +418,40 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, in Visit
 			return Visit{}, err
 		}
 	}
+	added := addedParts(had, in.Parts)
+	if created && backdated(in.Date, time.Now()) {
+		added = nil
+	}
+	if err := tickShopping(ctx, tx, carID, added); err != nil {
+		return Visit{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Visit{}, err
 	}
 	return s.Visit(ctx, userID, id)
 }
 
+// DeleteVisit löscht den Termin samt Belegen; die Dateien erst nach dem Commit.
 func (s *Store) DeleteVisit(ctx context.Context, userID, id int64) error {
-	if _, err := s.Visit(ctx, userID, id); err != nil {
+	old, err := s.Visit(ctx, userID, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM visits WHERE id = ?`, id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	files, err := cars.DropVisitAttachments(ctx, tx, old.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM visits WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.cars.Files.Remove(files...)
+	return nil
 }

@@ -91,7 +91,7 @@ let uid = 0;
 export function emptyPosition(type, on = true) {
   return {
     uid: ++uid, typeId: type.id, typeKey: type.key, label: type.label, on, open: false,
-    cost: '', title: '', tireSeason: '', oilSpec: '', oilLiters: '', oilNorm: '',
+    cost: '', title: '', tireSeason: '', tireSetId: null, oilSpec: '', oilLiters: '', oilNorm: '',
     dueDate: '', dueKm: '', notes: '', oldDueKm: null,
   };
 }
@@ -102,6 +102,7 @@ function itemToPosition(item, unit) {
     cost: euro(item.costCents),
     title: item.title ?? '',
     tireSeason: item.tireSeason ?? '',
+    tireSetId: item.tireSetId ?? '', // '' = bewusst ohne Zuordnung
     oilSpec: item.oilSpec ?? '',
     oilLiters: item.oilLiters ?? '',
     oilNorm: item.oilNorm ?? '',
@@ -150,7 +151,13 @@ export function visitForm({ visit, entries, unit, today, currentKm = null, lastV
 
 const text = v => String(v ?? '').trim();
 
-export function toVisitInput(form, unit) {
+export const TIRE_KEYS = ['tire_change', 'tire_replacement'];
+
+// Gewählter Reifensatz; null = noch nicht gewählt, dann gilt beim Wechsel der Vorschlag.
+export const effectiveTireSet = (pos, suggestedId) =>
+  (TIRE_KEYS.includes(pos.typeKey) && (pos.tireSetId ?? (pos.typeKey === 'tire_change' ? suggestedId : null))) || null;
+
+export function toVisitInput(form, unit, suggestedId = null) {
   const shop = form.performedBy === 'shop';
   return {
     date: form.date,
@@ -165,6 +172,7 @@ export function toVisitInput(form, unit) {
       title: p.typeKey === 'other' ? text(p.title) : '',
       costCents: toCents(p.cost),
       tireSeason: p.typeKey === 'tire_change' ? p.tireSeason || null : null,
+      tireSetId: effectiveTireSet(p, suggestedId),
       oilSpec: p.typeKey === 'oil_change' ? text(p.oilSpec) : '',
       oilLiters: p.typeKey === 'oil_change' ? parseDecimal(p.oilLiters) : null,
       oilNorm: p.typeKey === 'oil_change' ? text(p.oilNorm) : '',

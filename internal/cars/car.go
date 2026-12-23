@@ -2,6 +2,8 @@
 package cars
 
 import (
+	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -35,6 +37,13 @@ type Input struct {
 	PurchaseDate       *string  `json:"purchaseDate"`
 	PurchasePriceCents *int64   `json:"purchasePriceCents"`
 	UnrecordedDefault  string   `json:"unrecordedDefault"` // purchase, due oder none
+	// nil = Schlüssel fehlt (älterer Client): der gespeicherte Wert bleibt.
+	VIN        *string `json:"vin"`
+	ModelCode  *string `json:"modelCode"`
+	EngineCode *string `json:"engineCode"`
+	ColorCode  *string `json:"colorCode"`
+	ColorName  *string `json:"colorName"`
+	CatalogURL *string `json:"catalogUrl"` // Link zum Originalteilekatalog, nur http(s)
 }
 
 type Car struct {
@@ -44,6 +53,9 @@ type Car struct {
 	CreatedAt string `json:"createdAt"`
 	// ImageVersion ist nur lesbar: wechselt mit jedem Fahrzeugbild, ohne Bild null.
 	ImageVersion *string `json:"imageVersion"`
+	// VinData und VinFetchedAt sind nur lesbar (POST …/vin/lookup).
+	VinData      json.RawMessage `json:"vinData"`
+	VinFetchedAt *string         `json:"vinFetchedAt"`
 }
 
 // Normalize trimmt Texte, setzt Defaults und prüft alle Felder.
@@ -64,6 +76,29 @@ func (in *Input) Normalize() error {
 	if in.PurchaseDate != nil && strings.TrimSpace(*in.PurchaseDate) == "" {
 		in.PurchaseDate = nil
 	}
+	for _, f := range []**string{&in.VIN, &in.ModelCode, &in.EngineCode, &in.ColorCode, &in.ColorName} {
+		v := ""
+		if *f != nil {
+			v = strings.TrimSpace(**f)
+		}
+		*f = &v
+		if len([]rune(v)) > 60 {
+			return apperr.Invalid("Codes und Farbname dürfen höchstens 60 Zeichen lang sein.")
+		}
+	}
+	vin, ok := NormalizeVIN(*in.VIN)
+	if !ok {
+		return apperr.Invalid("Die FIN darf höchstens 30 Zeichen aus Buchstaben, Ziffern und Bindestrichen enthalten.")
+	}
+	in.VIN = &vin
+	link := ""
+	if in.CatalogURL != nil {
+		link = strings.TrimSpace(*in.CatalogURL)
+	}
+	if !validLink(link) {
+		return apperr.Invalid("Der Katalog-Link muss mit https:// oder http:// beginnen (höchstens 500 Zeichen).")
+	}
+	in.CatalogURL = &link
 	switch {
 	case in.Manufacturer == "" || in.Model == "":
 		return apperr.Invalid("Hersteller und Modell sind Pflichtfelder.")
@@ -87,6 +122,15 @@ func (in *Input) Normalize() error {
 		return dates.Check("Das Kaufdatum", *in.PurchaseDate, dates.NextYear)
 	}
 	return nil
+}
+
+// validLink erlaubt nur leere oder vollständige Web-Adressen: kein javascript: o. Ä.
+func validLink(s string) bool {
+	if s == "" {
+		return true
+	}
+	u, err := url.Parse(s)
+	return err == nil && len(s) <= 500 && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func anyNegative(vals ...*int64) bool {

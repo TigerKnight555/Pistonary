@@ -40,19 +40,7 @@ func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "image/jpeg" && ct != "image/png" {
-		httpx.WriteError(w, http.StatusUnsupportedMediaType, "Nur JPEG- und PNG-Bilder werden unterstützt.")
-		return
-	}
-	if r.ContentLength > maxUpload {
-		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLargeMsg)
-		return
-	}
-	// Nicht jeder ResponseWriter kann das (Tests); dann gelten die alten Fristen.
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(uploadTime))
-	_ = rc.SetWriteDeadline(time.Now().Add(uploadTime + 30*time.Second))
-	jpeg, ok := readImage(w, r)
+	jpeg, ok := receiveImage(w, r, images.Process)
 	if !ok {
 		return
 	}
@@ -64,9 +52,29 @@ func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, c)
 }
 
+type processor func([]byte) ([]byte, error)
+
+// receiveImage prüft Typ und Größe und liefert das verarbeitete JPEG; ok=false
+// heißt, die Antwort ist bereits geschrieben. Rechte prüft der Aufrufer vorher.
+func receiveImage(w http.ResponseWriter, r *http.Request, process processor) ([]byte, bool) {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "image/jpeg" && ct != "image/png" {
+		httpx.WriteError(w, http.StatusUnsupportedMediaType, "Nur JPEG- und PNG-Bilder werden unterstützt.")
+		return nil, false
+	}
+	if r.ContentLength > maxUpload {
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLargeMsg)
+		return nil, false
+	}
+	// Nicht jeder ResponseWriter kann das (Tests); dann gelten die alten Fristen.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(uploadTime))
+	_ = rc.SetWriteDeadline(time.Now().Add(uploadTime + 30*time.Second))
+	return readImage(w, r, process)
+}
+
 // readImage liest und verarbeitet das Bild; ok=false heißt, die Antwort ist
 // bereits geschrieben.
-func readImage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+func readImage(w http.ResponseWriter, r *http.Request, process processor) ([]byte, bool) {
 	wait := time.NewTimer(slotWait)
 	defer wait.Stop()
 	select {
@@ -89,7 +97,7 @@ func readImage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		httpx.WriteError(w, http.StatusBadRequest, "Das Bild wurde nicht vollständig übertragen.")
 		return nil, false
 	}
-	out, err := images.Process(data)
+	out, err := process(data)
 	if err != nil {
 		httpx.WriteAppError(w, err)
 		return nil, false
@@ -98,7 +106,7 @@ func readImage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 // readBody liest höchstens maxUpload Bytes, bei bekannter Länge ohne
-// Umkopieren. Die Länge hat putImage bereits begrenzt.
+// Umkopieren. Die Länge hat receiveImage bereits begrenzt.
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	body := http.MaxBytesReader(w, r.Body, maxUpload)
 	if r.ContentLength < 0 {
@@ -133,6 +141,11 @@ func (h *Handler) getImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
+	serveJPEG(w, r, path, version)
+}
+
+// serveJPEG liefert eine gespeicherte Bilddatei; die Rechte sind geprüft.
+func serveJPEG(w http.ResponseWriter, r *http.Request, path, version string) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = apperr.ErrNotFound

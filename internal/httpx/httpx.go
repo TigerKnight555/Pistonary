@@ -61,7 +61,8 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 
 // JSONOnly lehnt schreibende Anfragen ohne JSON-Content-Type ab. Browser
 // schicken solche Anfragen von fremden Seiten nicht ohne CORS-Preflight,
-// das schützt zusammen mit SameSite=Lax vor CSRF. Nur beim Bild-Upload sind
+// das schützt zusammen mit SameSite=Lax vor CSRF. Nur beim Bild- und
+// Beleg-Upload sind
 // stattdessen auch image/jpeg und image/png erlaubt und beim Hochladen einer
 // Sicherung application/zip: auch sie erzwingen einen Preflight (ohne gehen nur
 // urlencoded, multipart und text/plain).
@@ -79,7 +80,10 @@ func JSONOnly(next http.Handler) http.Handler {
 	})
 }
 
-var imageUpload = regexp.MustCompile(`^/api/cars/[^/]+/image$`)
+var (
+	imageUpload      = regexp.MustCompile(`^/api/cars/[^/]+/image$`)
+	attachmentUpload = regexp.MustCompile(`^/api/(visits/[0-9]+/attachments|cars/[0-9]+/plates)$`)
+)
 
 const backupUpload = "/api/system/backup/restore/upload"
 
@@ -95,8 +99,9 @@ func allowedType(r *http.Request) bool {
 	if r.Method == http.MethodPost && r.URL.Path == backupUpload {
 		return media == "application/zip"
 	}
-	return r.Method == http.MethodPut && imageUpload.MatchString(r.URL.Path) &&
-		(media == "image/jpeg" || media == "image/png")
+	upload := r.Method == http.MethodPut && imageUpload.MatchString(r.URL.Path) ||
+		r.Method == http.MethodPost && attachmentUpload.MatchString(r.URL.Path)
+	return upload && (media == "image/jpeg" || media == "image/png")
 }
 
 // PathID liest einen positiven Integer-Pfadparameter wie {id}.

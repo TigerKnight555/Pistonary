@@ -31,6 +31,8 @@ const (
 	KeyOther      = "other"
 	KeyOilChange  = "oil_change"
 	KeyTireChange = "tire_change"
+
+	KeyTireReplacement = "tire_replacement"
 )
 
 // defaultKeys sind die ab Werk überwachten Arten (sofern zum Fahrzeug passend).

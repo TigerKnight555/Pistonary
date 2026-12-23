@@ -41,6 +41,7 @@ export const api = {
   put: (url, body) => request('PUT', url, body),
   del: url => request('DELETE', url),
   upload: (url, file) => request('PUT', url, undefined, file),
+  uploadNew: (url, file) => request('POST', url, undefined, file),
   // Sicherung hochladen; der Typ steht fest, weil Browser .zip verschieden melden.
   uploadZip: (url, file) => request('POST', url, undefined, new Blob([file], { type: 'application/zip' })),
 };

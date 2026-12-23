@@ -7,9 +7,9 @@
   import { UNREC } from '../lib/maint.js';
   import { carImageUrl, saveNewCar, shrinkImage } from '../lib/image.js';
   import CarImage from '../components/CarImage.svelte';
-  import PageHead from '../components/PageHead.svelte';
 
-  let { id } = $props(); // 'new' oder ID als String
+  // id: 'new' oder ID als String; ondirty meldet ungespeicherte Änderungen.
+  let { id, ondirty, mayLeave } = $props();
   const isNew = $derived(id === 'new');
 
   let options = $state({ fuels: [], transmissions: [] });
@@ -18,7 +18,9 @@
   let error = $state('');
   let busy = $state(false);
   let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
-  let title = $state('Fahrzeug anlegen');
+  let saved = $state(untrack(() => (id === 'new' ? JSON.stringify(f) : '')));
+  const dirty = $derived(loaded && JSON.stringify(f) !== saved);
+  $effect(() => ondirty?.(dirty));
 
   // Beim Bearbeiten wird ein Bild sofort gespeichert. Beim Anlegen wartet es
   // in pending, bis das Fahrzeug existiert.
@@ -79,7 +81,7 @@
         car = await api.get(`/api/cars/${id}`);
         f = toForm(car);
         imageVersion = car.imageVersion;
-        title = `${car.manufacturer} ${car.model}`;
+        saved = JSON.stringify(f);
       }
       loaded = true;
     } catch (e) {
@@ -103,6 +105,7 @@
 
   async function save(e) {
     e.preventDefault();
+    if (mayLeave && !mayLeave()) return;
     error = '';
     busy = true;
     try {
@@ -129,10 +132,6 @@
     }
   }
 </script>
-
-<PageHead {title}>
-  <button class="btn" type="button" onclick={() => go('/garage')}>Zurück</button>
-</PageHead>
 
 {#if !loaded}
   <div class="errline">{error}</div>
@@ -181,6 +180,7 @@
       </select>
     </label>
     <label class="f"><span>Gekauft am</span><input bind:value={f.purchaseDate} type="date"></label>
+    <label class="f"><span>Kaufpreis (€)</span><input bind:value={f.purchasePrice} type="number" min="0" step="0.01" inputmode="decimal"></label>
     <label class="f">
       <span>Tacho zeigt</span>
       <select value={f.odoUnit} onchange={changeOdoUnit}>
@@ -200,6 +200,10 @@
     <select bind:value={f.unrecordedDefault}>
       {#each Object.entries(UNREC) as [k, l]}<option value={k}>{l}</option>{/each}
     </select>
+  </label>
+  <label class="f">
+    <span>Link zum Originalteilekatalog</span>
+    <input type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="https://…" bind:value={f.catalogUrl}>
   </label>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
   <div class="errline">{error}</div>

@@ -10,6 +10,10 @@ Die alte React/Express-Version liegt unter dem Tag `v1-legacy`.
 Phase 1 von 10: Anmeldung und Fahrzeugverwaltung. Roadmap und Architektur:
 [docs/specs/2026-11-28-remake-architektur.md](docs/specs/2026-11-28-remake-architektur.md).
 
+Unter einem Fahrzeug gibt es den Teilekatalog („Teile“) und die Einkaufsliste (auch auf dem Dashboard). An
+Werkstattterminen hängen bis zu 10 Belege und Fotos, unter „Fahrzeugdaten (FIN)“ bis zu 5 Fotos vom
+Typenschild (JPEG/PNG, auf höchstens 2000 × 2000 Punkte verkleinert).
+
 ## Installation mit Docker
 
 ```bash
@@ -74,7 +78,7 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 ### Sicherung
 
 Pistonary sichert sich selbst: täglich (Standard 02:30, Ortszeit) entsteht unter `/data/backups` eine Datei
-`pistonary-JJJJMMTT-HHMMSS.zip` mit Datenbank und Bildern. War der Server zur Uhrzeit aus, wird kurz nach
+`pistonary-JJJJMMTT-HHMMSS.zip` mit Datenbank und allen Bildern (Fahrzeugbilder, Belege, Fotos, Typenschilder). War der Server zur Uhrzeit aus, wird kurz nach
 dem Start nachgeholt; nach einem Fehler folgt nach einer Stunde ein neuer Versuch (höchstens drei je Tag).
 Uhrzeit, Anzahl aufbewahrter Sicherungen (Standard 14) und „Jetzt sichern“ stehen unter **System**, dort
 auch Herunterladen und Löschen. Sicherheitskopien vor Updates, Importen und Wiederherstellungen bleiben
@@ -191,8 +195,8 @@ Sperrdatei und bleibt liegen.
 
 ### Eigene Daten exportieren
 
-In der Garage lädt „Meine Daten exportieren“ die eigenen Daten als JSON herunter (ohne Bilder und ohne
-Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
+In der Garage lädt „Meine Daten exportieren“ die eigenen Daten als JSON herunter (ohne Bilddaten, von
+Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
 
 ### Konfiguration
 
