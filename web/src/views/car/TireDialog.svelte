@@ -57,10 +57,10 @@
     <label class="f"><span>Profiltiefe (mm)</span><input type="number" min="0" max="30" step="0.1" bind:value={f.treadMm}></label>
     <label class="f"><span>Profil gemessen am</span><input type="date" bind:value={f.treadDate}></label>
     <label class="f"><span>Lagerort</span><input type="text" placeholder="z. B. Keller, Reifenhotel" bind:value={f.storage}></label>
-    <label class="f"><span>Vor der Erfassung gefahren ({unit === 'mi' ? 'Meilen' : 'km'})</span><input type="number" min="0" step="any" bind:value={f.kmBefore}></label>
+    {#if !followUp}<label class="f"><span>Vor der Erfassung gefahren ({unit === 'mi' ? 'Meilen' : 'km'})</span><input type="number" min="0" step="any" bind:value={f.kmBefore}></label>{/if}
   </div>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
-  <p class="small muted" style="margin:0">Die gefahrene Strecke zählt Pistonary über die Reifenwechsel, bei denen dieser Satz montiert wurde.</p>
+  <p class="small muted" style="margin:0">{followUp ? "Die Kilometer dieses Satzes zählen ab der Reifenerneuerung neu." : "Die gefahrene Strecke zählt Pistonary über die Reifenwechsel, bei denen dieser Satz montiert wurde."}</p>
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
     {#if item && !followUp}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
