@@ -255,6 +255,32 @@ Der Watcher in `/usr/local/bin` wird durch ein Selbst-Update nicht aktualisiert.
 Release-Notizen, dass er sich geändert hat, erneut `sudo sh deploy/host-watcher/install.sh` ausführen.
 Release-Tags dürfen nie verschoben oder neu erstellt werden.
 
+### Erinnerungen, Kalender, Handy
+
+**Discord:** In Discord unter Kanal bearbeiten → Integrationen → Webhooks eine Adresse erzeugen und unter
+„Einstellungen“ eintragen. Gemeldet werden fällige Wartungen samt HU, Vormerkungen mit Termin und
+Reifenwarnungen, je Eintrag einmal bei „bald fällig“ und einmal bei „überfällig“. Nach dem Einrichten kommt eine
+Übersicht. Geprüft wird täglich zur gewählten Uhrzeit in der Zeitzone des Servers (im Docker-Betrieb meist
+UTC); war der Server aus, wird einmal nachgeholt. Kennt Discord den Webhook nicht mehr, schaltet sich die
+Erinnerung mit einer Meldung ab. Die Adresse ist ein Geheimnis: Sie wird nie wieder angezeigt, steht nicht im
+Export, aber in der Datenbank und damit auch in den Sicherungen.
+
+**Kalender-Abo:** „Adresse erzeugen“ liefert `…/kalender/<Token>.ics` für Kalender-Apps. Jeder mit der Adresse
+kann den Kalender lesen (Wartungen, HU, Vormerkungen; keine Preise, FIN oder Kennzeichen). Sie wird nur
+einmal angezeigt; neu erzeugen oder abschalten macht die alte ungültig. Ein Kalender-Dienst im Internet
+erreicht nur eine von außen erreichbare Adresse.
+
+**Handy und offline:** Über „Zum Startbildschirm hinzufügen“ startet Pistonary wie eine App. Offline
+funktioniert nur über HTTPS oder `localhost` (Browser-Vorgabe): Dann sind die zuletzt gesehenen Daten lesbar
+und neue Tankungen werden gespeichert und später übertragen. Beim Abmelden werden die gespeicherten Daten
+gelöscht, wartende Tankungen bleiben bis zur nächsten Anmeldung auf dem Gerät.
+
+**Rückgängig:** Nach dem Löschen eines Eintrags bietet eine Meldung etwa 7 Sekunden „Rückgängig“ an.
+Fahrzeuge, Benutzer und Sicherungen fragen weiterhin vorher.
+
+Nach einer Wiederherstellung sind Kalender-Adressen ungültig (neu erzeugen); Discord übernimmt den Stand
+still, ohne alles erneut zu melden.
+
 ## Entwicklung
 
 Voraussetzungen: Go 1.26, Node 22.
