@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/httpx/httpxtest"
@@ -89,7 +90,7 @@ func TestCatalogAndShopping(t *testing.T) {
 		}
 		return out
 	}
-	visit := obj{"date": "2026-04-01", "items": []obj{{"typeId": oil}}, "parts": []obj{
+	visit := obj{"date": time.Now().Format(time.DateOnly), "items": []obj{{"typeId": oil}}, "parts": []obj{
 		{"name": "Ölfilter", "partNo": "90915-10001"}, {"name": "DICHTRING", "partNo": "7"}, {"name": "Motoröl", "partNo": "X2"}}}
 	var v struct{ ID int64 }
 	call("POST", base+"/visits", visit, a, 201, &v)
@@ -114,6 +115,117 @@ func TestCatalogAndShopping(t *testing.T) {
 		if !strings.Contains(export, want) {
 			t.Errorf("Export ohne %s: %s", want, export)
 		}
+	}
+}
+
+// Ein Tippfehler in einem alten Termin und ein nachgetragener Termin (älter als
+// 30 Tage) haken nichts auf der aktuellen Liste ab.
+func TestShoppingOldVisits(t *testing.T) {
+	h := newServer(t)
+	call := caller(t, h)
+	a := register(t, h, "a@example.org")
+	base := fmt.Sprintf("/api/cars/%d", createCar(t, h, a))
+	oil := maintTypes(t, h, a)["oil_change"]
+	done := func() (n int) {
+		var items []struct{ Done bool }
+		call("GET", base+"/shopping", nil, a, 200, &items)
+		for _, i := range items {
+			if i.Done {
+				n++
+			}
+		}
+		return n
+	}
+	visit := func(days int, part, no string) obj {
+		return obj{"date": time.Now().AddDate(0, 0, -days).Format(time.DateOnly), "items": []obj{{"typeId": oil}},
+			"parts": []obj{{"name": part, "partNo": no}}}
+	}
+	call("POST", base+"/shopping", obj{"name": "Ölfilter", "partNo": "A1"}, a, 201, nil)
+	var v struct{ ID int64 }
+	call("POST", base+"/visits", visit(31, "Ölfilter", "A1"), a, 201, &v)
+	if done() != 0 {
+		t.Fatal("nachgetragener Termin hat abgehakt")
+	}
+	call("PUT", fmt.Sprintf("/api/visits/%d", v.ID), visit(31, "Oelfilter (Mann)", "a-1"), a, 200, nil)
+	if done() != 0 {
+		t.Fatal("Tippfehlerkorrektur hat abgehakt")
+	}
+	call("POST", base+"/visits", visit(30, "Ölfilter", "A1"), a, 201, nil)
+	if done() != 1 {
+		t.Fatal("Termin vor 30 Tagen hat nicht abgehakt")
+	}
+}
+
+// Derselbe Schlüssel liefert die vorhandene Zeile; fremde Schlüssel verraten nichts.
+func TestIdempotencyKeys(t *testing.T) {
+	h := newServer(t)
+	call := caller(t, h)
+	a := register(t, h, "a@example.org")
+	b := register(t, h, "b@example.org")
+	car, other, foreign := createCar(t, h, a), createCar(t, h, a), createCar(t, h, b)
+	oil := maintTypes(t, h, a)["oil_change"]
+	const key = "3f2b8c1a-0000-4000-8000-000000000001"
+	visit := obj{"date": "2026-04-01", "key": key, "items": []obj{{"typeId": oil}}}
+	create := func(carID int64, who []*http.Cookie, body obj) int64 {
+		var v struct{ ID int64 }
+		call("POST", fmt.Sprintf("/api/cars/%d/visits", carID), body, who, 201, &v)
+		return v.ID
+	}
+	var todo struct{ ID int64 }
+	call("POST", fmt.Sprintf("/api/cars/%d/todos", car), obj{"title": "Öl"}, a, 201, &todo)
+	visit["todoId"] = todo.ID
+	first := create(car, a, visit)
+	if again := create(car, a, visit); again != first {
+		t.Fatalf("Termin doppelt: %d %d", first, again)
+	}
+	delete(visit, "todoId")
+	call("POST", fmt.Sprintf("/api/cars/%d/visits", car), visit, b, 404, nil)
+	if id := create(other, a, visit); id == first {
+		t.Fatal("Schlüssel gilt über Fahrzeuge hinweg")
+	}
+	if id := create(foreign, b, visit); id == first {
+		t.Fatal("Schlüssel gilt über Benutzer hinweg")
+	}
+	delete(visit, "key")
+	if create(car, a, visit) == create(car, a, visit) {
+		t.Fatal("ohne Schlüssel nicht angelegt")
+	}
+	visit["key"] = "x y"
+	call("POST", fmt.Sprintf("/api/cars/%d/visits", car), visit, a, 400, nil)
+
+	var jpg bytes.Buffer
+	jpeg.Encode(&jpg, image.NewGray(image.Rect(0, 0, 40, 20)), nil)
+	upload := func(path string, who []*http.Cookie, want int) string {
+		rec := post(h, path, "image/jpeg", jpg.Bytes(), who)
+		if rec.Code != want {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	path := fmt.Sprintf("/api/visits/%d/attachments?key=%s", first, key)
+	one := upload(path, a, 201)
+	for range 9 {
+		upload(fmt.Sprintf("/api/visits/%d/attachments", first), a, 201)
+	}
+	// Auch ein voller Termin beantwortet die Wiederholung.
+	if two := upload(path, a, 201); two != one {
+		t.Fatalf("Bild doppelt: %s %s", one, two)
+	}
+	upload(path, b, 404)
+	second := create(car, a, obj{"date": "2026-04-01", "items": []obj{{"typeId": oil}}})
+	if two := upload(fmt.Sprintf("/api/visits/%d/attachments?key=%s", second, key), a, 201); two == one {
+		t.Fatal("Schlüssel gilt über Termine hinweg")
+	}
+	plates := fmt.Sprintf("/api/cars/%d/plates?key=%s", car, key)
+	if p := upload(plates, a, 201); upload(plates, a, 201) != p || p == one {
+		t.Fatalf("Typenschild doppelt: %s", p)
+	}
+	upload(plates, b, 404)
+	upload(fmt.Sprintf("/api/cars/%d/plates?key=x%%20y", car), a, 400)
+
+	export := httpxtest.Call(t, h, "GET", "/api/export", nil, a).Body.String()
+	if strings.Contains(export, "idem_key") || strings.Contains(export, key) {
+		t.Errorf("Schlüssel im Export: %s", export)
 	}
 }
 

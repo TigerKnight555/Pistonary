@@ -123,7 +123,11 @@ func (s *Store) Catalog(ctx context.Context, userID, carID int64) ([]CatalogPart
 		index[p.ID] = i
 	}
 	for _, n := range numbers {
-		p := &parts[index[n.part]]
+		i, ok := index[n.part]
+		if !ok {
+			continue // Teil kam zwischen den beiden Abfragen dazu
+		}
+		p := &parts[i]
 		p.Numbers = append(p.Numbers, n.PartNumber)
 	}
 	return parts, nil

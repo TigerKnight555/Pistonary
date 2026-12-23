@@ -62,7 +62,14 @@ func (h *Handler) attachmentRoutes(mux *http.ServeMux, require func(http.Handler
 // vor dem Lesen und noch einmal beim Eintragen geprüft.
 func (h *Handler) receiveAttachment(w http.ResponseWriter, r *http.Request, sl slot, err error) {
 	if err == nil {
-		err = sl.check(r.Context(), h.Store.db)
+		sl.key = r.URL.Query().Get("key")
+		err = CheckKey(sl.key)
+	}
+	if err == nil {
+		var replay bool
+		if _, replay, err = sl.existing(r.Context(), h.Store.db); err == nil && !replay {
+			err = sl.check(r.Context(), h.Store.db)
+		}
 	}
 	if err != nil {
 		httpx.WriteAppError(w, err)

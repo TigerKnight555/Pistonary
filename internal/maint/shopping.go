@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"slices"
 	"strings"
+	"time"
 )
 
 // normNo vergleicht Teilenummern ohne Leerzeichen, Trennzeichen und Großschreibung.
@@ -32,9 +33,15 @@ func samePart(name, partNo string, p Part) bool {
 func addedParts(had, now []Part) []Part {
 	return slices.DeleteFunc(slices.Clone(now), func(p Part) bool {
 		return slices.ContainsFunc(had, func(h Part) bool {
-			return strings.EqualFold(h.Name, p.Name) && normNo(h.PartNo) == normNo(p.PartNo)
+			return samePart(h.Name, h.PartNo, p)
 		})
 	})
+}
+
+// backdated: ein mehr als 30 Tage zurückliegender Termin ist ein Nachtrag und
+// sagt nichts darüber, was von der heutigen Liste gebraucht wird.
+func backdated(date string, now time.Time) bool {
+	return date < now.AddDate(0, 0, -30).Format(time.DateOnly)
 }
 
 // tickShopping hakt offene Einträge der Einkaufsliste ab, die verbaut wurden.

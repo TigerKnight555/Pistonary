@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 )
@@ -32,17 +33,45 @@ var (
 	errPlatesFull = apperr.Invalid(fmt.Sprintf("Je Fahrzeug sind höchstens %d Typenschild-Fotos möglich.", MaxPlates))
 )
 
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+// CheckKey prüft den Wiederholungsschlüssel eines Clients; leer = keiner.
+func CheckKey(key string) error {
+	if key != "" && !keyPattern.MatchString(key) {
+		return apperr.Invalid("Ungültiger Wiederholungsschlüssel.")
+	}
+	return nil
+}
+
+type querier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 // slot beschreibt, wohin ein neues Bild gehört: an einen Termin oder (visitID
 // nil) als Typenschild-Foto an das Fahrzeug.
 type slot struct {
 	carID   int64
 	visitID *int64
 	kind    string
+	key     string // Wiederholungsschlüssel, leer = keiner
 }
 
-func (sl slot) check(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) error {
+// existing liefert das Bild, das mit diesem Schlüssel schon an diesem Ziel liegt.
+func (sl slot) existing(ctx context.Context, q querier) (Attachment, bool, error) {
+	var a Attachment
+	if sl.key == "" {
+		return a, false, nil
+	}
+	err := q.QueryRowContext(ctx, `SELECT id, kind, substr(file_name, 1, 16) FROM attachments
+		WHERE car_id = ? AND ifnull(visit_id, 0) = ifnull(?, 0) AND idem_key = ?`,
+		sl.carID, sl.visitID, sl.key).Scan(&a.ID, &a.Kind, &a.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, false, nil
+	}
+	return a, err == nil, err
+}
+
+func (sl slot) check(ctx context.Context, q querier) error {
 	// Ziel und Anzahl in einer Abfrage: Termin bzw. Fahrzeug kann inzwischen weg sein.
 	query, args, limit, full := `SELECT (SELECT COUNT(*) FROM attachments WHERE car_id = cars.id AND kind = 'plate')
 		FROM cars WHERE id = ?`, []any{sl.carID}, MaxPlates, errPlatesFull
@@ -82,7 +111,7 @@ func (s *Store) visitSlot(ctx context.Context, userID, visitID int64, kind strin
 	if kind != KindPhoto && kind != KindInvoice {
 		return slot{}, apperr.Invalid("Unbekannte Bildart.")
 	}
-	return slot{carID, &visitID, kind}, nil
+	return slot{carID: carID, visitID: &visitID, kind: kind}, nil
 }
 
 // addAttachment speichert das verarbeitete JPEG: erst die Datei, dann der
@@ -92,33 +121,37 @@ func (s *Store) addAttachment(ctx context.Context, sl slot, jpeg []byte) (Attach
 	if err != nil {
 		return Attachment{}, err
 	}
-	id, err := s.insertAttachment(ctx, sl, name, len(jpeg))
-	if err != nil {
+	a, replay, err := s.insertAttachment(ctx, sl, name, len(jpeg))
+	if err != nil || replay {
 		s.Files.Remove(name)
-		return Attachment{}, err
 	}
-	return Attachment{ID: id, Kind: sl.kind, Version: name[:16]}, nil
+	return a, err
 }
 
-func (s *Store) insertAttachment(ctx context.Context, sl slot, name string, size int) (int64, error) {
+// insertAttachment: replay = das Bild gab es schon, nichts wurde eingetragen.
+func (s *Store) insertAttachment(ctx context.Context, sl slot, name string, size int) (a Attachment, replay bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return Attachment{}, false, err
 	}
 	defer tx.Rollback()
-	if err := sl.check(ctx, tx); err != nil {
-		return 0, err
+	// Vor der Anzahl: die Wiederholung zählt nicht gegen das Limit.
+	if a, replay, err = sl.existing(ctx, tx); err != nil || replay {
+		return a, replay, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO attachments(car_id, visit_id, kind, file_name, content_type, size_bytes)
-		VALUES(?, ?, ?, ?, 'image/jpeg', ?)`, sl.carID, sl.visitID, sl.kind, name, size)
+	if err := sl.check(ctx, tx); err != nil {
+		return Attachment{}, false, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO attachments(car_id, visit_id, kind, file_name, content_type, size_bytes, idem_key)
+		VALUES(?, ?, ?, ?, 'image/jpeg', ?, NULLIF(?, ''))`, sl.carID, sl.visitID, sl.kind, name, size, sl.key)
 	if err != nil {
-		return 0, err
+		return Attachment{}, false, err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return Attachment{}, false, err
 	}
-	return id, tx.Commit()
+	return Attachment{ID: id, Kind: sl.kind, Version: name[:16]}, false, tx.Commit()
 }
 
 // Plates liefert die Typenschild-Fotos.

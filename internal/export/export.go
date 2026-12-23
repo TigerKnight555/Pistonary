@@ -118,6 +118,7 @@ func Collect(ctx context.Context, db *sql.DB, userID int64) (map[string]any, err
 	visits := out["visits"].([]row)
 	byID := map[any]row{}
 	for _, v := range visits {
+		delete(v, "idem_key") // nur für Wiederholungen, keine Nutzerangabe
 		v["items"], v["parts"] = []row{}, []row{}
 		byID[v["id"]] = v
 	}

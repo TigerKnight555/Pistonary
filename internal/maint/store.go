@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
@@ -344,6 +345,10 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 	if err := in.normalize(types); err != nil {
 		return Visit{}, err
 	}
+	if err := cars.CheckKey(in.Key); err != nil {
+		return Visit{}, err
+	}
+	created := id == 0
 	if err := s.resolveTireSets(ctx, carID, id, types, in.Items); err != nil {
 		return Visit{}, err
 	}
@@ -352,6 +357,19 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 		return Visit{}, err
 	}
 	defer tx.Rollback()
+	// Wiederholung eines Anlegens: den vorhandenen Termin liefern. Gesucht wird
+	// nur an diesem (schon geprüften) Fahrzeug.
+	if id == 0 && in.Key != "" {
+		var existing int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM visits WHERE car_id = ? AND idem_key = ?`, carID, in.Key).Scan(&existing)
+		if err == nil {
+			tx.Rollback() // es gibt nur eine Verbindung
+			return s.Visit(ctx, userID, existing)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Visit{}, err
+		}
+	}
 	if id == 0 && in.TodoID != nil {
 		// Erledigte Vormerkung und Termin in derselben Transaktion.
 		res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
@@ -367,7 +385,7 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 	args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
-			notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, append(args, carID)...)
+			notes, car_id, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`, append(args, carID, in.Key)...)
 		if err != nil {
 			return Visit{}, err
 		}
@@ -400,7 +418,11 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 			return Visit{}, err
 		}
 	}
-	if err := tickShopping(ctx, tx, carID, addedParts(had, in.Parts)); err != nil {
+	added := addedParts(had, in.Parts)
+	if created && backdated(in.Date, time.Now()) {
+		added = nil
+	}
+	if err := tickShopping(ctx, tx, carID, added); err != nil {
 		return Visit{}, err
 	}
 	if err := tx.Commit(); err != nil {
