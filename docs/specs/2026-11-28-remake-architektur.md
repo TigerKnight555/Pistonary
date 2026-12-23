@@ -128,6 +128,16 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
 
+## Teile, Einkaufsliste und Anhänge (Phase 7)
+
+- `attachments`: `invoice` und `photo` gehören immer zu einem Termin (höchstens 10), `plate` zum Fahrzeug
+  (höchstens 5). Wird ein Termin gelöscht, verschwinden Zeilen und Dateien mit ihm. Löscht ihn eine ältere
+  Programmversion (`ON DELETE SET NULL`), räumt der Start die Belege ohne Termin weg.
+- Uploads nur über `POST /api/visits/{id}/attachments` und `POST /api/cars/{id}/plates` (roher Bildkörper);
+  nur diese und das Fahrzeugbild sind von der JSON-Pflicht (CSRF) ausgenommen.
+- Einkaufsliste: Beim Speichern eines Termins werden neu eingetragene Teile abgehakt (Teilenummer, sonst
+  Bezeichnung).
+
 ## Sicherung und Export (Phase 9)
 
 - Format: Zip mit `manifest.json` (Format 1, Version, Schema, Prüfsummen), `pistonary.db` (ohne Sitzungen)
