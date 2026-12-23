@@ -5,7 +5,8 @@ export function emptyForm(year = new Date().getFullYear()) {
   return {
     manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
     engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
-    mileage: '', notes: '', unrecordedDefault: 'purchase', tax: '', insurance: '',
+    mileage: '', notes: '', unrecordedDefault: 'purchase', tax: '', insurance: '', purchasePrice: '',
+    vin: '', modelCode: '', engineCode: '', colorCode: '', colorName: '',
   };
 }
 
@@ -27,6 +28,12 @@ export function toForm(car) {
     unrecordedDefault: car.unrecordedDefault,
     tax: car.taxCents == null ? '' : car.taxCents / 100,
     insurance: car.insuranceCents == null ? '' : car.insuranceCents / 100,
+    purchasePrice: car.purchasePriceCents == null ? '' : car.purchasePriceCents / 100,
+    vin: car.vin ?? '',
+    modelCode: car.modelCode ?? '',
+    engineCode: car.engineCode ?? '',
+    colorCode: car.colorCode ?? '',
+    colorName: car.colorName ?? '',
   };
 }
 
@@ -44,8 +51,7 @@ function powerToPs(v, unit, oldPs) {
   return unit === 'kW' ? kw2ps(v) : Math.round(v);
 }
 
-// car: geladenes Fahrzeug beim Bearbeiten. Felder, die das Formular nicht
-// zeigt (Kaufpreis), werden unverändert mitgeschickt.
+// car: geladenes Fahrzeug beim Bearbeiten (hält unveränderte km und PS exakt).
 // Das Backend lehnt unbekannte Felder ab, daher nur eine feste Whitelist
 // (entspricht den JSON-Schlüsseln von cars.Input).
 export function toInput(form, car = null) {
@@ -65,7 +71,12 @@ export function toInput(form, car = null) {
     taxCents: toCents(form.tax),
     insuranceCents: toCents(form.insurance),
     purchaseDate: form.purchaseDate || null,
-    purchasePriceCents: car?.purchasePriceCents ?? null,
+    purchasePriceCents: toCents(form.purchasePrice),
     unrecordedDefault: form.unrecordedDefault || 'none',
+    vin: form.vin,
+    modelCode: form.modelCode,
+    engineCode: form.engineCode,
+    colorCode: form.colorCode,
+    colorName: form.colorName,
   };
 }
