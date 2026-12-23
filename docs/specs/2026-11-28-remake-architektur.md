@@ -100,7 +100,7 @@ Die v1-Datenbank hatte strukturelle Fehler, die v2 vermeidet:
 | `car_equipment` | Ausstattung: Name, Zustand (`original`/`retrofit`/`removed`), Notiz | 7 |
 | `car_valuations` | Wertgutachten: Datum, Wert (Cent), Quelle | 7 |
 | `car_shares` | Fahrzeug, Mitbenutzer | 8 |
-| `backups` | Backup-Protokoll | 9 |
+| `app_settings` | Schlüssel/Wert: Einstellungen und letzter Stand der Sicherung (Typen prüft Go) | 9 |
 
 Gegenüber dem Prototyp zusammengeführt: `car_intervals`, `car_unrecorded` und `cars.categories` (JSON)
 → `car_maintenance_settings`; Standard-Wartungsarten als Konstanten → Zeilen in `maintenance_types`;
@@ -123,10 +123,31 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 | 6 Kosten | Ereignisse, sonstige Kosten, Kostenübersicht je Zeitraum, Jahresübersicht | `eventTable`, `invTable`, `costs`, `yearCard` |
 | 7 Garage-Extras | Reifensätze (DOT-Alter, Profil), Teilekatalog, Einkaufsliste, Ausstattung, Fahrzeugwert, Anhänge, FIN-Abfrage über NHTSA (serverseitig) | `tiresView`, `partsView`, `shopCard`, `equipView`, `valueView`, `nhtsaFetch` |
 | 8 Teilen | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
-| 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export/-Import (inkl. Import eines Prototyp-Exports), nächtliches SQLite-Backup (`VACUUM INTO`, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
+| 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export der eigenen Daten (siehe unten), nächtliche Sicherung von Datenbank und Bildern (`VACUUM INTO`, Zip, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
 | 10 Komfort | Einstellungen (Theme, Farben inkl. Farben aus dem Fahrzeugfoto, aus Phase 2 verschoben; Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Benutzerverwaltung (Admins ernennen, Registrierung freigeben), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard`, `extractColors` |
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
+
+## Sicherung und Export (Phase 9)
+
+- Format: Zip mit `manifest.json` (Format 1, Version, Schema, Prüfsummen), `pistonary.db` (ohne Sitzungen)
+  und `uploads/<hex>.jpg`. Code in `internal/backup`, Bedienung siehe README.
+- Wiederherstellen: prüfen, bestätigen, `pre-restore-*.zip`, Neustart; eingespielt wird vor dem Öffnen der
+  Datenbank durch Umbenennen mit Fortschrittsmarker, sodass nach jedem Abbruch der alte oder der neue Stand
+  vollständig ist. Der Marker für den Rückweg liegt vorbereitet bereit (Umbenennen klappt auch auf voller
+  Platte); liegt ein vollständiger Stand am Platz, verhindert kein Fehler mehr den Start. `backup.*` in
+  `app_settings` gehört zur Installation und übersteht die Wiederherstellung.
+- Der Marker trägt Zeitpunkt und Fingerprint der ersetzten Datenbank; passt eines nicht mehr, verfällt er.
+  Zwischen Sicherheitskopie und Neustart antworten schreibende Anfragen mit 503 (`backup.Guard`).
+- Sperre `/data/pistonary.lock` (flock bzw. `LockFileEx`): Server, `backup` und `import-v1` halten sie geteilt,
+  das Einspielen braucht sie exklusiv. Neue Befehle, die die Datenbank öffnen, rufen `backup.Share` auf.
+- Geprüft wird der Aufbau der Datenbank gegen eine frische auf demselben Migrationsstand
+  (`storage.SchemaAt`). Darum dürfen veröffentlichte Migrationen nicht mehr geändert werden (Kommentare und
+  Leerraum zählen nicht).
+- Aufbewahrung löscht nur selbst angelegte Dateien (Liste in `app_settings`), nie die eben angelegte, und nur,
+  wenn die neue Sicherung die Prüfung der Wiederherstellung besteht.
+- `GET /api/export` liefert jedem Benutzer seine Daten als JSON. **Es gibt bewusst keinen JSON-Import**
+  (auch nicht für Prototyp-Exporte): Zurückholen übernimmt die Sicherung.
 
 ## v1-Import (ab Phase 1c, wächst pro Phase)
 

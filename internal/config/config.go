@@ -15,6 +15,7 @@ type Config struct {
 	GitHubToken   string // optional, nur für private Repos oder Rate-Limits
 	SignalDir     string // Ordner für die Signaldatei an den Host-Watcher; leer = Selbst-Update aus
 	UpdateAPI     string // GitHub-API-Basis (nur für Tests überschreiben)
+	BackupDir     string // optionales zweites Ziel für Sicherungen
 }
 
 // FromEnv baut die Konfiguration; get ist in Produktion os.Getenv.
@@ -36,6 +37,7 @@ func FromEnv(get func(string) string) Config {
 		c.UpdateAPI = v
 	}
 	c.SignalDir = get("PISTONARY_SIGNAL_DIR")
+	c.BackupDir = get("PISTONARY_BACKUP_DIR")
 	c.GitHubToken = get("PISTONARY_GITHUB_TOKEN")
 	return c
 }

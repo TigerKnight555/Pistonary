@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { waitForVersion } from '../lib/update.js';
+  import Markdown from '../components/Markdown.svelte';
   import PageHead from '../components/PageHead.svelte';
+  import BackupCard from './system/BackupCard.svelte';
 
   let s = $state(null);
   let error = $state('');
@@ -65,7 +67,7 @@
   }
 </script>
 
-<PageHead title="System" sub="Version und Updates" />
+<PageHead title="System" sub="Version, Updates und Sicherung" />
 {#if error}<div class="errline">{error}</div>{/if}
 
 {#if s}
@@ -102,7 +104,9 @@
   {#if s.newer && s.latest.notes}
     <section class="card">
       <header><h2>Neu in {s.latest.tag}</h2>{#if s.latest.url?.startsWith('https://')}<a class="small" href={s.latest.url} target="_blank" rel="noopener noreferrer">auf GitHub</a>{/if}</header>
-      <p style="white-space:pre-wrap;margin:0">{s.latest.notes}</p>
+      <Markdown source={s.latest.notes} />
     </section>
   {/if}
 {/if}
+
+<BackupCard />

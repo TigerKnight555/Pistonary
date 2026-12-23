@@ -73,21 +73,126 @@ docker compose run --rm --no-deps -v ~/pistonary-v1-backup.sqlite:/import/v1.sql
 
 ### Sicherung
 
-Fahrzeugbilder liegen als Dateien unter `/data/uploads`, also im selben Volume wie die Datenbank; die
-folgende Sicherung enthält beides. Die automatischen Backups unter `/data/backups` sichern nur die
-Datenbank.
+Pistonary sichert sich selbst: täglich (Standard 02:30, Ortszeit) entsteht unter `/data/backups` eine Datei
+`pistonary-JJJJMMTT-HHMMSS.zip` mit Datenbank und Bildern. War der Server zur Uhrzeit aus, wird kurz nach
+dem Start nachgeholt; nach einem Fehler folgt nach einer Stunde ein neuer Versuch (höchstens drei je Tag).
+Uhrzeit, Anzahl aufbewahrter Sicherungen (Standard 14) und „Jetzt sichern“ stehen unter **System**, dort
+auch Herunterladen und Löschen. Sicherheitskopien vor Updates, Importen und Wiederherstellungen bleiben
+zusätzlich erhalten (je die neuesten fünf).
 
-Bilddateien ohne Datenbankeintrag (etwa nach dem Zurückspielen eines älteren Backups) löscht Pistonary
-nicht sofort: Beim Start wandern sie nach `/data/uploads/.trash`, kommen zurück, sobald die Datenbank wieder
-auf sie verweist, und werden erst nach 90 Tagen gelöscht.
+Aufgeräumt wird vorsichtig:
 
-Container anhalten, Volume-Inhalt kopieren, Container wieder starten:
+- Die neueste Sicherung jedes Tages bleibt für so viele Tage, wie Sicherungen eingestellt sind; mehrere
+  Läufe an einem Tag verdrängen also keine älteren Tage.
+- Pistonary löscht nur Sicherungen, die diese Installation selbst angelegt hat. Dateien einer früheren
+  Installation bleiben liegen, bis sie jemand von Hand löscht.
+- Jede neue Sicherung wird probeweise wie bei einer Wiederherstellung geprüft. Fällt das schlecht aus oder
+  sind plötzlich weniger als halb so viele Benutzer oder Fahrzeuge gespeichert, steht unter **System** eine
+  Warnung und alte Sicherungen bleiben liegen (bei geschrumpften Daten 30 Tage lang).
+
+**Eine Sicherung enthält die Daten aller Benutzer samt Passwort-Hashes.** Entsprechend aufbewahren.
+Sitzungen sind nicht enthalten.
+
+#### Zweites Ziel (empfohlen)
+
+Eine Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt. Ist `PISTONARY_BACKUP_DIR`
+gesetzt, wird jede tägliche oder manuelle Sicherung zusätzlich dorthin kopiert (mit derselben
+Aufbewahrung; ist das Ziel voll, weichen die ältesten eigenen Sicherungen). Schlägt das fehl oder antwortet
+das Ziel nicht, bleibt die erste Sicherung erhalten und unter **System** steht ein Hinweis. Beispiel für ein eingehängtes NAS, als `docker-compose.override.yml` neben `docker-compose.yml`:
+
+```yaml
+services:
+  pistonary:
+    volumes:
+      - /mnt/nas/pistonary:/backup2
+    environment:
+      PISTONARY_BACKUP_DIR: /backup2
+```
+
+```bash
+sudo mkdir -p /mnt/nas/pistonary && sudo chown 10001 /mnt/nas/pistonary
+docker compose up -d
+```
+
+Der Ordner muss existieren und für die Benutzer-ID 10001 beschreibbar sein. Empfohlen ist ein eigener
+Ordner je Installation. Teilen sich mehrere einen, überschreiben sie sich nicht (bei gleichem Namen
+bekommt die Kopie den nächsten freien Zeitstempel), die Dateien lassen sich aber nicht auseinanderhalten.
+
+Von Hand sichern (auch bei laufendem Server):
+
+```bash
+docker compose exec pistonary pistonary backup
+```
+
+#### Vollständige Kopie von Hand
+
+Wer das gesamte Volume kopieren will (samt älterer Sicherungen), hält den Container dafür an:
 
 ```bash
 docker compose stop
 docker run --rm -v pistonary_pistonary-data:/data -v "$PWD":/backup alpine tar czf /backup/pistonary-backup.tgz -C /data .
 docker compose start
 ```
+
+Bilddateien ohne Datenbankeintrag löscht Pistonary nicht sofort: Beim Start wandern sie nach
+`/data/uploads/.trash`, kommen zurück, sobald die Datenbank wieder auf sie verweist, und werden erst nach
+90 Tagen gelöscht.
+
+### Wiederherstellen
+
+Unter **System** eine vorhandene Sicherung wählen oder eine Datei hochladen (bis 2 GB). Pistonary prüft sie
+und zeigt, was sie enthält; erst nach Eingabe von `WIEDERHERSTELLEN` passiert etwas. Dann wird der jetzige
+Stand als `pre-restore-….zip` gesichert, Pistonary startet neu (`restart: unless-stopped`) und spielt die
+Sicherung vor dem Öffnen der Datenbank ein. Bis zum Neustart nimmt Pistonary keine Änderungen an. Scheitert
+das Einspielen, bleibt der bisherige Stand. Danach müssen sich alle neu anmelden. Die Einstellungen der
+Sicherung (Uhrzeit, Anzahl) bleiben, wie sie vorher waren. Ohne Docker (lokale Entwicklung) beendet sich das Programm nur; bitte von Hand neu
+starten.
+
+Eine bestätigte Wiederherstellung verfällt mit einem Hinweis unter **System**, wenn der Neustart länger als
+eine Stunde ausbleibt, sich die Daten seitdem geändert haben oder ein anderer Prozess sie benutzt.
+
+**Ältere Version starten (Downgrade):** Versionen vor v2.6.0 kennen die Wiederherstellung nicht. Vorher
+prüfen, dass `/data/restore/pending.json` nicht existiert; sonst zuerst die jetzige Version einmal starten,
+damit sie die Wiederherstellung abschließt. Sicherungen einer neueren Datenbank lassen sich nur mit der
+neueren Version wiederherstellen; Pistonary warnt dann bei jeder Sicherung.
+
+#### Wenn Pistonary nicht mehr startet
+
+Die Wiederherstellung geht auch auf der Kommandozeile, bei **gestopptem** Server:
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps pistonary restore /data/backups/pistonary-JJJJMMTT-HHMMSS.zip
+docker compose start
+```
+
+Vorhandene Sicherungen zeigt
+`docker compose run --rm --no-deps --entrypoint ls pistonary /data/backups`. Liegt die Datei auf dem Server,
+wird sie eingebunden (sie muss für die Benutzer-ID 10001 lesbar sein):
+
+```bash
+docker compose run --rm --no-deps -v ~/sicherung.zip:/import/sicherung.zip:ro pistonary restore /import/sicherung.zip
+```
+
+Der Befehl prüft die Datei genauso wie die Oberfläche, sichert vorher den jetzigen Stand und bricht ab, wenn
+die Datenbank noch in Benutzung ist. Ist der jetzige Stand nicht mehr lesbar, kopiert er Datenbank und
+Bilder unverändert nach `/data/backups/rettung-…`. Größengrenzen gelten hier nicht.
+
+Auch die reinen Datenbankkopien `pre-update-….db` und `pre-import-v1-….db` nimmt der Befehl an (die
+Oberfläche nicht). Sie ersetzen nur die Datenbank, die vorhandenen Bilder bleiben:
+
+```bash
+docker compose run --rm --no-deps pistonary restore /data/backups/pre-update-vA.B.C-vX.Y.Z-JJJJMMTT-HHMMSS.db
+```
+
+Liegt nach einem Abbruch ein Ordner `/data/rettung-…`, enthält er Dateien, mit denen die Wiederherstellung
+nicht gerechnet hat; er kann nach einem Blick hinein gelöscht werden. `/data/pistonary.lock` ist eine leere
+Sperrdatei und bleibt liegen.
+
+### Eigene Daten exportieren
+
+In der Garage lädt „Meine Daten exportieren“ die eigenen Daten als JSON herunter (ohne Bilder und ohne
+Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
 
 ### Konfiguration
 
@@ -100,6 +205,7 @@ docker compose start
 | `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
 | `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
 | `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
+| `PISTONARY_BACKUP_DIR` | – | Zweites Ziel für Sicherungen, siehe „Zweites Ziel“ |
 | `PISTONARY_UPDATE_REPO` | `TigerKnight555/Pistonary` | GitHub-Repo (`owner/name`), in dem nach Releases gesucht wird |
 | `PISTONARY_GITHUB_TOKEN` | – | Optionaler GitHub-Token gegen Rate-Limits oder für private Repos |
 

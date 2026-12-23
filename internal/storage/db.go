@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -55,7 +56,10 @@ func (db *DB) migrate() error { return db.migrateFS(migrations, "migrations") }
 
 const fkOffMarker = "-- pistonary:foreign-keys-off"
 
-func (db *DB) migrateFS(fsys fs.FS, dir string) error {
+func (db *DB) migrateFS(fsys fs.FS, dir string) error { return db.migrateTo(fsys, dir, math.MaxInt) }
+
+// migrateTo hört bei der Version last auf (für den Schema-Vergleich in schema.go).
+func (db *DB) migrateTo(fsys fs.FS, dir string, last int) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		applied_at TEXT NOT NULL)`); err != nil {
@@ -82,6 +86,9 @@ func (db *DB) migrateFS(fsys fs.FS, dir string) error {
 	}
 	for i, e := range entries {
 		name, version := e.Name(), versions[i]
+		if version > last {
+			continue
+		}
 		var done int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&done); err != nil {
 			return err
@@ -153,4 +160,19 @@ func (db *DB) BackupTo(path string) error {
 	}
 	_, err := db.Exec(`VACUUM INTO ?`, path)
 	return err
+}
+
+// LatestVersion ist die höchste Migrationsnummer, die dieses Programm kennt.
+func LatestVersion() int {
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		return 0
+	}
+	latest := 0
+	for _, e := range entries {
+		if v, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); err == nil && v > latest {
+			latest = v
+		}
+	}
+	return latest
 }
