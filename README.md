@@ -195,8 +195,20 @@ Sperrdatei und bleibt liegen.
 
 ### Eigene Daten exportieren
 
-In der Garage lädt „Meine Daten exportieren“ die eigenen Daten als JSON herunter (ohne Bilddaten, von
+In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
 Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
+
+### Einstellungen, Konto und Benutzer
+
+Unter „Einstellungen“ wählt jeder Design (System/Hell/Dunkel), Farben (auch aus dem Foto des gewählten
+Fahrzeugs), die Einheit für neue Fahrzeuge, die Diagramme im Tankbuch und ab wann etwas „bald fällig“ ist.
+Dort liegen auch Name, E-Mail, Passwort, „Alle anderen Geräte abmelden“ und das Löschen des eigenen Kontos.
+
+Admins verwalten unter „System“ die Benutzer: anlegen, Admin-Rechte vergeben und entziehen, ein vorläufiges
+Passwort setzen (muss bei der nächsten Anmeldung geändert werden) und Konten samt Fahrzeugen löschen. Der
+letzte Admin kann weder gelöscht noch herabgestuft werden. Nach zehn Passwortversuchen ist das Konto für
+den jeweiligen Absender 15 Minuten gesperrt. Auf schmalen Bildschirmen führt ein Knopf in den
+Einstellungen zu „System“.
 
 ### Konfiguration
 
@@ -205,7 +217,7 @@ Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Einen Import 
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `PISTONARY_PORT` | `3001` | Port auf dem Host |
-| `PISTONARY_ALLOW_SIGNUP` | `true` | Registrierung neuer Konten erlauben. Nach dem Anlegen aller Konten auf `false` setzen. |
+| `PISTONARY_ALLOW_SIGNUP` | `true` | `false` schließt die Registrierung fest (außer für den ersten Benutzer). Sonst schalten Admins sie unter „System“ ein und aus. |
 | `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
 | `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
 | `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
