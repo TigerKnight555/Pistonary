@@ -7,6 +7,7 @@ const car = {
   id: 1, ownerId: 2, createdAt: '2026-11-28 10:00:00',
   manufacturer: 'Toyota', model: 'Celica', year: 1991, powerPs: 132, powerUnit: 'PS',
   fuel: 'Benzin', transmission: 'Automatik', engineCcm: null, mileageKm: 12345.678, odoUnit: 'mi',
+  role: 'member', ownerName: 'Ada', sharedCount: 1,
   plate: '', notes: '', taxCents: 18000, insuranceCents: null, purchaseDate: null, purchasePriceCents: null,
 };
 
@@ -40,6 +41,7 @@ test('toInput behält nicht angezeigte Felder und entfernt Metadaten', () => {
   assert.equal(i.id, undefined);
   assert.equal(i.ownerId, undefined);
   assert.equal(i.createdAt, undefined);
+  for (const k of ['role', 'ownerName', 'sharedCount']) assert.equal(i[k], undefined);
   assert.equal(i.taxCents, 18000);
   assert.equal(i.mileageKm, 12345.678);
   assert.equal(i.powerPs, 132);

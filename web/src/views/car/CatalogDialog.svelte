@@ -9,7 +9,7 @@
   let { car, entry = null, preset = {}, onsaved, onclose } = $props();
 
   let f = $state(untrack(() => catalogForm(entry, preset)));
-  const types = resource(() => '/api/maintenance/types');
+  const types = resource(() => `/api/cars/${car.id}/maintenance/types`);
   let error = $state('');
   let busy = $state(false);
   let open = $state(true);

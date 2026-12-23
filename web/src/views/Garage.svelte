@@ -6,6 +6,7 @@
   import CarImage from '../components/CarImage.svelte';
   import { powerText, fuelColor } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
+  import { shareLabel } from '../lib/share.js';
 
   let cars = $state([]);
   let error = $state('');
@@ -20,7 +21,7 @@
 </script>
 
 <PageHead title="Meine Garage" sub={`${cars.length} ${cars.length === 1 ? 'Fahrzeug' : 'Fahrzeuge'}`}>
-  <a class="btn" href="/api/export" download title="Alle eigenen Daten als JSON-Datei (ohne Bilder)">Meine Daten exportieren</a>
+  <a class="btn" href="/api/export" download title="Alle eigenen Daten als JSON-Datei (ohne Bilder und ohne Fahrzeuge, die mit dir geteilt sind)">Meine Daten exportieren</a>
 </PageHead>
 {#if error}<div class="errline">{error}</div>{/if}
 <div class="cars">
@@ -35,8 +36,13 @@
         <span class="chip">{c.year ?? '–'}</span>
         <span class="chip">{powerText(c)}</span>
         {#if c.fuel}<span class="chip" style="color:{fuelColor(c.fuel)}">{c.fuel}</span>{/if}
+        {#if shareLabel(c)}<span class="chip share">{shareLabel(c)}</span>{/if}
       </div>
     </button>
   {/each}
   <button class="carbox add" onclick={() => go('/cars/new')}>+ Fahrzeug hinzufügen</button>
 </div>
+
+<style>
+  .share { white-space: normal; overflow-wrap: anywhere; }
+</style>

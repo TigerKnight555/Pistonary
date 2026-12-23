@@ -10,6 +10,8 @@
   import VinTab from './car/VinTab.svelte';
   import PlatePhotos from './car/PlatePhotos.svelte';
   import PartsTab from './car/PartsTab.svelte';
+  import ShareTab from './car/ShareTab.svelte';
+  import { shareLabel } from '../lib/share.js';
 
   let { id, tab } = $props();
 
@@ -33,7 +35,7 @@
 
 <PageHead
   title={isNew ? 'Fahrzeug anlegen' : car.data ? `${car.data.manufacturer} ${car.data.model}` : 'Fahrzeug'}
-  sub={car.data?.plate ?? ''}
+  sub={[car.data?.plate, shareLabel(car.data)].filter(Boolean).join(' · ')}
 >
   <button class="btn" type="button" onclick={back}>Zurück</button>
 </PageHead>
@@ -69,6 +71,8 @@
     <EquipmentTab car={car.data} />
   {:else if current === 'teile'}
     {#key car.data.id}<PartsTab car={car.data} />{/key}
+  {:else if current === 'teilen'}
+    {#key car.data.id}<ShareTab car={car.data} />{/key}
   {:else if current === 'wert'}
     <ValueTab car={car.data} />
   {:else if current === 'fin'}

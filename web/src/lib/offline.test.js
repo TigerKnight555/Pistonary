@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cacheable, carFromList, createOrQueue, createQueue, standText } from './offline.js';
+import { cacheable, carFromList, createOrQueue, createQueue, goneCarKeys, standText } from './offline.js';
 import { createLogout } from './logout.js';
 import { label, push, undoTop } from './undo.js';
 import { validateReminder, feedUrl } from './reminders.js';
@@ -218,4 +218,10 @@ test('Rückgängig-Stapel und Formulare', () => {
   assert.match(validateReminder({ webhookUrl: ' ', time: '08:00' }, false), /Webhook/);
   assert.match(validateReminder({ webhookUrl: 'x', time: '' }, false), /Uhrzeit/);
   assert.equal(feedUrl('http://nas:8080', 't'), 'http://nas:8080/kalender/t.ics');
+});
+
+test('nicht mehr geteilte Fahrzeuge verschwinden aus dem Speicher', () => {
+  const keys = ['owner', '/api/auth/me', '/api/cars', '/api/cars/1', '/api/cars/2', '/api/cars/2/costs?months=1', '/api/cars/12/todos'];
+  assert.deepEqual(goneCarKeys(keys, [{ id: 1 }, { id: 12 }]), ['/api/cars/2', '/api/cars/2/costs?months=1']);
+  assert.ok(cacheable('/api/cars/2/maintenance/types'));
 });

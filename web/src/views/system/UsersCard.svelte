@@ -4,6 +4,7 @@
   import { session } from '../../lib/session.svelte.js';
   import { createdDate, carCount } from '../../lib/settings.js';
   import Dialog from '../../components/Dialog.svelte';
+  import { userShareText } from '../../lib/share.js';
 
   let data = $state(null);
   let error = $state('');
@@ -119,7 +120,7 @@
       </label>
       <label class="check"><input type="checkbox" bind:checked={show}> Passwort anzeigen</label>
     {:else if dlg?.kind === 'delete'}
-      <p style="margin:0">{dlg.user.name} und {carCount(dlg.user.cars)} samt allen Einträgen, Bildern und Belegen werden endgültig gelöscht.</p>
+      <p style="margin:0">{dlg.user.name} und {carCount(dlg.user.cars)} samt allen Einträgen, Bildern und Belegen werden endgültig gelöscht.{userShareText(dlg.user.name, dlg.user.sharedWith)}</p>
       <label class="f"><span class="req">Zur Bestätigung {dlg.user.email} eintippen</span><input type="text" autocomplete="off" bind:value={form.confirm}></label>
     {/if}
     <div class="errline" role="alert">{dlgError}</div>

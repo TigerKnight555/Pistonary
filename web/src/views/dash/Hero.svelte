@@ -1,5 +1,6 @@
 <script>
   import { num, ps2kw } from '../../lib/format.js';
+  import { shareLabel } from '../../lib/share.js';
   import { carImageUrl } from '../../lib/image.js';
   import CarImage from '../../components/CarImage.svelte';
   import { odometer, stepCar, swipeStep } from '../../lib/dashboard.js';
@@ -38,6 +39,7 @@
           <span class="chip">{car.year ?? '–'}</span>
           <span class="chip">{car.powerPs == null ? '–' : `${num(car.powerPs)} PS / ${num(ps2kw(car.powerPs))} kW`}</span>
           {#if car.fuel}<span class="chip">{car.fuel}</span>{/if}
+          {#if shareLabel(car)}<span class="chip" style="white-space:normal">{shareLabel(car)}</span>{/if}
         </div>
         <div>
           <div class="label">Aktueller Stand</div>

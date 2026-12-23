@@ -5,8 +5,10 @@
   import { shrinkImage } from '../../lib/image.js';
   import { MAX_PLATES, RECEIPT_SIZE, attachmentUrl, roomFor } from '../../lib/attachments.js';
   import Thumbs from '../../components/Thumbs.svelte';
+  import { isMember } from '../../lib/share.js';
 
   let { car } = $props();
+  const member = $derived(isMember(car));
 
   const plates = resource(() => `/api/cars/${car.id}/plates`);
   const items = $derived((plates.data ?? []).map(a => ({ key: a.id, url: attachmentUrl(a), label: 'Typenschild' })));
@@ -58,11 +60,15 @@
   </header>
   {#if plates.error}<div class="errline">{plates.error}</div>{/if}
   {#if plates.data}
-    <Thumbs {items} onremove={remove} disabled={busy} />
-    <label class="btn filebtn" class:disabled={busy || items.length >= MAX_PLATES} style="margin-top:10px">
-      + Foto hinzufügen
-      <input type="file" accept="image/*" multiple disabled={busy || items.length >= MAX_PLATES} onchange={add}>
-    </label>
+    <Thumbs {items} onremove={member ? null : remove} disabled={busy} />
+    {#if !member}
+      <label class="btn filebtn" class:disabled={busy || items.length >= MAX_PLATES} style="margin-top:10px">
+        + Foto hinzufügen
+        <input type="file" accept="image/*" multiple disabled={busy || items.length >= MAX_PLATES} onchange={add}>
+      </label>
+    {:else if !items.length}
+      <p class="muted">Noch keine Fotos.</p>
+    {/if}
   {:else if !plates.error}
     <p class="muted">Wird geladen …</p>
   {/if}
