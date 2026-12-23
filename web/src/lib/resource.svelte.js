@@ -10,17 +10,9 @@ export function resource(url) {
   let seq = 0;
   let shown = null;
 
-  $effect.pre(() => {
-    const u = url();
-    void quick.version;
+  function load(u) {
     const s = ++seq;
-    if (u !== shown) {
-      shown = u;
-      data = null;
-      error = '';
-    }
-    if (u == null) return;
-    api.get(u).then(
+    return api.get(u).then(
       d => {
         if (s !== seq) return;
         data = d;
@@ -30,10 +22,24 @@ export function resource(url) {
         if (s === seq) error = e.message;
       },
     );
+  }
+
+  $effect.pre(() => {
+    const u = url();
+    void quick.version;
+    if (u !== shown) {
+      shown = u;
+      data = null;
+      error = '';
+    }
+    if (u == null) seq++;
+    else load(u);
   });
 
   return {
     get data() { return data; },
     get error() { return error; },
+    // Neu laden und abwarten, z. B. um Knöpfe so lange zu sperren.
+    reload: () => (shown == null ? Promise.resolve() : load(shown)),
   };
 }

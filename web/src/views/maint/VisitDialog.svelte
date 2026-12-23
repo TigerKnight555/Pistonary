@@ -107,6 +107,7 @@
     for (const file of files.slice(0, n)) {
       try {
         const blob = await shrinkImage(file, RECEIPT_SIZE, RECEIPT_SIZE);
+        if (destroyed) return; // sonst bliebe die Objekt-URL für immer
         const p = { key: `neu${++uid}`, kind, blob, url: URL.createObjectURL(blob), label: KIND_LABELS[kind] };
         job.pending.push(p);
         images.push(p);
@@ -136,7 +137,11 @@
     URL.revokeObjectURL(p.url);
   }
 
-  onDestroy(() => job.pending.forEach(p => URL.revokeObjectURL(p.url)));
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+    job.pending.forEach(p => URL.revokeObjectURL(p.url));
+  });
 
   // Schließen nach einem gescheiterten Bild: der Termin ist trotzdem gespeichert.
   function closed() {
@@ -183,7 +188,7 @@
   }
 </script>
 
-<Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} onclose={closed}>
+<Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} onclose={closed} locked={busy}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}</p>
   {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
   <div class="fgrid">
@@ -278,7 +283,7 @@
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
     {#if visit}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
-    <button type="button" class="btn" onclick={() => (open = false)}>Abbrechen</button>
+    <button type="button" class="btn" onclick={() => (open = false)} disabled={busy}>Abbrechen</button>
     <button type="submit" class="btn primary" disabled={busy || reading > 0}>Speichern</button>
   {/snippet}
 </Dialog>

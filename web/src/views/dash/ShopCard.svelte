@@ -33,16 +33,20 @@
       error = e.message;
       return false;
     } finally {
+      await shopping.reload(); // sonst lassen sich Vorschläge doppelt hinzufügen
       busy = false;
       quick.saved();
     }
   }
 
-  const post = item => api.post(`/api/cars/${car.id}/shopping`, item);
+  const post = (item, carId = car.id) => api.post(`/api/cars/${carId}/shopping`, item);
   const toggle = (i, done) => run(() => api.put(`/api/shopping/${i.id}`, { name: i.name, partNo: i.partNo, done, typeId: i.typeId }));
   const remove = i => run(() => api.del(`/api/shopping/${i.id}`));
   const clear = () => run(() => api.del(`/api/cars/${car.id}/shopping/done`));
-  const addAll = list => run(async () => { for (const item of list) await post(item); });
+  const addAll = list => {
+    const carId = car.id; // ein Fahrzeugwechsel darf die Schleife nicht umlenken
+    return run(async () => { for (const item of list) await post(item, carId); });
+  };
 
   async function add(e) {
     e.preventDefault();

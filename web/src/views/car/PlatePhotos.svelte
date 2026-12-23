@@ -23,6 +23,7 @@
     } catch (e) {
       error = e.message;
     } finally {
+      await plates.reload();
       busy = false;
       progress = '';
       quick.saved(); // auch nach Fehlern den gespeicherten Stand zeigen
@@ -33,10 +34,11 @@
     const files = [...e.currentTarget.files];
     e.currentTarget.value = '';
     const n = roomFor(items.length, files.length, MAX_PLATES);
+    const carId = car.id;
     run(async () => {
       for (let i = 0; i < n; i++) {
         progress = `Bild ${i + 1} von ${n} wird hochgeladen …`;
-        await api.uploadNew(`/api/cars/${car.id}/plates`, await shrinkImage(files[i], RECEIPT_SIZE, RECEIPT_SIZE));
+        await api.uploadNew(`/api/cars/${carId}/plates`, await shrinkImage(files[i], RECEIPT_SIZE, RECEIPT_SIZE));
       }
       if (n < files.length) throw new Error(`Höchstens ${MAX_PLATES} Fotos, der Rest wurde nicht hochgeladen.`);
     });

@@ -37,7 +37,7 @@
 </div>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-<dialog bind:this={el} class="lightbox" onclose={() => (index = null)} onkeydown={keys} onclick={e => e.target === el && (index = null)}>
+<dialog bind:this={el} class="lightbox" aria-label="Bild in Großansicht" onclose={() => (index = null)} onkeydown={keys} onclick={e => e.target === el && (index = null)}>
   {#if shown}
     <img src={shown.url} alt="{shown.label} {index + 1}">
     <div class="bar">
