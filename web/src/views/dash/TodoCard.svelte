@@ -1,6 +1,7 @@
 <script>
   import { quick } from '../../lib/quick.svelte.js';
   import { todoChip } from '../../lib/dashboard.js';
+  import { session } from '../../lib/session.svelte.js';
 
   let { car, todos, error, today } = $props();
 </script>
@@ -19,7 +20,7 @@
   {:else if todos.length}
     <div class="next">
       {#each todos as t (t.id)}
-        {@const chip = todoChip(t.until, today)}
+        {@const chip = todoChip(t.until, today, session.settings.soonDays)}
         <div>
           <span class="chip {chip.status}">{chip.text}</span>
           <button type="button" class="edit" title="Bearbeiten" onclick={() => quick.open({ kind: 'todo', carId: car.id, todo: t })}>

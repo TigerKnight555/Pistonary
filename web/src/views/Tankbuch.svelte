@@ -2,6 +2,7 @@
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { carSelection } from '../lib/carSelection.svelte.js';
+  import { session } from '../lib/session.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
   import CarSelect from '../components/CarSelect.svelte';
   import { num, eur, fdate, mileageLabelMi, MI } from '../lib/format.js';
@@ -30,9 +31,12 @@
   const shownView = $derived(loadedStats?.view ?? view);
   let version = $state(0);
 
-  let view = $state('cons');
+  // Sichtbar ist nur, was in den Einstellungen gewählt ist.
+  const views = $derived(Object.entries(VIEWS).filter(([k]) => session.settings.chartViews.includes(k)));
+  const types = $derived(session.settings.chartTypes);
+  let view = $state(session.settings.chartViews[0]);
   let range = $state('year');
-  let chartType = $state('line');
+  let chartType = $state(session.settings.chartTypes[0]);
 
   let fFrom = $state('');
   let fTo = $state('');
@@ -207,14 +211,16 @@
           <select aria-label="Zeitraum" style="width:auto" bind:value={range}>
             {#each Object.entries(RANGES) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
-          <div class="seg">
-            <button type="button" aria-pressed={chartType === 'line'} onclick={() => (chartType = 'line')}>Linie</button>
-            <button type="button" aria-pressed={chartType === 'bar'} onclick={() => (chartType = 'bar')}>Balken</button>
-          </div>
+          {#if types.length > 1}
+            <div class="seg">
+              <button type="button" aria-pressed={chartType === 'line'} onclick={() => (chartType = 'line')}>Linie</button>
+              <button type="button" aria-pressed={chartType === 'bar'} onclick={() => (chartType = 'bar')}>Balken</button>
+            </div>
+          {/if}
         </div>
       </header>
       <div class="row" style="margin-bottom:10px">
-        {#each Object.entries(VIEWS) as [k, v]}
+        {#each views as [k, v] (k)}
           <button
             type="button" class="chip" style={k === view ? `background:${v[2]};color:#fff;border-color:${v[2]}` : ''}
             aria-pressed={k === view} onclick={() => (view = k)}

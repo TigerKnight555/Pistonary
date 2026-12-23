@@ -39,7 +39,8 @@ export const api = {
   get: url => request('GET', url),
   post: (url, body = {}) => request('POST', url, body),
   put: (url, body) => request('PUT', url, body),
-  del: url => request('DELETE', url),
+  patch: (url, body) => request('PATCH', url, body),
+  del: (url, body) => request('DELETE', url, body),
   upload: (url, file) => request('PUT', url, undefined, file),
   uploadNew: (url, file) => request('POST', url, undefined, file),
   // Sicherung hochladen; der Typ steht fest, weil Browser .zip verschieden melden.

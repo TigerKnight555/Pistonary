@@ -2,6 +2,11 @@
   import { onMount } from 'svelte';
   import { api, onUnauthorized } from './lib/api.js';
   import { go, route } from './lib/router.svelte.js';
+  import { session } from './lib/session.svelte.js';
+  import { themeValue } from './lib/theme.js';
+  import { loadAutoColors } from './lib/autocolor.svelte.js';
+  import Einstellungen from './views/Einstellungen.svelte';
+  import PasswordChange from './views/PasswordChange.svelte';
   import Layout from './components/Layout.svelte';
   import Login from './views/Login.svelte';
   import Garage from './views/Garage.svelte';
@@ -12,25 +17,48 @@
   import System from './views/System.svelte';
   import Dashboard from './views/Dashboard.svelte';
 
-  let user = $state(null);
+  const user = $derived(session.user);
   let loading = $state(true);
   const carMatch = $derived(route.path.match(/^\/cars\/(new|\d+)(?:\/([a-z]+))?$/));
 
   onUnauthorized(() => {
-    user = null;
+    session.user = null;
+  });
+
+  // Design und Farben anwenden (public/theme.js merkt sie sich für den nächsten Start).
+  const theme = $derived(session.settings?.theme);
+  const custom = $derived(session.settings?.colors ?? null);
+  const auto = $derived(!!session.settings?.autoColor && !session.user?.mustChangePassword);
+  const carId = $derived(session.settings?.selectedCarId ?? null);
+  const customKey = $derived(JSON.stringify(custom));
+  $effect(() => {
+    if (loading) return; // bis dahin gilt die gemerkte Kopie
+    const mode = theme;
+    if (!mode) {
+      window.pistonaryTheme?.(null);
+      return;
+    }
+    if (!auto) {
+      window.pistonaryTheme?.(themeValue(mode, customKey === 'null' ? null : JSON.parse(customKey)));
+      return;
+    }
+    void route.path; // Foto kann inzwischen geändert sein
+    loadAutoColors(carId)
+      .then(info => info && window.pistonaryTheme?.(themeValue(mode, info.colors)))
+      .catch(() => {});
   });
 
   onMount(async () => {
     try {
-      user = await api.get('/api/auth/me');
+      session.user = await api.get('/api/auth/me');
     } catch {
-      user = null;
+      session.user = null;
     }
     loading = false;
   });
 
   function loggedIn(u) {
-    user = u;
+    session.user = u;
     go('/');
   }
 
@@ -38,7 +66,7 @@
     try {
       await api.post('/api/auth/logout');
     } finally {
-      user = null;
+      session.user = null;
     }
   }
 </script>
@@ -47,6 +75,8 @@
   <div class="login"><p class="muted">Pistonary wird geladen …</p></div>
 {:else if !user}
   <Login onLogin={loggedIn} />
+{:else if user.mustChangePassword}
+  <PasswordChange onDone={u => (session.user = u)} onLogout={logout} />
 {:else}
   <Layout {user} onLogout={logout}>
     {#if carMatch}
@@ -59,6 +89,8 @@
       <Kosten />
     {:else if route.path === '/system' && user.isAdmin}
       <System />
+    {:else if route.path === '/einstellungen'}
+      <Einstellungen onLogout={logout} />
     {:else if route.path === '/garage'}
       <Garage />
     {:else}
