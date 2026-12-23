@@ -16,6 +16,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/auth"
 	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/config"
+	"github.com/TigerKnight555/Pistonary/internal/remind"
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/server"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
@@ -124,9 +125,21 @@ func run() error {
 		backups.Wait()
 	}()
 
+	reminders := remind.New(db.DB, remind.Options{})
+	reminding := make(chan struct{})
+	go func() {
+		defer close(reminding)
+		reminders.Run(ctx)
+	}()
+	// Vor db.Close auf einen laufenden Versand warten.
+	defer func() {
+		shutdown()
+		<-reminding
+	}()
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater, Backup: backups}),
+		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater, Backup: backups, Reminders: reminders}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
