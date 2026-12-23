@@ -39,16 +39,16 @@
     <fieldset style="border:0;padding:0;margin:0">
       <legend class="label" style="margin-bottom:4px">{group}</legend>
       {#each list as e (e.type.id)}
-        <label class="check" style="justify-content:space-between">
-          <span class="row" style="gap:8px">
+        <label class="check" style="justify-content:space-between;padding:3px 0">
+          <span class="name">
             {#if locked(e)}
               <input type="checkbox" checked disabled>
             {:else}
               <input type="checkbox" bind:checked={checked[e.type.id]}>
             {/if}
-            {e.type.label}
+            <span>{e.type.label}
             {#if locked(e)}<span class="small muted">(hat Einträge)</span>{/if}
-            {#if !e.applicable}<span class="small muted">(passt nicht zum Fahrzeug)</span>{/if}
+            {#if !e.applicable}<span class="small muted">(passt nicht zum Fahrzeug)</span>{/if}</span>
           </span>
           <span class="chip">{e.type.key === 'tire_change' ? 'saisonal' : intervalText(e.defaultInterval.km, e.defaultInterval.months, car.odoUnit)}</span>
         </label>
@@ -61,3 +61,7 @@
     <button type="submit" class="btn primary" disabled={busy}>Speichern</button>
   {/snippet}
 </Dialog>
+
+<style>
+  .name { display: flex; gap: 8px; align-items: center; min-width: 0; }
+</style>
