@@ -1,10 +1,12 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, onUnauthorized } from './lib/api.js';
   import { go, route } from './lib/router.svelte.js';
   import { session } from './lib/session.svelte.js';
   import { themeValue } from './lib/theme.js';
   import { loadAutoColors } from './lib/autocolor.svelte.js';
+  import { offline } from './lib/offline.svelte.js';
+  import { undo } from './lib/undo.svelte.js';
   import Einstellungen from './views/Einstellungen.svelte';
   import PasswordChange from './views/PasswordChange.svelte';
   import Layout from './components/Layout.svelte';
@@ -48,6 +50,17 @@
       .catch(() => {});
   });
 
+  // Gespeicherte Daten gehören genau einem Benutzer; bei Wechsel oder Abmeldung weg.
+  const userKey = $derived(session.user?.id ?? null);
+  $effect(() => {
+    if (loading) return;
+    const id = userKey;
+    untrack(() => {
+      if (id == null) undo.clear();
+      offline.setUser(id == null ? null : session.user);
+    });
+  });
+
   onMount(async () => {
     try {
       session.user = await api.get('/api/auth/me');
@@ -63,6 +76,8 @@
   }
 
   async function logout() {
+    const waiting = offline.queue.length;
+    if (waiting && !confirm(`Noch ${waiting === 1 ? 'eine Tankung wartet' : `${waiting} Tankungen warten`} auf die Übertragung. Sie bleiben auf diesem Gerät und werden nach der nächsten Anmeldung gesendet. Trotzdem abmelden?`)) return;
     try {
       await api.post('/api/auth/logout');
     } finally {

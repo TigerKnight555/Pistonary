@@ -56,8 +56,7 @@
   }
 
   function remove() {
-    const question = isEvent ? 'Dieses Ereignis wirklich löschen?' : 'Diese Ausgabe wirklich löschen?';
-    if (confirm(question)) run(() => api.del(`/api/${isEvent ? 'events' : 'expenses'}/${item.id}`));
+    run(() => api.del(`/api/${isEvent ? 'events' : 'expenses'}/${item.id}`));
   }
 
   const title = $derived(isEvent ? (item ? 'Ereignis bearbeiten' : 'Neues Ereignis') : item ? 'Ausgabe bearbeiten' : 'Sonstige Kosten');

@@ -6,6 +6,9 @@
   import PageHead from '../components/PageHead.svelte';
   import Farben from './einstellungen/Farben.svelte';
   import Konto from './einstellungen/Konto.svelte';
+  import Erinnerungen from './einstellungen/Erinnerungen.svelte';
+  import Kalender from './einstellungen/Kalender.svelte';
+  import HandyApp from './einstellungen/HandyApp.svelte';
 
   let { onLogout } = $props();
 
@@ -100,7 +103,11 @@
   </div>
 </section>
 
-<!-- Phase 10 Teil B (Erinnerungen, Kalender-Feed, App) kommt hier als eigene Karten dazu. -->
+<Erinnerungen />
+
+<Kalender />
+
+<HandyApp />
 
 <section class="card">
   <header><h2>Daten</h2></header>

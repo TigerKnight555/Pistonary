@@ -39,7 +39,7 @@
   }
 
   function remove() {
-    if (confirm(`„${entry.name}“ aus dem Katalog löschen?`)) run(() => api.del(`/api/catalog/${entry.id}`));
+    run(() => api.del(`/api/catalog/${entry.id}`));
   }
 </script>
 

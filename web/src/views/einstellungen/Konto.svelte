@@ -1,4 +1,5 @@
 <script>
+  import { offline } from '../../lib/offline.svelte.js';
   import { api } from '../../lib/api.js';
   import { session } from '../../lib/session.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
@@ -67,6 +68,7 @@
   function deleteAccount() {
     run(async () => {
       await api.del('/api/account', { password: deletePassword, confirm: confirmText });
+      await offline.wipe();
       session.user = null;
     }, '');
   }

@@ -35,7 +35,7 @@
   }
 
   function remove() {
-    if (confirm('Diesen Reifensatz löschen? Die Reifenwechsel behalten ihre Saison.')) run(() => api.del(`/api/tires/${item.id}`));
+    run(() => api.del(`/api/tires/${item.id}`));
   }
 </script>
 

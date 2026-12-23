@@ -1,18 +1,24 @@
 <script>
   import { untrack } from 'svelte';
-  import { api } from '../lib/api.js';
+  import { api, unreachable } from '../lib/api.js';
+  import { newKey } from '../lib/attachments.js';
+  import { offline } from '../lib/offline.svelte.js';
   import { num, parseDecimal, odoToKm, MI } from '../lib/format.js';
   import { emptyRefuelForm, refuelToForm, recalc, toRefuelInput, validateRefuel, refuelHint } from '../lib/refuel.js';
   import Dialog from '../components/Dialog.svelte';
 
   // refuel = bestehende Tankung (Bearbeiten) oder null (neu). refuelings = alle Tankungen des Fahrzeugs.
-  let { car, refuel, refuelings, onsaved, onclose } = $props();
+  // pending = eine noch nicht übertragene Tankung aus der Warteschlange.
+  let { car, refuel, refuelings, pending = null, onsaved, onclose } = $props();
 
   const today = new Date().toLocaleDateString('sv-SE');
   // Der Dialog wird je Tankung neu aufgebaut; Startwerte bewusst nur einmal lesen.
   const last = untrack(() => (refuelings.length ? refuelings[refuelings.length - 1] : null));
   const unit = untrack(() => car.odoUnit);
-  let f = $state(untrack(() => (refuel ? refuelToForm(refuel, unit) : emptyRefuelForm(today, last))));
+  const existing = untrack(() => refuel ?? pending?.input ?? null);
+  let f = $state(existing ? refuelToForm(existing, unit) : emptyRefuelForm(today, last));
+  // Bleibt für jeden weiteren Versuch dieses Dialogs gleich.
+  const key = untrack(() => pending?.key ?? newKey());
   let order = ['ppl', 'l', 'p']; // zuletzt bearbeitet = hinten
   let error = $state('');
   let busy = $state(false);
@@ -22,10 +28,10 @@
   const stations = $derived([...new Set(refuelings.map(r => r.station).filter(Boolean))]);
   const kmHint = $derived.by(() => {
     const v = parseDecimal(f.mileage);
-    return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, refuel?.mileageKm), 1)} km` : '';
+    return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, existing?.mileageKm), 1)} km` : '';
   });
 
-  const hint = $derived(refuelHint(toRefuelInput(f, unit, refuel?.mileageKm ?? null), refuelings, refuel?.id ?? null, unit));
+  const hint = $derived(refuelHint(toRefuelInput(f, unit, existing?.mileageKm ?? null), refuelings, refuel?.id ?? null, unit));
 
   function calc(which) {
     order = recalc(f, order, which);
@@ -33,7 +39,7 @@
 
   async function save() {
     error = '';
-    const input = toRefuelInput(f, unit, refuel?.mileageKm ?? null);
+    const input = toRefuelInput(f, unit, existing?.mileageKm ?? null);
     const problem = validateRefuel(input);
     if (problem) {
       error = problem;
@@ -41,8 +47,9 @@
     }
     busy = true;
     try {
-      if (refuel) await api.put(`/api/refuelings/${refuel.id}`, input);
-      else await api.post(`/api/cars/${car.id}/refuelings`, input);
+      if (pending) await offline.update(pending, input);
+      else if (refuel) await api.put(`/api/refuelings/${refuel.id}`, input);
+      else await create(input);
       open = false;
       onsaved();
     } catch (e) {
@@ -52,8 +59,20 @@
     }
   }
 
+  async function create(input) {
+    try {
+      await api.post(`/api/cars/${car.id}/refuelings`, { ...input, key });
+    } catch (e) {
+      if (!unreachable(e.status)) throw e;
+      try {
+        await offline.add({ key, carId: car.id, car: `${car.manufacturer} ${car.model}`, odoUnit: unit, input });
+      } catch {
+        throw e; // ohne Speicher bleibt die Eingabe im Dialog
+      }
+    }
+  }
+
   async function remove() {
-    if (!confirm('Diese Tankung wirklich löschen?')) return;
     busy = true;
     try {
       await api.del(`/api/refuelings/${refuel.id}`);
@@ -67,7 +86,7 @@
   }
 </script>
 
-<Dialog {open} title={refuel ? 'Tankung bearbeiten' : 'Neue Tankung'} onsubmit={save} {onclose}>
+<Dialog {open} title={pending ? 'Wartende Tankung' : refuel ? 'Tankung bearbeiten' : 'Neue Tankung'} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">
     {car.manufacturer} {car.model}{#if !refuel && last}{' · zuletzt '}{num(unit === 'mi' ? last.mileageKm / MI : last.mileageKm, 0)} {unit === 'mi' ? 'mi' : 'km'} am {last.date.slice(8)}.{last.date.slice(5, 7)}.{last.date.slice(0, 4)}{/if}
   </p>

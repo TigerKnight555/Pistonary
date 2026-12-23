@@ -1,0 +1,106 @@
+<script>
+  import { onMount } from 'svelte';
+  import { api } from '../../lib/api.js';
+  import { reminderForm, validateReminder } from '../../lib/reminders.js';
+  import { fdate } from '../../lib/format.js';
+
+  let state = $state(null);
+  let f = $state(null);
+  let preview = $state(null);
+  let error = $state('');
+  let done = $state('');
+  let busy = $state(false);
+
+  function show(s) {
+    state = s;
+    f = reminderForm(s);
+  }
+
+  async function run(work) {
+    if (busy) return;
+    busy = true;
+    error = done = '';
+    try {
+      await work();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  onMount(() => run(async () => show(await api.get('/api/reminders'))));
+
+  function save(e) {
+    e.preventDefault();
+    error = validateReminder(f, state.configured);
+    if (error) return;
+    run(async () => {
+      show(await api.put('/api/reminders', f));
+      preview = null;
+      done = 'Gespeichert.';
+    });
+  }
+  const test = () => run(async () => {
+    show(await api.post('/api/reminders/test'));
+    done = 'Testnachricht gesendet.';
+  });
+  const look = () => run(async () => {
+    preview = (await api.get('/api/reminders/preview')).messages;
+  });
+  const remove = () => {
+    if (!confirm('Die Webhook-Adresse entfernen und keine Erinnerungen mehr senden?')) return;
+    run(async () => {
+      await api.del('/api/reminders');
+      preview = null;
+      show(await api.get('/api/reminders'));
+    });
+  };
+</script>
+
+<section class="card">
+  <header><h2>Discord-Erinnerungen</h2></header>
+  <p class="small muted">Pistonary meldet jede Fälligkeit einmal bei „bald fällig“ und einmal bei „überfällig“. Die Webhook-Adresse erstellst du in Discord unter Kanal bearbeiten, Integrationen, Webhooks.</p>
+  {#if f}
+    {#if state.error}<div class="errline" role="alert">Abgeschaltet: {state.error}</div>{/if}
+    {#if state.warning}<div class="warnline">Letzter Versuch: {state.warning}</div>{/if}
+    <form novalidate onsubmit={save}>
+      <label class="f">
+        <span>Webhook-Adresse</span>
+        <input type="password" autocomplete="off" spellcheck="false" bind:value={f.webhookUrl}
+          placeholder={state.configured ? `eingerichtet (…${state.hint}), leer lassen zum Behalten` : 'https://discord.com/api/webhooks/…'}>
+      </label>
+      <label class="check"><input type="checkbox" bind:checked={f.maint}>Fällige Wartungen und HU</label>
+      <label class="check"><input type="checkbox" bind:checked={f.todos}>Vormerkungen mit Termin</label>
+      <label class="check"><input type="checkbox" bind:checked={f.tires}>Reifen (Alter, Profil)</label>
+      <label class="f" style="max-width:260px"><span>Uhrzeit (Zeitzone des Servers: {state.timezone})</span><input type="time" bind:value={f.time}></label>
+      <div class="row">
+        <button type="submit" class="btn primary" disabled={busy}>Speichern</button>
+        {#if state.configured}
+          <button type="button" class="btn" onclick={test} disabled={busy}>Testnachricht senden</button>
+          <button type="button" class="btn" onclick={look} disabled={busy}>Vorschau</button>
+          <button type="button" class="btn danger" onclick={remove} disabled={busy}>Entfernen</button>
+        {/if}
+      </div>
+    </form>
+    {#if state.lastSentAt}<p class="small muted">Zuletzt gesendet am {fdate(state.lastSentAt.slice(0, 10))}.</p>{/if}
+    {#if preview}
+      <div class="label" style="margin-top:10px">Vorschau der nächsten Nachricht</div>
+      {#each preview as text}
+        <pre>{text}</pre>
+      {:else}
+        <p class="small muted">Nichts Neues zu melden.</p>
+      {/each}
+    {/if}
+  {/if}
+  <div class="small muted" role="status">{done}</div>
+  <div class="errline" role="alert">{error}</div>
+</section>
+
+<style>
+  form { display: flex; flex-direction: column; gap: 10px; }
+  pre {
+    white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px; font-size: .85rem; margin: 6px 0;
+  }
+</style>

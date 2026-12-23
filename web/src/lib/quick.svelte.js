@@ -8,6 +8,10 @@ export const quick = {
   get version() { return version; },
   open(r) { request = r; },
   close() { request = null; },
+  // Daten neu laden, ohne einen offenen Dialog zu schließen.
+  refresh() {
+    version++;
+  },
   saved() {
     request = null;
     version++;

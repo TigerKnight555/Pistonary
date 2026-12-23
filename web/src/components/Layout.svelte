@@ -2,6 +2,8 @@
   import { route, go } from '../lib/router.svelte.js';
   import { ICON, LOGO } from '../lib/icons.js';
   import QuickHost from './QuickHost.svelte';
+  import OfflineBar from './OfflineBar.svelte';
+  import UndoToast from './UndoToast.svelte';
 
   let { user, onLogout, children } = $props();
 
@@ -34,6 +36,7 @@
       <button class="btn ghost small" style="padding:4px 0;min-height:0" onclick={onLogout}>Abmelden</button>
     </div>
   </nav>
-  <main class="main"><div class="wrap">{@render children()}</div></main>
+  <main class="main"><div class="wrap"><OfflineBar />{@render children()}</div></main>
   <QuickHost />
+  <UndoToast />
 </div>
