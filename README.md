@@ -222,7 +222,8 @@ Kommt kein Admin mehr hinein, setzt man das Passwort auf der Kommandozeile. Der 
 docker compose exec pistonary pistonary reset-password du@example.org
 ```
 
-Der Befehl fragt das neue Passwort ab (die Eingabe ist sichtbar) und nimmt es nie als Argument. Er beendet
+Der Befehl fragt das neue Passwort ab (am Terminal unsichtbar; sonst weist er darauf hin, dass die Eingabe sichtbar
+ist) und nimmt es nie als Argument. Er beendet
 alle Sitzungen des Kontos; bei der nächsten Anmeldung muss das Passwort geändert werden. Eine laufende
 Sperre nach Fehlversuchen endet nach 15 Minuten oder mit einem Neustart des Servers.
 
@@ -291,20 +292,28 @@ Release-Tags dürfen nie verschoben oder neu erstellt werden.
 **Discord:** In Discord unter Kanal bearbeiten → Integrationen → Webhooks eine Adresse erzeugen und unter
 „Einstellungen“ eintragen. Gemeldet werden fällige Wartungen samt HU, Vormerkungen mit Termin und
 Reifenwarnungen, je Eintrag einmal bei „bald fällig“ und einmal bei „überfällig“. Nach dem Einrichten kommt eine
-Übersicht. Geprüft wird täglich zur gewählten Uhrzeit in der Zeitzone des Servers (im Docker-Betrieb meist
-UTC); war der Server aus, wird einmal nachgeholt. Kennt Discord den Webhook nicht mehr, schaltet sich die
+Übersicht. Geprüft wird täglich zur gewählten Uhrzeit in der Zeitzone des Servers (das Docker-Image setzt
+`TZ=Europe/Berlin`); war der Server aus, wird einmal nachgeholt. Kennt Discord den Webhook nicht mehr, schaltet sich die
 Erinnerung mit einer Meldung ab. Die Adresse ist ein Geheimnis: Sie wird nie wieder angezeigt, steht nicht im
 Export, aber in der Datenbank und damit auch in den Sicherungen.
 
 **Kalender-Abo:** „Adresse erzeugen“ liefert `…/kalender/<Token>.ics` für Kalender-Apps. Jeder mit der Adresse
 kann den Kalender lesen (Wartungen, HU, Vormerkungen; keine Preise, FIN oder Kennzeichen). Sie wird nur
-einmal angezeigt; neu erzeugen oder abschalten macht die alte ungültig. Ein Kalender-Dienst im Internet
+einmal angezeigt; neu erzeugen oder abschalten macht die alte ungültig. Auch ein neues
+Passwort (geändert oder zurückgesetzt) schaltet die Adresse ab. Ein Kalender-Dienst im Internet
 erreicht nur eine von außen erreichbare Adresse.
 
 **Handy und offline:** Über „Zum Startbildschirm hinzufügen“ startet Pistonary wie eine App. Offline
 funktioniert nur über HTTPS oder `localhost` (Browser-Vorgabe): Dann sind die zuletzt gesehenen Daten lesbar
 und neue Tankungen werden gespeichert und später übertragen. Beim Abmelden werden die gespeicherten Daten
-gelöscht, wartende Tankungen bleiben bis zur nächsten Anmeldung auf dem Gerät.
+gelöscht, wartende Tankungen bleiben bis zur nächsten Anmeldung auf dem Gerät. Wird ohne Verbindung abgemeldet, holt die
+Oberfläche die Abmeldung beim Server nach, sobald er erreichbar ist.
+
+**Einbetten:** Pistonary lässt sich nicht mehr in fremde Seiten (iframe, z. B. Home-Server-Dashboards)
+einbetten (`frame-ancestors 'none'`).
+
+**Zurück auf v2.7.0:** Vorher auf jedem Gerät die wartenden Tankungen übertragen. Die ältere Oberfläche kennt
+die Warteschlange nicht.
 
 **Rückgängig:** Nach dem Löschen eines Eintrags bietet eine Meldung etwa 7 Sekunden „Rückgängig“ an.
 Fahrzeuge, Benutzer und Sicherungen fragen weiterhin vorher.
