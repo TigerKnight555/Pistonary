@@ -34,6 +34,7 @@ type Report struct {
 	ImagesImported, ImagesSkipped                        int // Fahrzeugbilder
 	EventsImported, EventsSkipped                        int
 	ExpensesImported, ExpensesSkipped                    int // v1: investments
+	CarInfoImported                                      int // FIN/Farbe ergänzt
 	Warnings                                             []string
 }
 
@@ -105,6 +106,9 @@ func Run(ctx context.Context, dst *sql.DB, files uploads.Dir, srcPath string, dr
 		return rep, err
 	}
 	if err := importCars(ctx, tx, carRows, &rep); err != nil {
+		return rep, err
+	}
+	if err := importCarInfo(ctx, tx, carRows, &rep); err != nil {
 		return rep, err
 	}
 	if err := importRefuelings(ctx, tx, carRows, refRows, &rep); err != nil {
@@ -182,13 +186,14 @@ type v1Car struct {
 	manufacturer, model, transmission, plate, fuel, notes sql.NullString
 	powerUnit, mileageUnit                                sql.NullString
 	imageLen                                              sql.NullInt64
+	additionalInfo                                        any // JSON, beliebig kaputt
 	// Zahlenspalten als float: SQLite speichert auch in INTEGER-Spalten Brüche.
 	year, power, engineSize, mileage, tax, insurance sql.NullFloat64
 }
 
 func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
 	rows, err := src.QueryContext(ctx, `SELECT id, userId, manufacturer, model, transmission, licensePlate, fuel,
-		LENGTH(TRIM(image)), notes, powerUnit, mileageUnit, year, power, engineSize, mileage, taxCosts, insuranceCosts
+		LENGTH(TRIM(image)), additionalInfo, notes, powerUnit, mileageUnit, year, power, engineSize, mileage, taxCosts, insuranceCosts
 		FROM car ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -198,7 +203,7 @@ func readCars(ctx context.Context, src *sql.DB) ([]v1Car, error) {
 	for rows.Next() {
 		var c v1Car
 		if err := rows.Scan(&c.id, &c.userID, &c.manufacturer, &c.model, &c.transmission, &c.plate, &c.fuel,
-			&c.imageLen, &c.notes, &c.powerUnit, &c.mileageUnit, &c.year, &c.power, &c.engineSize, &c.mileage,
+			&c.imageLen, &c.additionalInfo, &c.notes, &c.powerUnit, &c.mileageUnit, &c.year, &c.power, &c.engineSize, &c.mileage,
 			&c.tax, &c.insurance); err != nil {
 			return nil, err
 		}
