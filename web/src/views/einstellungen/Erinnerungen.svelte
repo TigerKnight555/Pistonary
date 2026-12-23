@@ -3,6 +3,7 @@
   import { api } from '../../lib/api.js';
   import { reminderForm, validateReminder } from '../../lib/reminders.js';
   import { fdate } from '../../lib/format.js';
+  import { session } from '../../lib/session.svelte.js';
 
   let state = $state(null);
   let f = $state(null);
@@ -73,6 +74,9 @@
       <label class="check"><input type="checkbox" bind:checked={f.maint}>Fällige Wartungen und HU</label>
       <label class="check"><input type="checkbox" bind:checked={f.todos}>Vormerkungen mit Termin</label>
       <label class="check"><input type="checkbox" bind:checked={f.tires}>Reifen (Alter, Profil)</label>
+      {#if session.user?.isAdmin}
+        <label class="check"><input type="checkbox" bind:checked={f.backup}>Fehlgeschlagene Sicherungen (Server und zweites Ziel)</label>
+      {/if}
       <label class="f" style="max-width:260px"><span>Uhrzeit (Zeitzone des Servers: {state.timezone})</span><input type="time" bind:value={f.time}></label>
       <div class="row">
         <button type="submit" class="btn primary" disabled={busy}>Speichern</button>

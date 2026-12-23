@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/due"
 )
 
@@ -30,15 +31,21 @@ type config struct {
 	LastRunDay, RetryAt string
 	Attempts            int
 	LastSentAt          string
+
+	// Meldungen zur Sicherung (alert.go)
+	Admin, Backup                               bool
+	BackupAlert, BackupAlertDay, BackupCheckDay string
 }
 
 const columns = `user_id, webhook_url, notify_maint, notify_todos, notify_tires, send_time, error, warning,
-	primed, rebaseline, last_run_day, retry_at, attempts, last_sent_at`
+	primed, rebaseline, last_run_day, retry_at, attempts, last_sent_at,
+	COALESCE((SELECT is_admin FROM users WHERE users.id = user_id), 0), notify_backup, backup_alert, backup_alert_day, backup_check_day`
 
 func scan(r interface{ Scan(...any) error }) (config, error) {
 	var c config
 	err := r.Scan(&c.UserID, &c.Webhook, &c.Maint, &c.Todos, &c.Tires, &c.Time, &c.Error, &c.Warning,
-		&c.Primed, &c.Rebaseline, &c.LastRunDay, &c.RetryAt, &c.Attempts, &c.LastSentAt)
+		&c.Primed, &c.Rebaseline, &c.LastRunDay, &c.RetryAt, &c.Attempts, &c.LastSentAt,
+		&c.Admin, &c.Backup, &c.BackupAlert, &c.BackupAlertDay, &c.BackupCheckDay)
 	return c, err
 }
 
@@ -56,6 +63,10 @@ type Service struct {
 	now      func() time.Time
 	location *time.Location
 	tests    limiter
+	alerts   alertGuard
+
+	// Backup liefert den Stand der Sicherung; nil = keine Meldungen dazu.
+	Backup func(context.Context) (backup.Health, error)
 }
 
 func New(db *sql.DB, o Options) *Service {
@@ -66,7 +77,7 @@ func New(db *sql.DB, o Options) *Service {
 		o.Location = time.Local
 	}
 	return &Service{db: db, source: due.New(db), sender: sender{base: o.Base, sleep: wait},
-		now: o.Now, location: o.Location}
+		now: o.Now, location: o.Location, alerts: alertGuard{}}
 }
 
 // Run prüft jede Minute, ob jemand an der Reihe ist, bis ctx endet. Die
@@ -94,6 +105,9 @@ func (s *Service) Tick(ctx context.Context) {
 		}
 		if err := s.process(ctx, c); err != nil {
 			log.Printf("Erinnerungen für Benutzer %d: %v", c.UserID, err)
+		}
+		if err := s.alert(ctx, c); err != nil {
+			log.Printf("Meldung zur Sicherung für Benutzer %d: %v", c.UserID, err)
 		}
 	}
 }
@@ -249,7 +263,8 @@ func (s *Service) process(ctx context.Context, c config) error {
 				return err
 			}
 		}
-		return s.update(ctx, c, `rebaseline = 0`)
+		// Der Meldestand zur Sicherung stammt aus der alten Datenbank.
+		return s.update(ctx, c, `rebaseline = 0, backup_alert = '', backup_alert_day = '', backup_check_day = ''`)
 	}
 	if !isDue(c, now) {
 		return nil
@@ -314,7 +329,7 @@ func (s *Service) failed(ctx context.Context, c config, now time.Time, cause err
 func (s *Service) load(ctx context.Context, userID int64) (config, bool, error) {
 	c, err := scan(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM discord_reminders WHERE user_id = ?`, userID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return config{UserID: userID, Maint: true, Todos: true, Tires: true, Time: "08:00"}, false, nil
+		return config{UserID: userID, Maint: true, Todos: true, Tires: true, Backup: true, Time: "08:00"}, false, nil
 	}
 	return c, err == nil, err
 }

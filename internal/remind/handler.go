@@ -50,6 +50,7 @@ type view struct {
 	Maint      bool   `json:"maint"`
 	Todos      bool   `json:"todos"`
 	Tires      bool   `json:"tires"`
+	Backup     bool   `json:"backup"` // wirkt nur bei Administratoren
 	Time       string `json:"time"`
 	Error      string `json:"error"`
 	Warning    string `json:"warning"`
@@ -62,7 +63,7 @@ func (s *Service) view(c config, found bool) view {
 	if n := s.location.String(); n != "Local" {
 		name = n
 	}
-	v := view{Configured: found, Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Time: c.Time,
+	v := view{Configured: found, Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Backup: c.Backup, Time: c.Time,
 		Error: c.Error, Warning: c.Warning, LastSentAt: c.LastSentAt, Timezone: name}
 	if len(c.Webhook) > 4 {
 		v.Hint = c.Webhook[len(c.Webhook)-4:]
@@ -104,6 +105,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 		Maint      bool   `json:"maint"`
 		Todos      bool   `json:"todos"`
 		Tires      bool   `json:"tires"`
+		Backup     *bool  `json:"backup"` // fehlt = behalten
 		Time       string `json:"time"`
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
@@ -126,6 +128,10 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	if webhook == "" {
 		return errNotConfigured
 	}
+	notifyBackup := old.Backup
+	if in.Backup != nil {
+		notifyBackup = *in.Backup
+	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		return err
@@ -133,10 +139,11 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	defer tx.Rollback()
 	replaced := found && webhook != old.Webhook
 	if _, err := tx.ExecContext(r.Context(), `INSERT INTO discord_reminders(user_id, webhook_url, notify_maint,
-		notify_todos, notify_tires, send_time) VALUES(?, ?, ?, ?, ?, ?)
+		notify_todos, notify_tires, send_time, notify_backup) VALUES(?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET webhook_url = excluded.webhook_url, notify_maint = excluded.notify_maint,
-		notify_todos = excluded.notify_todos, notify_tires = excluded.notify_tires, send_time = excluded.send_time`,
-		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time); err != nil {
+		notify_todos = excluded.notify_todos, notify_tires = excluded.notify_tires, send_time = excluded.send_time,
+		notify_backup = excluded.notify_backup`,
+		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time, notifyBackup); err != nil {
 		return err
 	}
 	// Eine eingetragene Adresse hebt eine Abschaltung auf.
@@ -149,7 +156,8 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	// Eine neue Adresse beginnt von vorn, samt Übersicht.
 	if replaced {
 		for _, q := range []string{
-			`UPDATE discord_reminders SET error = '', warning = '', primed = 0, retry_at = '', attempts = 0, last_run_day = '' WHERE user_id = ?`,
+			`UPDATE discord_reminders SET error = '', warning = '', primed = 0, retry_at = '', attempts = 0, last_run_day = '',
+				backup_alert = '', backup_alert_day = '', backup_check_day = '' WHERE user_id = ?`,
 			`DELETE FROM discord_sent WHERE user_id = ?`,
 		} {
 			if _, err := tx.ExecContext(r.Context(), q, userID); err != nil {
