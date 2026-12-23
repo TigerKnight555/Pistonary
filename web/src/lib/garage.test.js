@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { carTab, carTabPath, tireForm, toTireInput, openSuggestions, valueSummary, chartPoints, suggestedTireSet, replacedSet } from './garage.js';
+import { carTab, carTabPath, tireForm, toTireInput, openSuggestions, valueSummary, chartPoints, suggestedTireSet, replacedSet, leaveCarText } from './garage.js';
 import { serialQueue } from './queue.js';
 import { visitForm, toVisitInput, effectiveTireSet } from './maint.js';
 
@@ -93,4 +93,16 @@ test('Warteschlange: nacheinander, Ruhemeldung erst am Ende, Fehler blockieren n
   await b;
   assert.deepEqual(log, ['a', 'b', 'idle']);
   assert.equal(queue.busy, false);
+});
+
+test('Rückfrage beim Verlassen nur mit ungespeicherten Änderungen', () => {
+  const details = { details: true };
+  assert.equal(leaveCarText('3', '/garage', {}), '');
+  assert.match(leaveCarText('3', '/garage', details), /unter „Details“ verwerfen/);
+  assert.match(leaveCarText('3', null, { details: true, fin: true }), /„Details“ und „Fahrzeugdaten \(FIN\)“/);
+  // Tabs desselben Fahrzeugs ja, anderes Fahrzeug mit gleichem Anfang nein.
+  assert.equal(leaveCarText('3', '/cars/3/reifen', details), '');
+  assert.equal(leaveCarText('3', '/cars/3', details), '');
+  assert.notEqual(leaveCarText('3', '/cars/31', details), '');
+  assert.notEqual(leaveCarText('new', '/cars/3', details), '');
 });

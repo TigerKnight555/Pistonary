@@ -23,8 +23,6 @@
   let busy = $state(false);
   let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
   let saved = $state(untrack(() => (id === 'new' ? JSON.stringify(f) : '')));
-  const dirty = $derived(loaded && JSON.stringify(f) !== saved);
-  $effect(() => ondirty?.(dirty));
 
   // Beim Bearbeiten wird ein Bild sofort gespeichert. Beim Anlegen wartet es
   // in pending, bis das Fahrzeug existiert.
@@ -33,6 +31,8 @@
   let imageBusy = $state(false);
   let imageError = $state('');
   let createdId = null; // angelegt, aber der Bild-Upload schlug fehl
+  const dirty = $derived(loaded && (JSON.stringify(f) !== saved || !!pending));
+  $effect(() => ondirty?.(dirty));
   const preview = $derived(pending?.url ?? carImageUrl({ id, imageVersion }));
 
   let destroyed = false; // nach dem Verlassen keine Objekt-URL mehr anlegen
@@ -118,7 +118,7 @@
       const input = toInput(f, car);
       if (isNew) await saveNewCar(api, { id: createdId, input, image: pending?.blob });
       else await api.put(`/api/cars/${id}`, input);
-      go('/garage');
+      go('/garage', { force: true });
     } catch (err) {
       createdId = err.carId ?? createdId;
       error = err.message;
@@ -132,7 +132,7 @@
       // Frisch: die Zahl der Mitbenutzer kann sich geändert haben.
       if (prompt(deleteCarText(await api.get(`/api/cars/${id}`))) !== 'LÖSCHEN') return;
       await api.del(`/api/cars/${id}`);
-      go('/garage');
+      go('/garage', { force: true });
     } catch (err) {
       error = err.message;
     }
