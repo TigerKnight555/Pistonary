@@ -139,10 +139,17 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time); err != nil {
 		return err
 	}
+	// Eine eingetragene Adresse hebt eine Abschaltung auf.
+	if strings.TrimSpace(in.WebhookURL) != "" {
+		if _, err := tx.ExecContext(r.Context(),
+			`UPDATE discord_reminders SET error = '', warning = '' WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+	}
 	// Eine neue Adresse beginnt von vorn, samt Übersicht.
 	if replaced {
 		for _, q := range []string{
-			`UPDATE discord_reminders SET error = '', warning = '', primed = 0, retry_at = '', attempts = 0 WHERE user_id = ?`,
+			`UPDATE discord_reminders SET error = '', warning = '', primed = 0, retry_at = '', attempts = 0, last_run_day = '' WHERE user_id = ?`,
 			`DELETE FROM discord_sent WHERE user_id = ?`,
 		} {
 			if _, err := tx.ExecContext(r.Context(), q, userID); err != nil {

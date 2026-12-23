@@ -209,12 +209,21 @@ func (s *Store) replacePassword(ctx context.Context, userID int64, old, hash, ke
 	if err := endSessions(ctx, tx, userID, keep); err != nil {
 		return err
 	}
+	if err := revokeFeed(ctx, tx, userID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 // endSessions beendet die Sitzungen des Benutzers; keep ("" = keine) bleibt.
 func endSessions(ctx context.Context, q prefs.Queryer, userID int64, keep string) error {
 	_, err := q.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, userID, hashToken(keep))
+	return err
+}
+
+// revokeFeed macht mit einem neuen Passwort auch die Kalender-Adresse ungültig.
+func revokeFeed(ctx context.Context, q prefs.Queryer, userID int64) error {
+	_, err := q.ExecContext(ctx, `DELETE FROM calendar_feeds WHERE user_id = ?`, userID)
 	return err
 }
 

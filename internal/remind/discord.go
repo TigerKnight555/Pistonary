@@ -55,6 +55,7 @@ var (
 	errGone     = errors.New("Discord kennt den Webhook nicht (mehr). Bitte eine neue Adresse eintragen.")
 	errNetwork  = errors.New("Discord ist nicht erreichbar.")
 	errRejected = errors.New("Discord hat die Nachricht abgelehnt.")
+	errDenied   = errors.New("Discord verweigert die Nachricht gerade.")
 )
 
 type rateLimited struct{ after time.Duration }
@@ -120,9 +121,10 @@ func (s *sender) post(ctx context.Context, webhook, content string) error {
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
 		return nil
-	case res.StatusCode == http.StatusUnauthorized, res.StatusCode == http.StatusForbidden,
-		res.StatusCode == http.StatusNotFound:
+	case res.StatusCode == http.StatusUnauthorized, res.StatusCode == http.StatusNotFound:
 		return errGone
+	case res.StatusCode == http.StatusForbidden:
+		return errDenied // kann vorübergehen: später erneut
 	case res.StatusCode == http.StatusTooManyRequests:
 		return rateLimited{retryAfter(res.Header.Get("Retry-After"), answer)}
 	case res.StatusCode >= 500:

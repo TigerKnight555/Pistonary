@@ -142,14 +142,35 @@ func isDue(c config, now time.Time) bool {
 	return c.LastRunDay != "" && c.LastRunDay < time.Date(y, m, d-1, 12, 0, 0, 0, now.Location()).Format(time.DateOnly)
 }
 
-// pending sind die gewünschten Einträge, die noch nicht gemeldet wurden.
-func (s *Service) pending(ctx context.Context, c config, today string) ([]due.Entry, error) {
-	entries, err := s.source.Collect(ctx, c.UserID, today)
-	if err != nil {
-		return nil, err
+// prune vergisst Gemeldetes, das nicht mehr ansteht: wird es wieder fällig, kommt
+// erneut eine Nachricht.
+func (s *Service) prune(ctx context.Context, c config, entries []due.Entry) error {
+	open := map[[2]string]bool{}
+	for _, e := range entries {
+		if e.Stage != due.StageNone {
+			open[[2]string{e.Key, e.Cycle}] = true
+		}
 	}
+	sent, err := s.sent(ctx, c.UserID)
+	if err != nil {
+		return err
+	}
+	for k := range sent {
+		if open[k] {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM discord_sent WHERE user_id = ? AND item_key = ? AND cycle = ?`,
+			c.UserID, k[0], k[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sent liefert die schon gemeldete Stufe je Eintrag und Zyklus.
+func (s *Service) sent(ctx context.Context, userID int64) (map[[2]string]int, error) {
 	sent := map[[2]string]int{}
-	rows, err := s.db.QueryContext(ctx, `SELECT item_key, cycle, stage FROM discord_sent WHERE user_id = ?`, c.UserID)
+	rows, err := s.db.QueryContext(ctx, `SELECT item_key, cycle, stage FROM discord_sent WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +183,23 @@ func (s *Service) pending(ctx context.Context, c config, today string) ([]due.En
 		}
 		sent[[2]string{key, cycle}] = stage
 	}
+	return sent, rows.Err()
+}
+
+// pending sind die gewünschten Einträge, die noch nicht gemeldet wurden.
+func (s *Service) pending(ctx context.Context, c config, today string) ([]due.Entry, error) {
+	entries, err := s.source.Collect(ctx, c.UserID, today)
+	if err != nil {
+		return nil, err
+	}
+	return s.unsent(ctx, c, entries)
+}
+
+func (s *Service) unsent(ctx context.Context, c config, entries []due.Entry) ([]due.Entry, error) {
+	sent, err := s.sent(ctx, c.UserID)
+	if err != nil {
+		return nil, err
+	}
 	wanted := map[string]bool{due.CategoryMaint: c.Maint, due.CategoryTodo: c.Todos, due.CategoryTire: c.Tires}
 	var out []due.Entry
 	for _, e := range entries {
@@ -169,7 +207,7 @@ func (s *Service) pending(ctx context.Context, c config, today string) ([]due.En
 			out = append(out, e)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // mark merkt sich die Einträge; unchanged bleibt wahr, solange derselbe Webhook
@@ -216,15 +254,30 @@ func (s *Service) process(ctx context.Context, c config) error {
 	if !isDue(c, now) {
 		return nil
 	}
-	entries, err := s.pending(ctx, c, today)
+	all, err := s.source.Collect(ctx, c.UserID, today)
+	if err != nil {
+		return err
+	}
+	if err := s.prune(ctx, c, all); err != nil {
+		return err
+	}
+	entries, err := s.unsent(ctx, c, all)
 	if err != nil {
 		return err
 	}
 	messages := build(entries, !c.Primed)
+	// Erst vermerken, dann senden: lässt sich nichts schreiben, geht nichts
+	// hinaus, sonst käme dieselbe Nachricht jede Minute erneut.
+	if len(messages) > 0 {
+		if err := s.update(ctx, c, `last_run_day = ?`, today); err != nil {
+			return err
+		}
+	}
 	for _, m := range messages {
 		if err := s.sender.send(ctx, c.Webhook, m.text); err != nil {
 			if ctx.Err() != nil {
-				return nil // der Server beendet sich
+				// Der Server beendet sich: nach dem Start noch einmal.
+				return s.update(context.WithoutCancel(ctx), c, `last_run_day = ?`, c.LastRunDay)
 			}
 			return s.failed(ctx, c, now, err)
 		}
@@ -254,8 +307,8 @@ func (s *Service) failed(ctx context.Context, c config, now time.Time, cause err
 	if errors.As(cause, &rl) {
 		delay = max(rl.after, poll)
 	}
-	return s.update(ctx, c, `retry_at = ?, attempts = ?, warning = ?`,
-		now.Add(delay).UTC().Format(time.RFC3339), attempts, cause.Error())
+	return s.update(ctx, c, `last_run_day = ?, retry_at = ?, attempts = ?, warning = ?`,
+		c.LastRunDay, now.Add(delay).UTC().Format(time.RFC3339), attempts, cause.Error())
 }
 
 func (s *Service) load(ctx context.Context, userID int64) (config, bool, error) {

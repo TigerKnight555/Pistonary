@@ -95,6 +95,11 @@ func (s *Source) Collect(ctx context.Context, userID int64, today string) ([]Ent
 			if t.Last != nil {
 				e.Cycle = "v" + strconv.FormatInt(t.Last.VisitID, 10) + ":" + t.Last.Date
 			}
+			// Ein verschobener Termin ist ein neuer Zyklus. Ohne Eintrag und
+			// Kaufdatum wandert er täglich mit und zählt nicht.
+			if t.DueDate != nil && (t.Last != nil || c.PurchaseDate != nil && *c.PurchaseDate != "") {
+				e.Cycle += "|" + *t.DueDate
+			}
 			switch t.Status.Status {
 			case maint.StatusSoon:
 				e.Stage = StageSoon

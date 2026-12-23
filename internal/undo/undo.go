@@ -27,6 +27,7 @@ import (
 const (
 	// TTL ist großzügiger als die Anzeige der Meldung (rund 7 Sekunden).
 	TTL        = time.Minute
+	restoreMax = 10 * time.Second
 	maxPerUser = 50
 	header     = "X-Undo-Token"
 )
@@ -82,10 +83,17 @@ func (r row) get(col string) any {
 	return nil
 }
 
+// ref ist ein Werkstattposten, der auf das Gelöschte zeigte. IDs werden neu
+// vergeben, darum gehören Termin und Art dazu.
+type ref struct {
+	id, visitID, typeID int64
+	visitCreated        string
+}
+
 type item struct {
 	row      row
 	children map[link][]row
-	refs     map[link][]int64
+	refs     map[link][]ref
 }
 
 type snapshot struct {
@@ -109,10 +117,20 @@ type Store struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
+	done    map[string]restored
+
+	restoring sync.Mutex // eine Wiederholung wartet auf den laufenden Versuch
+}
+
+// restored merkt sich Eingelöstes: ging die Antwort verloren, ist die
+// Wiederholung ebenfalls ein Erfolg.
+type restored struct {
+	userID int64
+	until  time.Time
 }
 
 func NewStore(db *sql.DB, files uploads.Dir) *Store {
-	return &Store{db: db, files: files, entries: map[string]*entry{}}
+	return &Store{db: db, files: files, entries: map[string]*entry{}, done: map[string]restored{}}
 }
 
 func (s *Store) rows(ctx context.Context, query string, args ...any) ([]row, error) {
@@ -167,20 +185,25 @@ func (s *Store) capture(ctx context.Context, path string) (*snapshot, error) {
 		return nil, err
 	}
 	for _, p := range parents {
-		it := item{row: p, children: map[link][]row{}, refs: map[link][]int64{}}
+		it := item{row: p, children: map[link][]row{}, refs: map[link][]ref{}}
 		for _, c := range k.children {
 			if it.children[c], err = s.rows(ctx, `SELECT * FROM `+c.table+` WHERE `+c.column+` = ? ORDER BY id`, p.get("id")); err != nil {
 				return nil, err
 			}
 		}
-		for _, ref := range k.refs {
-			found, err := s.rows(ctx, `SELECT id FROM `+ref.table+` WHERE `+ref.column+` = ?`, p.get("id"))
+		for _, l := range k.refs {
+			found, err := s.rows(ctx, `SELECT r.id, r.visit_id, r.type_id, v.created_at FROM `+l.table+` r
+				JOIN visits v ON v.id = r.visit_id WHERE r.`+l.column+` = ?`, p.get("id"))
 			if err != nil {
 				return nil, err
 			}
 			for _, f := range found {
-				id, _ := f.vals[0].(int64)
-				it.refs[ref] = append(it.refs[ref], id)
+				var x ref
+				x.id, _ = f.vals[0].(int64)
+				x.visitID, _ = f.vals[1].(int64)
+				x.typeID, _ = f.vals[2].(int64)
+				x.visitCreated, _ = f.vals[3].(string)
+				it.refs[l] = append(it.refs[l], x)
 			}
 		}
 		snap.items = append(snap.items, it)
@@ -224,7 +247,7 @@ func (s *Store) Flush() {
 	}
 }
 
-func (s *Store) take(token string, userID int64) *snapshot {
+func (s *Store) take(token string, userID int64) *entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[token]
@@ -233,7 +256,32 @@ func (s *Store) take(token string, userID int64) *snapshot {
 	}
 	e.timer.Stop()
 	delete(s.entries, token)
-	return e.snap
+	return e
+}
+
+// putBack legt einen gescheiterten Versuch mit der restlichen Frist zurück.
+func (s *Store) putBack(token string, e *entry) {
+	left := TTL - time.Since(e.at)
+	if left <= 0 {
+		s.drop(e.snap)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.timer = time.AfterFunc(left, func() { s.expire(token) })
+	s.entries[token] = e
+}
+
+func (s *Store) redeemed(token string, userID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for t, r := range s.done {
+		if now.After(r.until) {
+			delete(s.done, t)
+		}
+	}
+	return s.done[token].userID == userID
 }
 
 func (s *Store) expire(token string) {
@@ -264,10 +312,65 @@ func (s *Store) drop(snap *snapshot) {
 	s.files.Remove(names...)
 }
 
+var errMissing = apperr.ConflictError{Msg: "Ein zugehöriger Eintrag wurde inzwischen gelöscht."}
+
+// dropMissing leert Verweise, deren Ziel inzwischen gelöscht wurde. Fehlt ein
+// Pflichtverweis, geht die Zeile nicht zurück.
+func dropMissing(ctx context.Context, tx *sql.Tx, table string, r row, override map[string]any) error {
+	type fk struct {
+		column, parent, key string
+		notNull             bool
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT f."from", f."table", COALESCE(f."to", 'id'), c."notnull"
+		FROM pragma_foreign_key_list(?) f JOIN pragma_table_info(?) c ON c.name = f."from"`, table, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var fks []fk
+	for rows.Next() {
+		var f fk
+		if err := rows.Scan(&f.column, &f.parent, &f.key, &f.notNull); err != nil {
+			return err
+		}
+		fks = append(fks, f)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, f := range fks {
+		v, ok := override[f.column]
+		if !ok {
+			v = r.get(f.column)
+		}
+		if v == nil {
+			continue
+		}
+		var found bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+f.parent+` WHERE `+f.key+` = ?)`, v).Scan(&found); err != nil {
+			return err
+		}
+		switch {
+		case found:
+		case f.notNull:
+			return errMissing
+		default:
+			override[f.column] = nil
+		}
+	}
+	return nil
+}
+
 // insert legt eine Zeile wieder an, mit ihrer alten ID, sofern diese frei ist.
 func insert(ctx context.Context, tx *sql.Tx, table string, r row, override map[string]any) (int64, error) {
 	var taken bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+table+` WHERE id = ?)`, r.get("id")).Scan(&taken); err != nil {
+		return 0, err
+	}
+	if override == nil {
+		override = map[string]any{}
+	}
+	if err := dropMissing(ctx, tx, table, r, override); err != nil {
 		return 0, err
 	}
 	var cols []string
@@ -290,15 +393,35 @@ func insert(ctx context.Context, tx *sql.Tx, table string, r row, override map[s
 	return res.LastInsertId()
 }
 
-// Restore legt das Gelöschte wieder an. Jeder Schlüssel gilt nur einmal.
+// Restore legt das Gelöschte wieder an. Der Eintrag bleibt liegen, bis das
+// gelungen ist oder endgültig nicht mehr geht; ein abgebrochener Aufruf zählt
+// nicht.
 func (s *Store) Restore(ctx context.Context, userID int64, token string) error {
-	snap := s.take(token, userID)
-	if snap == nil {
+	s.restoring.Lock()
+	defer s.restoring.Unlock()
+	if s.redeemed(token, userID) {
+		return nil
+	}
+	e := s.take(token, userID)
+	if e == nil {
 		return errGone
 	}
-	err := s.restore(ctx, userID, snap)
-	if err != nil {
-		s.drop(snap)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreMax)
+	defer cancel()
+	err := s.restore(ctx, userID, e.snap)
+	switch {
+	case err == nil:
+		s.mu.Lock()
+		s.done[token] = restored{userID, time.Now().Add(TTL)}
+		s.mu.Unlock()
+	case errors.Is(err, errGone):
+		s.drop(e.snap)
+	default:
+		s.putBack(token, e)
+		if strings.Contains(err.Error(), "constraint") {
+			log.Printf("Rückgängig: %v", err)
+			return apperr.ConflictError{Msg: "Inzwischen gibt es einen gleichen Eintrag."}
+		}
 	}
 	return err
 }
@@ -318,29 +441,25 @@ func (s *Store) restore(ctx context.Context, userID int64, snap *snapshot) error
 	if err != nil {
 		return err
 	}
-	// Scheitert eine Zeile an einem inzwischen gelöschten Verweis, bleibt alles
-	// beim Alten.
-	failed := func(err error) error {
-		log.Printf("Rückgängig: %v", err)
-		return errGone
-	}
 	for _, it := range snap.items {
 		id, err := insert(ctx, tx, snap.kind.table, it.row, nil)
 		if err != nil {
-			return failed(err)
+			return err
 		}
 		for _, c := range snap.kind.children {
 			for _, child := range it.children[c] {
 				if _, err := insert(ctx, tx, c.table, child, map[string]any{c.column: id}); err != nil {
-					return failed(err)
+					return err
 				}
 			}
 		}
-		for ref, ids := range it.refs {
-			for _, rid := range ids {
-				if _, err := tx.ExecContext(ctx, `UPDATE `+ref.table+` SET `+ref.column+` = ? WHERE id = ? AND `+
-					ref.column+` IS NULL`, id, rid); err != nil {
-					return failed(err)
+		for l, refs := range it.refs {
+			for _, x := range refs {
+				if _, err := tx.ExecContext(ctx, `UPDATE `+l.table+` SET `+l.column+` = ? WHERE id = ? AND `+l.column+` IS NULL
+					AND visit_id = ? AND type_id = ?
+					AND EXISTS(SELECT 1 FROM visits WHERE id = ? AND car_id = ? AND created_at = ?)`,
+					id, x.id, x.visitID, x.typeID, x.visitID, snap.carID, x.visitCreated); err != nil {
+					return err
 				}
 			}
 		}

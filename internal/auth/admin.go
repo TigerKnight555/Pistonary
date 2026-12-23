@@ -150,6 +150,9 @@ func (s *Store) SetTempPassword(ctx context.Context, actor, id int64, password s
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return errors.Join(apperr.ErrNotFound, err)
 		}
+		if err := revokeFeed(ctx, tx, id); err != nil {
+			return err
+		}
 		return endSessions(ctx, tx, id, "")
 	})
 }

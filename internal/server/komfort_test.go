@@ -373,7 +373,10 @@ func TestUndo(t *testing.T) {
 		if after := expect(t, h, "GET", list, nil, a, 200); after != before {
 			t.Errorf("%s: anders als vorher:\n%s\n%s", path, before, after)
 		}
-		expect(t, h, "POST", "/api/undo/"+token, j{}, a, 409) // nur einmal
+		expect(t, h, "POST", "/api/undo/"+token, j{}, a, 204) // Wiederholung: kein zweiter Eintrag
+		if again := expect(t, h, "GET", list, nil, a, 200); again != before {
+			t.Errorf("%s: doppelt: %s", path, again)
+		}
 	}
 	if e, _ := os.ReadDir(string(uploads.In(dir))); len(e) != 1 {
 		t.Errorf("Dateien: %d", len(e))

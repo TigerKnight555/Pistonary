@@ -219,6 +219,9 @@ func (s *Store) ResetPassword(ctx context.Context, email, password string) error
 	if err := endSessions(ctx, tx, id, ""); err != nil {
 		return err
 	}
+	if err := revokeFeed(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
