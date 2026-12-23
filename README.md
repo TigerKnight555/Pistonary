@@ -206,9 +206,25 @@ Dort liegen auch Name, E-Mail, Passwort, „Alle anderen Geräte abmelden“ und
 
 Admins verwalten unter „System“ die Benutzer: anlegen, Admin-Rechte vergeben und entziehen, ein vorläufiges
 Passwort setzen (muss bei der nächsten Anmeldung geändert werden) und Konten samt Fahrzeugen löschen. Der
-letzte Admin kann weder gelöscht noch herabgestuft werden. Nach zehn Passwortversuchen ist das Konto für
-den jeweiligen Absender 15 Minuten gesperrt. Auf schmalen Bildschirmen führt ein Knopf in den
-Einstellungen zu „System“.
+letzte Admin mit endgültigem Passwort kann weder gelöscht noch herabgestuft werden oder ein vorläufiges
+Passwort bekommen. Auf schmalen Bildschirmen führt ein Knopf in den Einstellungen zu „System“.
+
+Nach zehn Passwortversuchen ist ein Konto für den jeweiligen Absender 15 Minuten gesperrt; außerdem sind je
+Absender höchstens 60 Anmeldungen und Registrierungen in 15 Minuten möglich. Absender ist die IP-Adresse (bei
+IPv6 das /64-Netz). Hinter einem Reverse-Proxy haben alle dieselbe Adresse, und Fremde könnten dich
+aussperren: dann `PISTONARY_TRUSTED_PROXIES` setzen.
+
+#### Passwort vergessen
+
+Kommt kein Admin mehr hinein, setzt man das Passwort auf der Kommandozeile. Der Server darf dabei laufen.
+
+```bash
+docker compose exec pistonary pistonary reset-password du@example.org
+```
+
+Der Befehl fragt das neue Passwort ab (die Eingabe ist sichtbar) und nimmt es nie als Argument. Er beendet
+alle Sitzungen des Kontos; bei der nächsten Anmeldung muss das Passwort geändert werden. Eine laufende
+Sperre nach Fehlversuchen endet nach 15 Minuten oder mit einem Neustart des Servers.
 
 ### Konfiguration
 
@@ -219,11 +235,26 @@ Einstellungen zu „System“.
 | `PISTONARY_PORT` | `3001` | Port auf dem Host |
 | `PISTONARY_ALLOW_SIGNUP` | `true` | `false` schließt die Registrierung fest (außer für den ersten Benutzer). Sonst schalten Admins sie unter „System“ ein und aus. |
 | `PISTONARY_SECURE_COOKIES` | `false` | `true`, wenn Pistonary hinter einem HTTPS-Reverse-Proxy läuft |
+| `PISTONARY_TRUSTED_PROXIES` | – | IP-Adressen oder Netze (CIDR) der Reverse-Proxys, durch Komma getrennt. Nur von ihnen wird `X-Forwarded-For` ausgewertet, sonst ignoriert. |
 | `PISTONARY_VERSION` | `dev` | Version, die beim Build eingebaut und angezeigt wird (Release-Tag, z. B. `v2.0.0`) |
 | `PISTONARY_SIGNAL_DIR` | – | Ordner für die Update-Signaldatei; setzt `docker-compose.yml` selbst (`/signal`) |
 | `PISTONARY_BACKUP_DIR` | – | Zweites Ziel für Sicherungen, siehe „Zweites Ziel“ |
 | `PISTONARY_UPDATE_REPO` | `TigerKnight555/Pistonary` | GitHub-Repo (`owner/name`), in dem nach Releases gesucht wird |
 | `PISTONARY_GITHUB_TOKEN` | – | Optionaler GitHub-Token gegen Rate-Limits oder für private Repos |
+
+`docker-compose.yml` reicht `PISTONARY_TRUSTED_PROXIES` nicht durch. Dafür daneben eine
+`docker-compose.override.yml` anlegen, mit der Adresse, unter der Pistonary den Proxy sieht (im
+Docker-Netz meist dessen Container- oder Gateway-Adresse, nicht die öffentliche):
+
+```yaml
+services:
+  pistonary:
+    environment:
+      PISTONARY_TRUSTED_PROXIES: "172.18.0.1"
+```
+
+Nur Proxys eintragen, die `X-Forwarded-For` selbst setzen oder ergänzen, und keine Netze, aus denen auch
+Benutzer kommen.
 
 ### Update
 

@@ -40,6 +40,8 @@ func main() {
 		err = runBackup(os.Args[2:], os.Stdout)
 	case "restore":
 		err = runRestore(os.Args[2:], os.Stdout)
+	case "reset-password":
+		err = runResetPassword(os.Args[2:], os.Stdin, os.Stdout)
 	default:
 		err = run()
 	}
