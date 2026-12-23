@@ -1,5 +1,6 @@
 // Angemeldeter Benutzer samt Einstellungen (Quelle ist der Server).
 import { api } from './api.js';
+import { createPatcher } from './settings.js';
 
 let user = $state(null);
 
@@ -15,25 +16,9 @@ export const session = {
   },
 };
 
-// Änderungen nacheinander senden; sofort anzeigen, die Antwort gilt erst, wenn
-// keine weitere mehr unterwegs ist.
-let queue = Promise.resolve();
-let pending = 0;
-
-export function patchSettings(patch) {
-  if (!user) return Promise.resolve();
-  const id = user.id;
-  user = { ...user, settings: { ...user.settings, ...patch } };
-  pending++;
-  const sent = queue.then(async () => {
-    let settings;
-    try {
-      settings = await api.patch('/api/settings', patch);
-    } finally {
-      pending--;
-    }
-    if (!pending && user?.id === id) user = { ...user, settings };
-  });
-  queue = sent.catch(() => {});
-  return sent;
-}
+export const patchSettings = createPatcher({
+  get: () => user,
+  set: u => (user = u),
+  send: changes => api.patch('/api/settings', changes),
+  load: () => api.get('/api/auth/me'),
+});

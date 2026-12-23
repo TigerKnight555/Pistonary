@@ -20,6 +20,8 @@ const (
 	DefaultSoonKm   = 1000
 	maxSoonDays     = 365
 	maxSoonKm       = 20000
+	maxList         = 20       // Einträge einer Liste in einer Änderung
+	maxStored       = 16 << 10 // Bytes aller gespeicherten Einstellungen
 )
 
 // Ansichten und Typen der Diagramme (ChartViews gilt auch für internal/fuel).
@@ -112,6 +114,9 @@ func field(s *Settings, key string, raw json.RawMessage) error {
 		if err := decode(&v); err != nil {
 			return err
 		}
+		if len(v) > maxList {
+			return apperr.Invalid(fmt.Sprintf("Ungültiger Wert für %q.", key))
+		}
 		all := ChartViews
 		if key == "chartTypes" {
 			all = ChartTypes
@@ -184,8 +189,9 @@ func Parse(stored string) Settings {
 	return s
 }
 
-// Merge übernimmt die Werte aus patch in den gespeicherten Stand. Nicht
-// genannte und unbekannte gespeicherte Schlüssel bleiben unverändert.
+// Merge übernimmt die Werte aus patch in den gespeicherten Stand, und zwar in
+// der geprüften Form. Nicht genannte und unbekannte gespeicherte Schlüssel
+// bleiben unverändert.
 func Merge(stored string, patch map[string]json.RawMessage) (string, error) {
 	m := object(stored)
 	var checked Settings
@@ -193,10 +199,22 @@ func Merge(stored string, patch map[string]json.RawMessage) (string, error) {
 		if err := field(&checked, k, v); err != nil {
 			return "", err
 		}
-		m[k] = v
 	}
-	b, err := json.Marshal(m)
-	return string(b), err
+	b, err := json.Marshal(checked)
+	if err != nil {
+		return "", err
+	}
+	normalised := object(string(b))
+	for k := range patch {
+		m[k] = normalised[k]
+	}
+	if b, err = json.Marshal(m); err != nil {
+		return "", err
+	}
+	if len(b) > maxStored {
+		return "", apperr.Invalid("Die Einstellungen sind zu groß.")
+	}
+	return string(b), nil
 }
 
 // Queryer sind *sql.DB und *sql.Tx.

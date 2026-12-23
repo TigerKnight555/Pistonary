@@ -45,9 +45,12 @@
       return;
     }
     void route.path; // Foto kann inzwischen geändert sein
+    // Abmeldung oder eine gewählte Vorlage überholen das Ergebnis.
+    let stale = false;
     loadAutoColors(carId)
-      .then(info => info && window.pistonaryTheme?.(themeValue(mode, info.colors)))
+      .then(info => info && !stale && window.pistonaryTheme?.(themeValue(mode, info.colors)))
       .catch(() => {});
+    return () => (stale = true);
   });
 
   // Gespeicherte Daten gehören genau einem Benutzer; bei Wechsel oder Abmeldung weg.

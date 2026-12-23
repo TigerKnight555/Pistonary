@@ -13,6 +13,8 @@
   let dlg = $state(null);
   let dlgError = $state('');
   let form = $state({ name: '', email: '', password: '', confirm: '' });
+  // Vorläufige Passwörter gibt man weiter: auf Wunsch lesbar, gegen Tippfehler.
+  let show = $state(false);
 
   async function load() {
     try {
@@ -41,6 +43,7 @@
   function open(kind, user = null) {
     form = { name: '', email: '', password: '', confirm: '' };
     dlgError = '';
+    show = false;
     dlg = { kind, user };
   }
 
@@ -111,9 +114,10 @@
     {#if dlg?.kind === 'new' || dlg?.kind === 'password'}
       {#if dlg.user}<p style="margin:0">{dlg.user.name} ({dlg.user.email}) wird auf allen Geräten abgemeldet.</p>{/if}
       <label class="f">
-        <span class="req">Vorläufiges Passwort</span><input type="password" autocomplete="new-password" bind:value={form.password}>
+        <span class="req">Vorläufiges Passwort</span><input type={show ? 'text' : 'password'} autocomplete="new-password" autocapitalize="off" spellcheck="false" value={form.password} oninput={e => (form.password = e.currentTarget.value)}>
         <span class="small muted" style="font-weight:400">Mindestens 8 Zeichen. Muss bei der nächsten Anmeldung geändert werden.</span>
       </label>
+      <label class="check"><input type="checkbox" bind:checked={show}> Passwort anzeigen</label>
     {:else if dlg?.kind === 'delete'}
       <p style="margin:0">{dlg.user.name} und {carCount(dlg.user.cars)} samt allen Einträgen, Bildern und Belegen werden endgültig gelöscht.</p>
       <label class="f"><span class="req">Zur Bestätigung {dlg.user.email} eintippen</span><input type="text" autocomplete="off" bind:value={form.confirm}></label>

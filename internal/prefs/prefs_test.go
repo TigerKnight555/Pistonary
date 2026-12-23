@@ -54,3 +54,18 @@ func TestMergeResetsWithNull(t *testing.T) {
 		t.Fatalf("%s %v", out, err)
 	}
 }
+
+func TestMergeStoresNormalisedValues(t *testing.T) {
+	got, err := Merge(`{}`, map[string]json.RawMessage{"chartTypes": json.RawMessage(`["bar","line","bar"]`)})
+	if err != nil || got != `{"chartTypes":["line","bar"]}` {
+		t.Fatal(got, err)
+	}
+	long := `["line"` + strings.Repeat(`,"line"`, 100) + `]`
+	if _, err := Merge(`{}`, map[string]json.RawMessage{"chartTypes": json.RawMessage(long)}); err == nil {
+		t.Fatal("überlange Liste angenommen")
+	}
+	full := `{"alt":"` + strings.Repeat("x", maxStored) + `"}`
+	if _, err := Merge(full, map[string]json.RawMessage{"soonKm": json.RawMessage(`5`)}); err == nil {
+		t.Fatal("übergroße Einstellungen angenommen")
+	}
+}

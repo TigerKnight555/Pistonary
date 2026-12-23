@@ -47,25 +47,32 @@ export function hsl2hex(h, s, l) {
 }
 
 // Hellt auf dunklem Grund auf bzw. dunkelt auf hellem ab, bis der Kontrast reicht.
-export function readable(hex, background, min) {
-  if (contrast(hex, background) >= min) return hex;
+export function readable(hex, background, min, ok = c => contrast(c, background) >= min) {
+  if (ok(hex)) return hex;
   const up = lum(background) < 0.5;
   const [h, s, start] = rgb2hsl(...rgbOf(hex));
   let out = hex;
-  for (let l = start; contrast(out, background) < min && l >= 0 && l <= 1; l += up ? 0.02 : -0.02) out = hsl2hex(h, s, l);
+  for (let l = start; !ok(out) && l >= 0 && l <= 1; l += up ? 0.02 : -0.02) out = hsl2hex(h, s, l);
   return out;
 }
+
+// Wie in app.css der aktive Navigationspunkt: 14 % der Farbe auf der Karte.
+const navTint = (hex, surface) => {
+  const [a, b] = [rgbOf(hex), rgbOf(surface)];
+  return `#${a.map((v, i) => Math.round(0.14 * v + 0.86 * b[i]).toString(16).padStart(2, '0')).join('')}`;
+};
 
 const INK_DARK = '#10140f';
 
 // CSS-Variablen für ein Design. Die Statusfarben (--ok, --warn, --bad) bleiben.
 export function brandVars(colors, mode) {
   const bg = SURFACE[mode];
-  const brand = readable(colors.primary, bg, 4.5); // auch als Textfarbe
+  // Auch als Textfarbe, auf der Karte und auf dem getönten Navigationspunkt.
+  const brand = readable(colors.primary, bg, 4.5, c => contrast(c, bg) >= 4.5 && contrast(c, navTint(c, bg)) >= 4.5);
   return {
     '--brand': brand,
-    '--brand-2': readable(colors.secondary, bg, 2),
-    '--brand-3': readable(colors.accent, bg, 2),
+    '--brand-2': readable(colors.secondary, bg, 3),
+    '--brand-3': readable(colors.accent, bg, 3),
     '--brand-ink': contrast('#ffffff', brand) >= contrast(INK_DARK, brand) ? '#ffffff' : INK_DARK,
   };
 }

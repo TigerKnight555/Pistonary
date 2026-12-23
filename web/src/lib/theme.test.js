@@ -29,3 +29,19 @@ test('colorsFromPixels: rotes Auto ergibt Rot, graues nichts', () => {
   assert.ok(parseInt(red.primary.slice(1, 3), 16) > parseInt(red.primary.slice(3, 5), 16));
   assert.equal(colorsFromPixels(picture([128, 128, 128]), 48, 32), null);
 });
+
+// Wie app.css: color-mix(in srgb, var(--brand) 14%, transparent) auf der Karte.
+const tint = (a, b) => `#${[1, 3, 5].map(i => Math.round(0.14 * parseInt(a.slice(i, i + 2), 16) + 0.86 * parseInt(b.slice(i, i + 2), 16)).toString(16).padStart(2, '0')).join('')}`;
+
+test('alle Vorlagen: Navigation 4,5:1, Zweitfarbe und Akzent 3:1', () => {
+  for (const [name, primary, secondary, accent] of PRESETS) {
+    for (const mode of ['light', 'dark']) {
+      const v = brandVars({ primary, secondary, accent }, mode);
+      const bg = SURFACE[mode];
+      assert.ok(contrast(v['--brand'], tint(v['--brand'], bg)) >= 4.5, `${name} ${mode} Navigation`);
+      assert.ok(contrast(v['--brand'], bg) >= 4.5, `${name} ${mode}`);
+      assert.ok(contrast(v['--brand-2'], bg) >= 3, `${name} ${mode} brand-2`);
+      assert.ok(contrast(v['--brand-3'], bg) >= 3, `${name} ${mode} brand-3`);
+    }
+  }
+});
