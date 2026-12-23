@@ -11,7 +11,8 @@
     km: intervalKmToForm(e.defaultInterval.km, unit),
     months: e.defaultInterval.months ?? '',
   });
-  const custom = $derived(entry.type.key.startsWith('custom_'));
+  // Art ändern und löschen kann nur, wer sie angelegt hat.
+  const custom = $derived(entry.type.own);
   let f = $state(untrack(() => settingForm(entry, unit)));
   let t = $state(untrack(() => ownType(entry)));
   let error = $state('');

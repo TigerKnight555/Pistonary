@@ -6,6 +6,7 @@
   import { UNREC, toTypeInput } from '../../lib/maint.js';
   import Dialog from '../../components/Dialog.svelte';
   import IntervalRow from './IntervalRow.svelte';
+  import { isMember } from '../../lib/share.js';
 
   let { car, entries, onapply, onreload, oncar, onclose } = $props();
 
@@ -64,11 +65,15 @@
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}. Gelten für Fälligkeit und Status dieses Fahrzeugs.</p>
   <label class="f">
     <span>Wartungen ohne Eintrag</span>
-    <select bind:value={unrec} disabled={busy}>
+    <select bind:value={unrec} disabled={busy || isMember(car)}>
       {#each Object.entries(UNREC) as [k, l]}<option value={k}>{l}</option>{/each}
     </select>
   </label>
-  <button type="button" class="btn" style="align-self:flex-start" onclick={saveDefault} disabled={busy || unrec === (car.unrecordedDefault || 'none')}>Vorgabe speichern</button>
+  {#if isMember(car)}
+    <p class="small muted" style="margin:-6px 0 0">Diese Vorgabe kann nur {car.ownerName} ändern.</p>
+  {:else}
+    <button type="button" class="btn" style="align-self:flex-start" onclick={saveDefault} disabled={busy || unrec === (car.unrecordedDefault || 'none')}>Vorgabe speichern</button>
+  {/if}
   <p class="small muted" style="margin:-6px 0 0">
     Was gilt für Wartungen, zu denen noch nichts eingetragen ist, z. B. weil sie vor dem Kauf gemacht wurden?
     Kaufdatum: {car.purchaseDate ? fdate(car.purchaseDate) : 'nicht eingetragen (es zählt der erste Eintrag)'}.

@@ -8,7 +8,8 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 )
 
-// requireOwner: Nur der Besitzer darf das Bild ändern.
+// requireOwner: Stammdaten, Bild, FIN-Daten, Typenschild-Fotos, Freigaben und
+// das Löschen bleiben dem Besitzer.
 func (s *Store) requireOwner(ctx context.Context, userID, carID int64) error {
 	role, err := s.Access(ctx, userID, carID)
 	if err != nil {

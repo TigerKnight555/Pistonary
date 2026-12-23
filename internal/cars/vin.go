@@ -46,7 +46,7 @@ func (s *Store) LookupVIN(ctx context.Context, userID, carID int64) (Car, error)
 // SaveVINData speichert die Antwort zur FIN vin. Hat sich die FIN inzwischen
 // geändert, wird nichts gespeichert.
 func (s *Store) SaveVINData(ctx context.Context, userID, carID int64, vin string, data map[string]string) (Car, error) {
-	if _, err := s.Access(ctx, userID, carID); err != nil {
+	if err := s.requireOwner(ctx, userID, carID); err != nil {
 		return Car{}, err
 	}
 	raw, err := json.Marshal(data)

@@ -17,7 +17,7 @@ type Handler struct {
 	Now   func() time.Time // nil = aktuelle Zeit; in Tests überschreibbar
 }
 
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/cars/{id}/costs", require(http.HandlerFunc(h.get)))
 	mux.Handle("GET /api/cars/{id}/costs/years", require(http.HandlerFunc(h.years)))
 	mux.Handle("GET /api/cars/{id}/costs/since-purchase", require(http.HandlerFunc(h.sincePurchase)))

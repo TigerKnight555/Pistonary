@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
@@ -76,38 +75,44 @@ func (s *Store) access(ctx context.Context, userID, id int64) (Todo, error) {
 	return t, nil
 }
 
-// check prüft die Eingabe; erlaubt sind Standardarten und die des Fahrzeugbesitzers.
+// check prüft Zugriff und Eingabe. Die Wartungsart wird erst beim Schreiben
+// geprüft (selectable).
 func (s *Store) check(ctx context.Context, userID, carID int64, in *Input) error {
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
+	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
 		return err
 	}
-	if err := in.Normalize(); err != nil {
-		return err
-	}
-	if in.TypeID == nil {
+	return in.Normalize()
+}
+
+// selectable: erlaubt sind die am Fahrzeug wählbaren Wartungsarten.
+func selectable(ctx context.Context, tx *sql.Tx, userID, carID int64, typeID *int64) error {
+	if typeID == nil {
 		return nil
 	}
-	types, err := s.maint.Types(ctx, car.OwnerID)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(types, func(t maint.Type) bool { return t.ID == *in.TypeID }) {
+	ok, err := cars.Selectable(ctx, tx, userID, carID, *typeID)
+	if err == nil && !ok {
 		return apperr.Invalid("Unbekannte Wartungsart.")
 	}
-	return nil
+	return err
 }
 
 func (s *Store) Create(ctx context.Context, userID, carID int64, in Input) (Todo, error) {
 	if err := s.check(ctx, userID, carID, &in); err != nil {
 		return Todo{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO todos(car_id, title, type_id, until, notes) VALUES(?, ?, ?, ?, ?)`,
-		carID, in.Title, in.TypeID, in.Until, in.Notes)
-	if err != nil {
-		return Todo{}, err
-	}
-	id, err := res.LastInsertId()
+	var id int64
+	err := s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		if err := selectable(ctx, tx, userID, carID, in.TypeID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO todos(car_id, title, type_id, until, notes) VALUES(?, ?, ?, ?, ?)`,
+			carID, in.Title, in.TypeID, in.Until, in.Notes)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
 	if err != nil {
 		return Todo{}, err
 	}
@@ -122,17 +127,26 @@ func (s *Store) Update(ctx context.Context, userID, id int64, in Input) (Todo, e
 	if err := s.check(ctx, userID, old.CarID, &in); err != nil {
 		return Todo{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE todos SET title = ?, type_id = ?, until = ?, notes = ? WHERE id = ?`,
-		in.Title, in.TypeID, in.Until, in.Notes, id); err != nil {
+	if err := s.cars.Write(ctx, userID, old.CarID, func(tx *sql.Tx) error {
+		if err := selectable(ctx, tx, userID, old.CarID, in.TypeID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE todos SET title = ?, type_id = ?, until = ?, notes = ? WHERE id = ?`,
+			in.Title, in.TypeID, in.Until, in.Notes, id)
+		return err
+	}); err != nil {
 		return Todo{}, err
 	}
 	return s.get(ctx, id)
 }
 
 func (s *Store) Delete(ctx context.Context, userID, id int64) error {
-	if _, err := s.access(ctx, userID, id); err != nil {
+	old, err := s.access(ctx, userID, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM todos WHERE id = ?`, id)
-	return err
+	return s.cars.Write(ctx, userID, old.CarID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ?`, id)
+		return err
+	})
 }

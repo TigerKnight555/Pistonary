@@ -5,6 +5,7 @@
   import { fdate } from '../../lib/format.js';
   import { toForm, toInput } from '../../lib/carform.js';
   import { cleanVin, vinInfo, vinRows, vinApplyPlan, vinDiffs } from '../../lib/vin.js';
+  import { isMember } from '../../lib/share.js';
 
   // blocked: unter „Details“ liegen ungespeicherte Änderungen; Speichern hier
   // würde beim nächsten Speichern dort wieder überschrieben.
@@ -17,6 +18,7 @@
   let error = $state('');
   let note = $state('');
   let busy = $state(false);
+  const member = $derived(isMember(car));
   let preview = $state(false);
 
   const changed = $derived(KEYS.some(k => (k === 'vin' ? cleanVin(f[k]) : f[k].trim()) !== car[k]));
@@ -65,9 +67,10 @@
 
 <form class="card" style="display:flex;flex-direction:column;gap:12px" novalidate onsubmit={save}>
   <h2>FIN und Codes</h2>
+  {#if member}<p class="small muted" style="margin:0">Die FIN-Daten kann nur {car.ownerName} ändern.</p>{/if}
   <label class="f">
     <span>Fahrzeug-Identifizierungsnummer (FIN)</span>
-    <input type="text" maxlength="30" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase" bind:value={f.vin}>
+    <input type="text" readonly={member} maxlength="30" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase" bind:value={f.vin}>
   </label>
   {#if info}
     {#if !info.ok}
@@ -87,12 +90,12 @@
     {/if}
   {/if}
   <div class="fgrid">
-    <label class="f"><span>Modellcode</span><input type="text" maxlength="60" bind:value={f.modelCode}></label>
-    <label class="f"><span>Motorcode</span><input type="text" maxlength="60" bind:value={f.engineCode}></label>
-    <label class="f"><span>Farbcode</span><input type="text" maxlength="60" bind:value={f.colorCode}></label>
-    <label class="f"><span>Farbname</span><input type="text" maxlength="60" bind:value={f.colorName}></label>
+    <label class="f"><span>Modellcode</span><input type="text" maxlength="60" readonly={member} bind:value={f.modelCode}></label>
+    <label class="f"><span>Motorcode</span><input type="text" maxlength="60" readonly={member} bind:value={f.engineCode}></label>
+    <label class="f"><span>Farbcode</span><input type="text" maxlength="60" readonly={member} bind:value={f.colorCode}></label>
+    <label class="f"><span>Farbname</span><input type="text" maxlength="60" readonly={member} bind:value={f.colorName}></label>
   </div>
-  <div><button type="submit" class="btn primary" disabled={busy || blocked}>Speichern</button></div>
+  {#if !member}<div><button type="submit" class="btn primary" disabled={busy || blocked}>Speichern</button></div>{/if}
 </form>
 
 <div class="errline" role="alert">{error}</div>
@@ -109,9 +112,11 @@
     Beim Abfragen werden die gespeicherte FIN und das Baujahr an die US-Verkehrsbehörde NHTSA gesendet (vpic.nhtsa.dot.gov).
     Sie kennt vor allem Fahrzeuge für den US-Markt; europäische Modelle liefern oft wenig. Teilenummern gibt es dort nicht.
   </p>
-  <button type="button" class="btn" disabled={busy || blocked || changed || !vinInfo(car.vin).ok} onclick={lookup}>
-    {busy ? 'Bitte warten …' : 'Bei der NHTSA abfragen'}
-  </button>
+  {#if !member}
+    <button type="button" class="btn" disabled={busy || blocked || changed || !vinInfo(car.vin).ok} onclick={lookup}>
+      {busy ? 'Bitte warten …' : 'Bei der NHTSA abfragen'}
+    </button>
+  {/if}
   {#if changed}<p class="small muted">Erst speichern, dann abfragen.</p>{/if}
 
   {#if car.vinData}
@@ -120,7 +125,9 @@
     </dl>
     {#each diffs as d}<div class="remain soon">{d}</div>{/each}
     {#if car.vinData.ErrorText}<p class="small muted">Meldung der NHTSA: {car.vinData.ErrorText}</p>{/if}
-    {#if !plan.length}
+    {#if member}
+      <!-- Übernehmen ändert die Stammdaten: nur der Besitzer. -->
+    {:else if !plan.length}
       <p class="small muted" style="margin-bottom:0">Nichts zu übernehmen: die passenden Felder sind schon ausgefüllt.</p>
     {:else if !preview}
       <button type="button" class="btn" disabled={busy || blocked || changed} onclick={() => (preview = true)}>Leere Felder übernehmen …</button>

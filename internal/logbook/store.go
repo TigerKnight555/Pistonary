@@ -63,6 +63,27 @@ func one[T any](ctx context.Context, db *sql.DB, scan func(scanner) (T, error), 
 	return v, err
 }
 
+// exec ändert Einträge des Fahrzeugs (siehe cars.Store.Write).
+func (s *Store) exec(ctx context.Context, userID, carID int64, query string, args ...any) error {
+	return s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	})
+}
+
+// insert legt einen Eintrag am Fahrzeug an und liefert seine ID.
+func (s *Store) insert(ctx context.Context, userID, carID int64, query string, args ...any) (id int64, err error) {
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
+	return id, err
+}
+
 // Events liefert die Ereignisse eines Fahrzeugs, neueste zuerst.
 func (s *Store) Events(ctx context.Context, userID, carID int64) ([]Event, error) {
 	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
@@ -94,12 +115,8 @@ func (s *Store) CreateEvent(ctx context.Context, userID, carID int64, in EventIn
 	if err := in.Normalize(); err != nil {
 		return Event{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO events(car_id, title, type, date, mileage_km, cost_cents, description, notes)
+	id, err := s.insert(ctx, userID, carID, `INSERT INTO events(car_id, title, type, date, mileage_km, cost_cents, description, notes)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, carID, in.Title, in.Type, in.Date, in.MileageKm, in.CostCents, in.Description, in.Notes)
-	if err != nil {
-		return Event{}, err
-	}
-	id, err := res.LastInsertId()
 	if err != nil {
 		return Event{}, err
 	}
@@ -119,13 +136,14 @@ func (s *Store) eventAccess(ctx context.Context, userID, id int64) (Event, error
 }
 
 func (s *Store) UpdateEvent(ctx context.Context, userID, id int64, in EventInput) (Event, error) {
-	if _, err := s.eventAccess(ctx, userID, id); err != nil {
+	old, err := s.eventAccess(ctx, userID, id)
+	if err != nil {
 		return Event{}, err
 	}
 	if err := in.Normalize(); err != nil {
 		return Event{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE events SET title = ?, type = ?, date = ?, mileage_km = ?, cost_cents = ?,
+	if err := s.exec(ctx, userID, old.CarID, `UPDATE events SET title = ?, type = ?, date = ?, mileage_km = ?, cost_cents = ?,
 		description = ?, notes = ? WHERE id = ?`,
 		in.Title, in.Type, in.Date, in.MileageKm, in.CostCents, in.Description, in.Notes, id); err != nil {
 		return Event{}, err
@@ -134,11 +152,11 @@ func (s *Store) UpdateEvent(ctx context.Context, userID, id int64, in EventInput
 }
 
 func (s *Store) DeleteEvent(ctx context.Context, userID, id int64) error {
-	if _, err := s.eventAccess(ctx, userID, id); err != nil {
+	old, err := s.eventAccess(ctx, userID, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, id)
-	return err
+	return s.exec(ctx, userID, old.CarID, `DELETE FROM events WHERE id = ?`, id)
 }
 
 func (s *Store) CreateExpense(ctx context.Context, userID, carID int64, in ExpenseInput) (Expense, error) {
@@ -148,12 +166,8 @@ func (s *Store) CreateExpense(ctx context.Context, userID, carID int64, in Expen
 	if err := in.Normalize(); err != nil {
 		return Expense{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO expenses(car_id, date, description, category, amount_cents, notes)
+	id, err := s.insert(ctx, userID, carID, `INSERT INTO expenses(car_id, date, description, category, amount_cents, notes)
 		VALUES(?, ?, ?, ?, ?, ?)`, carID, in.Date, in.Description, in.Category, in.AmountCents, in.Notes)
-	if err != nil {
-		return Expense{}, err
-	}
-	id, err := res.LastInsertId()
 	if err != nil {
 		return Expense{}, err
 	}
@@ -172,13 +186,14 @@ func (s *Store) expenseAccess(ctx context.Context, userID, id int64) (Expense, e
 }
 
 func (s *Store) UpdateExpense(ctx context.Context, userID, id int64, in ExpenseInput) (Expense, error) {
-	if _, err := s.expenseAccess(ctx, userID, id); err != nil {
+	old, err := s.expenseAccess(ctx, userID, id)
+	if err != nil {
 		return Expense{}, err
 	}
 	if err := in.Normalize(); err != nil {
 		return Expense{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE expenses SET date = ?, description = ?, category = ?, amount_cents = ?,
+	if err := s.exec(ctx, userID, old.CarID, `UPDATE expenses SET date = ?, description = ?, category = ?, amount_cents = ?,
 		notes = ? WHERE id = ?`, in.Date, in.Description, in.Category, in.AmountCents, in.Notes, id); err != nil {
 		return Expense{}, err
 	}
@@ -186,9 +201,9 @@ func (s *Store) UpdateExpense(ctx context.Context, userID, id int64, in ExpenseI
 }
 
 func (s *Store) DeleteExpense(ctx context.Context, userID, id int64) error {
-	if _, err := s.expenseAccess(ctx, userID, id); err != nil {
+	old, err := s.expenseAccess(ctx, userID, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM expenses WHERE id = ?`, id)
-	return err
+	return s.exec(ctx, userID, old.CarID, `DELETE FROM expenses WHERE id = ?`, id)
 }

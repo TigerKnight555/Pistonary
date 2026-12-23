@@ -4,6 +4,7 @@
   import { session } from '../../lib/session.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
   import PasswordFields from './PasswordFields.svelte';
+  import { accountShareText } from '../../lib/share.js';
 
   let { onLogout } = $props();
 
@@ -22,6 +23,7 @@
   let dlgError = $state('');
   let deletePassword = $state('');
   let confirmText = $state('');
+  let sharedPeople = $state(null); // null = noch unbekannt
 
   const emailChanged = $derived(email.trim().toLowerCase() !== session.user.email);
 
@@ -52,6 +54,13 @@
 
   function open(which) {
     dlg = which;
+    if (which === 'delete') {
+      sharedPeople = null;
+      api.get('/api/account/sharing').then(
+        r => (sharedPeople = r.people),
+        e => (dlgError = e.message),
+      );
+    }
     dlgError = currentPassword = newPassword = repeat = deletePassword = confirmText = '';
   }
 
@@ -107,13 +116,13 @@
 
 <Dialog open={dlg === 'delete'} title="Konto löschen" onsubmit={deleteAccount} onclose={() => (dlg = null)} locked={busy}>
   {#snippet children()}
-    <p style="margin:0">Dein Konto, alle deine Fahrzeuge mit sämtlichen Einträgen, Bildern und Belegen werden endgültig gelöscht.</p>
+    <p style="margin:0">Dein Konto, alle deine Fahrzeuge mit sämtlichen Einträgen, Bildern und Belegen werden endgültig gelöscht.{accountShareText(sharedPeople)}</p>
     <label class="f"><span class="req">Passwort</span><input type="password" autocomplete="current-password" bind:value={deletePassword}></label>
     <label class="f"><span class="req">Zur Bestätigung LÖSCHEN eintippen</span><input type="text" autocomplete="off" bind:value={confirmText}></label>
     <div class="errline" role="alert">{dlgError}</div>
   {/snippet}
   {#snippet actions()}
     <button type="button" class="btn" onclick={() => (dlg = null)} disabled={busy}>Abbrechen</button>
-    <button type="submit" class="btn danger" disabled={busy || confirmText !== 'LÖSCHEN'}>Endgültig löschen</button>
+    <button type="submit" class="btn danger" disabled={busy || sharedPeople == null || confirmText !== 'LÖSCHEN'}>Endgültig löschen</button>
   {/snippet}
 </Dialog>

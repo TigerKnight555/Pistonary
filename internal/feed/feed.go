@@ -59,7 +59,7 @@ func (h *Handler) allow(key string) bool {
 
 // Routes registriert die Verwaltung unter /api/calendar und den Abruf unter
 // /kalender/{token}.ics (ohne Anmeldung).
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	mux.HandleFunc("GET /kalender/{file}", h.serve)
 	handle := func(pattern string, f func(context.Context, int64) (int, any, error)) {
 		mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

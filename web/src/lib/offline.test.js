@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cacheable, carFromList, createOrQueue, createQueue, standText } from './offline.js';
+import { cacheable, carFromList, createOrQueue, createQueue, goneCarKeys, standText } from './offline.js';
 import { createLogout } from './logout.js';
 import { label, push, undoTop } from './undo.js';
 import { validateReminder, feedUrl } from './reminders.js';
@@ -173,6 +173,18 @@ test('wiederverwendete Fahrzeug-ID: nicht an das neue Fahrzeug', async () => {
   assert.match(w.store.map.get('a').error, /Fahrzeug/);
 });
 
+test('404: fehlt nur die korrigierte Tankung, sagt die Meldung das', async () => {
+  const { w, tab } = await filled('a');
+  await w.store.change('a', e => ({ ...e, serverId: 5 }));
+  w.answers.a = 404;
+  await tab.flush(1);
+  assert.match(w.store.map.get('a').error, /Tankung wurde inzwischen gelöscht/);
+  await tab.update('a', 'a-2');
+  w.during = () => { delete w.cars[7]; };
+  await tab.flush(1);
+  assert.match(w.store.map.get('a').error, /Fahrzeug ist nicht mehr verfügbar/);
+});
+
 test('neue Tankung: ohne Netz, bei 401 und ohne ID in die Warteschlange', async () => {
   const run = async post => {
     let queued = 0;
@@ -218,4 +230,10 @@ test('Rückgängig-Stapel und Formulare', () => {
   assert.match(validateReminder({ webhookUrl: ' ', time: '08:00' }, false), /Webhook/);
   assert.match(validateReminder({ webhookUrl: 'x', time: '' }, false), /Uhrzeit/);
   assert.equal(feedUrl('http://nas:8080', 't'), 'http://nas:8080/kalender/t.ics');
+});
+
+test('nicht mehr geteilte Fahrzeuge verschwinden aus dem Speicher', () => {
+  const keys = ['owner', '/api/auth/me', '/api/cars', '/api/cars/1', '/api/cars/2', '/api/cars/2/costs?months=1', '/api/cars/12/todos'];
+  assert.deepEqual(goneCarKeys(keys, [{ id: 1 }, { id: 12 }]), ['/api/cars/2', '/api/cars/2/costs?months=1']);
+  assert.ok(cacheable('/api/cars/2/maintenance/types'));
 });

@@ -21,6 +21,8 @@ type Account struct {
 	User
 	CreatedAt string `json:"createdAt"`
 	Cars      int    `json:"cars"`
+	// SharedWith: Personen, mit denen eigene Fahrzeuge geteilt sind.
+	SharedWith int `json:"sharedWith"`
 }
 
 // Registration ist der Stand des Schalters. Locked: per Umgebungsvariable geschlossen.
@@ -31,7 +33,9 @@ type Registration struct {
 
 func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT u.id, u.name, u.email, u.is_admin, u.must_change_password, u.created_at,
-		(SELECT COUNT(*) FROM cars WHERE owner_id = u.id) FROM users u ORDER BY u.id`)
+		(SELECT COUNT(*) FROM cars WHERE owner_id = u.id),
+		(SELECT COUNT(DISTINCT s.user_id) FROM car_shares s JOIN cars c ON c.id = s.car_id WHERE c.owner_id = u.id)
+		FROM users u ORDER BY u.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +43,7 @@ func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Name, &a.Email, &a.IsAdmin, &a.MustChangePassword, &a.CreatedAt, &a.Cars); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Email, &a.IsAdmin, &a.MustChangePassword, &a.CreatedAt, &a.Cars, &a.SharedWith); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -228,7 +232,7 @@ func (s *Store) DeleteByAdmin(ctx context.Context, actor, id int64, confirm stri
 	return nil
 }
 
-func (h *Handler) adminRoutes(mux *http.ServeMux) {
+func (h *Handler) adminRoutes(mux httpx.Router) {
 	handle := func(pattern string, f func(http.ResponseWriter, *http.Request) error) {
 		mux.Handle(pattern, h.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")

@@ -86,21 +86,26 @@ func (s *Store) Create(ctx context.Context, userID, carID int64, in Input) (Refu
 	if err := cars.CheckKey(key); err != nil {
 		return Refueling{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km,
-		partial, missed, grade, station, notes, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
-		ON CONFLICT(car_id, idem_key) DO NOTHING`,
-		carID, in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes, key)
+	var id int64 // 0 = schon übertragen
+	err := s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km,
+			partial, missed, grade, station, notes, idem_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+			ON CONFLICT(car_id, idem_key) DO NOTHING`,
+			carID, in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes, key)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
 	if err != nil {
 		return Refueling{}, err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return Refueling{}, err
-	} else if n == 0 {
+	if id == 0 {
 		return s.repeated(ctx, carID, key, in)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return Refueling{}, err
 	}
 	return s.get(ctx, id)
 }
@@ -120,15 +125,19 @@ func (s *Store) repeated(ctx context.Context, carID int64, key string, in Input)
 }
 
 func (s *Store) Update(ctx context.Context, userID, id int64, in Input) (Refueling, error) {
-	if _, err := s.accessRef(ctx, userID, id); err != nil {
+	old, err := s.accessRef(ctx, userID, id)
+	if err != nil {
 		return Refueling{}, err
 	}
 	if err := in.Normalize(); err != nil {
 		return Refueling{}, err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE refuelings SET date = ?, liters = ?, price_cents = ?, mileage_km = ?,
-		partial = ?, missed = ?, grade = ?, station = ?, notes = ? WHERE id = ?`,
-		in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes, id)
+	err = s.cars.Write(ctx, userID, old.CarID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE refuelings SET date = ?, liters = ?, price_cents = ?, mileage_km = ?,
+			partial = ?, missed = ?, grade = ?, station = ?, notes = ? WHERE id = ?`,
+			in.Date, in.Liters, in.PriceCents, in.MileageKm, in.Partial, in.Missed, in.Grade, in.Station, in.Notes, id)
+		return err
+	})
 	if err != nil {
 		return Refueling{}, err
 	}
@@ -136,11 +145,14 @@ func (s *Store) Update(ctx context.Context, userID, id int64, in Input) (Refueli
 }
 
 func (s *Store) Delete(ctx context.Context, userID, id int64) error {
-	if _, err := s.accessRef(ctx, userID, id); err != nil {
+	old, err := s.accessRef(ctx, userID, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM refuelings WHERE id = ?`, id)
-	return err
+	return s.cars.Write(ctx, userID, old.CarID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM refuelings WHERE id = ?`, id)
+		return err
+	})
 }
 
 // Batch legt alle Zeilen in einer Transaktion an. Ist eine Zeile ungültig,
@@ -160,24 +172,25 @@ func (s *Store) Batch(ctx context.Context, userID, carID int64, items []Input) (
 			return 0, apperr.Invalid(fmt.Sprintf("Zeile %d: %s", i+1, err.Error()))
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km,
-		partial, missed, grade, station, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return 0, err
-	}
-	defer stmt.Close()
-	for _, in := range items {
-		if _, err := stmt.ExecContext(ctx, carID, in.Date, in.Liters, in.PriceCents, in.MileageKm,
-			in.Partial, in.Missed, in.Grade, in.Station, in.Notes); err != nil {
-			return 0, err
+	err := s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO refuelings(car_id, date, liters, price_cents, mileage_km,
+			partial, missed, grade, station, notes) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
 		}
+		defer stmt.Close()
+		for _, in := range items {
+			if _, err := stmt.ExecContext(ctx, carID, in.Date, in.Liters, in.PriceCents, in.MileageKm,
+				in.Partial, in.Missed, in.Grade, in.Station, in.Notes); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
-	return len(items), tx.Commit()
+	return len(items), nil
 }
 
 // Stats berechnet die Statistik aus allen Tankungen des Fahrzeugs.
