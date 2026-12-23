@@ -31,7 +31,7 @@ export function statusSummary(entries) {
   return { tracked, counts, worst, title: tracked.length ? TITLES[worst] : 'Keine Wartungsarten ausgewählt' };
 }
 
-const addDays = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
+export const addDays = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
 
 export function todoChip(until, today, soonDays = 30) {
   if (!until) return { status: 'none', text: 'offen' };
