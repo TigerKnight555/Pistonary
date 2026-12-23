@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/importv1"
 	"github.com/TigerKnight555/Pistonary/internal/storage"
@@ -29,6 +30,14 @@ func runImportV1(args []string, out io.Writer) error {
 	cfg := config.FromEnv(os.Getenv)
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return fmt.Errorf("Datenverzeichnis %s: %w", cfg.DataDir, err)
+	}
+	release, err := backup.Share(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if backup.Pending(cfg.DataDir) {
+		return errors.New("eine Wiederherstellung steht an; zuerst den Server starten")
 	}
 	db, err := storage.Open(filepath.Join(cfg.DataDir, "pistonary.db"))
 	if err != nil {

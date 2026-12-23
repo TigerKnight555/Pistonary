@@ -2,13 +2,16 @@
 package server
 
 import (
+	"crypto/rand"
 	"io/fs"
 	"net/http"
 
 	"github.com/TigerKnight555/Pistonary/internal/auth"
+	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/cars"
 	"github.com/TigerKnight555/Pistonary/internal/config"
 	"github.com/TigerKnight555/Pistonary/internal/costs"
+	"github.com/TigerKnight555/Pistonary/internal/export"
 	"github.com/TigerKnight555/Pistonary/internal/fuel"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 	"github.com/TigerKnight555/Pistonary/internal/logbook"
@@ -26,6 +29,7 @@ type Deps struct {
 	Frontend fs.FS               // gebaute SPA; nil in Tests
 	Version  string              // laufende Version (ldflags)
 	Updater  *selfupdate.Updater // nil = kein Selbst-Update
+	Backup   *backup.Service     // nil = keine Sicherung
 }
 
 // New baut den kompletten Handler. Neue Fachbereiche registrieren hier ihre Routen.
@@ -59,6 +63,18 @@ func New(d Deps) http.Handler {
 	(&costs.Handler{Store: costs.NewStore(carStore, fuelStore, maintStore, logStore)}).Routes(mux, authH.Require)
 	(&system.Handler{Version: d.Version, Updater: d.Updater}).Routes(mux, authH.Require, authH.RequireAdmin)
 
+	export.Routes(mux, d.DB.DB, authH.Require)
+	if d.Backup != nil {
+		(&backup.Handler{Service: d.Backup}).Routes(mux, authH.RequireAdmin)
+	}
+	// instance ändert sich mit jedem Start: daran erkennt die Oberfläche den
+	// Neustart nach einer Wiederherstellung (auch ohne Sitzung).
+	instance := rand.Text()
+	mux.HandleFunc("GET /api/system/instance", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"instance": instance})
+	})
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "Unbekannter Endpunkt.")
 	})
@@ -66,5 +82,9 @@ func New(d Deps) http.Handler {
 		// Die SPA nutzt Hash-Routing (#/garage), daher reicht ein Dateiserver.
 		mux.Handle("/", http.FileServerFS(d.Frontend))
 	}
-	return httpx.JSONOnly(mux)
+	var h http.Handler = mux
+	if d.Backup != nil {
+		h = d.Backup.Guard(h)
+	}
+	return httpx.JSONOnly(h)
 }

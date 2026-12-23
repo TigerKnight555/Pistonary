@@ -19,7 +19,9 @@
   });
 </script>
 
-<PageHead title="Meine Garage" sub={`${cars.length} ${cars.length === 1 ? 'Fahrzeug' : 'Fahrzeuge'}`} />
+<PageHead title="Meine Garage" sub={`${cars.length} ${cars.length === 1 ? 'Fahrzeug' : 'Fahrzeuge'}`}>
+  <a class="btn" href="/api/export" download title="Alle eigenen Daten als JSON-Datei (ohne Bilder)">Meine Daten exportieren</a>
+</PageHead>
 {#if error}<div class="errline">{error}</div>{/if}
 <div class="cars">
   {#each cars as c (c.id)}
