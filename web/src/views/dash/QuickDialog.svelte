@@ -16,7 +16,7 @@
   const URLS = {
     refuel: `/api/cars/${carId}/refuelings`,
     visit: `/api/cars/${carId}/maintenance`,
-    todo: '/api/maintenance/types',
+    todo: `/api/cars/${carId}/maintenance/types`,
     event: `/api/cars/${carId}/events`,
     expense: `/api/cars/${carId}/expenses`,
   };

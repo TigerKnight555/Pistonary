@@ -31,6 +31,7 @@ const quiet = promise => promise.catch(() => undefined);
 export const idb = {
   get: (store, key) => quiet(run(store, 'readonly', s => s.get(key))),
   all: store => quiet(run(store, 'readonly', s => s.getAll())).then(v => v ?? []),
+  keys: store => quiet(run(store, 'readonly', s => s.getAllKeys())).then(v => v ?? []),
   put: (store, key, value) => run(store, 'readwrite', s => s.put(value, key)),
   // Lesen und Schreiben in einer Transaktion: null löscht, undefined lässt stehen.
   change: (store, key, fn) => run(store, 'readwrite', s => {

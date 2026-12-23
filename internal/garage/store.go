@@ -59,20 +59,23 @@ func (s *Store) owned(ctx context.Context, userID, id int64, table string) (int6
 }
 
 func (s *Store) remove(ctx context.Context, userID, id int64, table string) error {
-	if _, err := s.owned(ctx, userID, id, table); err != nil {
+	carID, err := s.owned(ctx, userID, id, table)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE id = ?`, id)
-	return err
+	return s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE id = ?`, id)
+		return err
+	})
 }
 
 // write fügt ein (id 0) oder ändert und liefert die ID.
-func (s *Store) write(ctx context.Context, id int64, insert, update string, args []any, carID int64) (int64, error) {
+func write(ctx context.Context, tx *sql.Tx, id int64, insert, update string, args []any, carID int64) (int64, error) {
 	if id != 0 {
-		_, err := s.db.ExecContext(ctx, update, append(args, id)...)
+		_, err := tx.ExecContext(ctx, update, append(args, id)...)
 		return id, err
 	}
-	res, err := s.db.ExecContext(ctx, insert, append(args, carID)...)
+	res, err := tx.ExecContext(ctx, insert, append(args, carID)...)
 	if err != nil {
 		return 0, err
 	}
@@ -127,7 +130,10 @@ func (s *Store) SaveTire(ctx context.Context, userID, carID, id int64, in TireIn
 	if err := in.normalize(today); err != nil {
 		return TireSet{}, err
 	}
-	id, err = s.writeTire(ctx, carID, id, in)
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		id, err = writeTire(ctx, tx, carID, id, in)
+		return err
+	})
 	if err != nil {
 		return TireSet{}, err
 	}
@@ -144,31 +150,20 @@ func (s *Store) SaveTire(ctx context.Context, userID, carID, id int64, in TireIn
 
 // writeTire speichert den Satz; eine korrigierte Saison gilt in derselben
 // Transaktion auch für seine Reifenwechsel.
-func (s *Store) writeTire(ctx context.Context, carID, id int64, in TireInput) (int64, error) {
+func writeTire(ctx context.Context, tx *sql.Tx, carID, id int64, in TireInput) (int64, error) {
 	args := []any{in.Name, in.Season, in.Size, in.Brand, in.DOT, in.TreadMM, in.TreadDate, in.Storage, in.KmBefore, in.Notes}
 	if id == 0 {
-		res, err := s.db.ExecContext(ctx, `INSERT INTO tire_sets(name, season, size, brand, dot, tread_mm, tread_date,
-			storage, km_before, notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, carID)...)
-		if err != nil {
-			return 0, err
-		}
-		return res.LastInsertId()
+		return write(ctx, tx, 0, `INSERT INTO tire_sets(name, season, size, brand, dot, tread_mm, tread_date,
+			storage, km_before, notes, car_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "", args, carID)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE tire_sets SET name = ?, season = ?, size = ?, brand = ?, dot = ?,
 		tread_mm = ?, tread_date = ?, storage = ?, km_before = ?, notes = ? WHERE id = ?`, append(args, id)...); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE visit_items SET tire_season = ? WHERE tire_set_id = ?
+	_, err := tx.ExecContext(ctx, `UPDATE visit_items SET tire_season = ? WHERE tire_set_id = ?
 		AND type_id IN (SELECT id FROM maintenance_types WHERE key = ? AND user_id IS NULL)`,
-		in.Season, id, maint.KeyTireChange); err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+		in.Season, id, maint.KeyTireChange)
+	return id, err
 }
 
 // DeleteTire entfernt den Satz; die Reifenwechsel behalten ihre Saison.
@@ -236,18 +231,21 @@ func (s *Store) SaveEquipment(ctx context.Context, userID, carID, id int64, in E
 		return Equipment{}, err
 	}
 	key := strings.ToLower(in.Name)
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM car_equipment WHERE car_id = ? AND name_key = ? AND id <> ?`,
-		carID, key, id).Scan(&n); err != nil {
-		return Equipment{}, err
-	}
-	if n > 0 {
-		return Equipment{}, apperr.Invalid("Diese Ausstattung ist schon erfasst.")
-	}
-	id, err = s.write(ctx, id,
-		`INSERT INTO car_equipment(name, name_key, state, note, car_id) VALUES(?, ?, ?, ?, ?)`,
-		`UPDATE car_equipment SET name = ?, name_key = ?, state = ?, note = ? WHERE id = ?`,
-		[]any{in.Name, key, in.State, in.Note}, carID)
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM car_equipment WHERE car_id = ? AND name_key = ? AND id <> ?`,
+			carID, key, id).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return apperr.Invalid("Diese Ausstattung ist schon erfasst.")
+		}
+		id, err = write(ctx, tx, id,
+			`INSERT INTO car_equipment(name, name_key, state, note, car_id) VALUES(?, ?, ?, ?, ?)`,
+			`UPDATE car_equipment SET name = ?, name_key = ?, state = ?, note = ? WHERE id = ?`,
+			[]any{in.Name, key, in.State, in.Note}, carID)
+		return err
+	})
 	if err != nil {
 		return Equipment{}, err
 	}
@@ -311,10 +309,13 @@ func (s *Store) SaveValuation(ctx context.Context, userID, carID, id int64, in V
 	if err := in.normalize(); err != nil {
 		return Valuation{}, err
 	}
-	id, err = s.write(ctx, id,
-		`INSERT INTO car_valuations(date, value_cents, source, car_id) VALUES(?, ?, ?, ?)`,
-		`UPDATE car_valuations SET date = ?, value_cents = ?, source = ? WHERE id = ?`,
-		[]any{in.Date, in.ValueCents, in.Source}, carID)
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		id, err = write(ctx, tx, id,
+			`INSERT INTO car_valuations(date, value_cents, source, car_id) VALUES(?, ?, ?, ?)`,
+			`UPDATE car_valuations SET date = ?, value_cents = ?, source = ? WHERE id = ?`,
+			[]any{in.Date, in.ValueCents, in.Source}, carID)
+		return err
+	})
 	if err != nil {
 		return Valuation{}, err
 	}

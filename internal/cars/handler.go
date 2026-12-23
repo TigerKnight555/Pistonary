@@ -15,7 +15,7 @@ type Handler struct {
 	VIN   vin.Client // Nullwert = NHTSA
 }
 
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/cars", require(http.HandlerFunc(h.list)))
 	mux.Handle("GET /api/cars/options", require(http.HandlerFunc(h.options)))
 	mux.Handle("POST /api/cars", require(http.HandlerFunc(h.create)))
@@ -27,6 +27,7 @@ func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Han
 	mux.Handle("PUT /api/cars/{id}/image", require(http.HandlerFunc(h.putImage)))
 	mux.Handle("DELETE /api/cars/{id}/image", require(http.HandlerFunc(h.deleteImage)))
 	h.attachmentRoutes(mux, require)
+	h.shareRoutes(mux, require)
 }
 
 func userID(r *http.Request) int64 {

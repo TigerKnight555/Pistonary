@@ -8,6 +8,7 @@ export const CAR_TABS = [
   ['teile', 'Teile'],
   ['wert', 'Wert'],
   ['fin', 'Fahrzeugdaten (FIN)'],
+  ['teilen', 'Teilen'],
 ];
 
 // Ein neues Fahrzeug hat nur Details; Unbekanntes führt dorthin.

@@ -73,7 +73,7 @@ func (s *Service) view(c config, found bool) view {
 var clock = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 // Routes registriert /api/reminders.
-func (s *Service) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (s *Service) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	handle := func(pattern string, f func(http.ResponseWriter, *http.Request, int64) error) {
 		mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			u, _ := auth.UserFrom(r.Context())

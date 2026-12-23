@@ -40,12 +40,32 @@ type Deps struct {
 	VIN      vin.Client          // Nullwert = NHTSA; Tests setzen einen eigenen Server
 	// Reminders sind die Discord-Erinnerungen; nil = eigener Dienst ohne Zeitplan.
 	Reminders *remind.Service
-	Undo      *undo.Store // nil = eigener Speicher; Tests beenden damit die Frist
+	Undo      *undo.Store          // nil = eigener Speicher; Tests beenden damit die Frist
+	OnRoute   func(pattern string) // meldet jede Route (Test der Zugriffsrechte)
+}
+
+type recording struct {
+	httpx.Router
+	on func(string)
+}
+
+func (m recording) Handle(pattern string, h http.Handler) {
+	m.on(pattern)
+	m.Router.Handle(pattern, h)
+}
+
+func (m recording) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	m.on(pattern)
+	m.Router.HandleFunc(pattern, h)
 }
 
 // New baut den kompletten Handler. Neue Fachbereiche registrieren hier ihre Routen.
 func New(d Deps) http.Handler {
-	mux := http.NewServeMux()
+	serveMux := http.NewServeMux()
+	var mux httpx.Router = serveMux
+	if d.OnRoute != nil {
+		mux = recording{serveMux, d.OnRoute}
+	}
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := d.DB.PingContext(r.Context()); err != nil {
@@ -113,7 +133,7 @@ func New(d Deps) http.Handler {
 		// Die SPA nutzt Hash-Routing (#/garage), daher reicht ein Dateiserver.
 		mux.Handle("/", frontend(d.Frontend))
 	}
-	var h http.Handler = mux
+	var h http.Handler = serveMux
 	if d.Backup != nil {
 		h = d.Backup.Guard(h)
 	}

@@ -23,7 +23,7 @@ const idle = 2 * time.Minute
 
 type Handler struct{ Service *Service }
 
-func (h *Handler) Routes(mux *http.ServeMux, requireAdmin func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, requireAdmin func(http.Handler) http.Handler) {
 	handle := func(pattern string, f http.HandlerFunc) { mux.Handle(pattern, requireAdmin(f)) }
 	handle("GET /api/system/backup", h.status)
 	handle("PUT /api/system/backup/settings", h.settings)

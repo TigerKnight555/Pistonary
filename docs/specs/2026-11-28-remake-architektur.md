@@ -123,11 +123,48 @@ Für jede Phase gibt es einen eigenen Detailplan unter `docs/plans/`, geschriebe
 | 5 Dashboard | Hero mit Kilometerzähler, „Als Nächstes fällig", Vormerkungen, Status- und Kosten-Widget, letzte Tankungen | `dashView`, `nextCard`, `todoCard` |
 | 6 Kosten | Ereignisse, sonstige Kosten, Kostenübersicht je Zeitraum, Jahresübersicht | `eventTable`, `invTable`, `costs`, `yearCard` |
 | 7 Garage-Extras | Reifensätze (DOT-Alter, Profil), Teilekatalog, Einkaufsliste, Ausstattung, Fahrzeugwert, Anhänge, FIN-Abfrage über NHTSA (serverseitig) | `tiresView`, `partsView`, `shopCard`, `equipView`, `valueView`, `nhtsaFetch` |
-| 8 Teilen | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
+| 8 Teilen (erledigt) | Fahrzeug mit anderen Benutzern teilen, Freigabe entfernen/verlassen | `shareView` |
 | 9 Daten & Backup | **v1-Import** (siehe unten), JSON-Export der eigenen Daten (siehe unten), nächtliche Sicherung von Datenbank und Bildern (`VACUUM INTO`, Zip, Aufbewahrung), Wiederherstellen | `exportJson`, `backupCard` |
 | 10 Komfort | Einstellungen (Theme, Farben inkl. Farben aus dem Fahrzeugfoto, aus Phase 2 verschoben; Einheiten, Statistik-Optionen, Erinnerungsschwellen, Passwort ändern), Benutzerverwaltung (Admins ernennen, Registrierung freigeben), Discord-Erinnerungen, iCal-Feed, PWA/Offline, Rückgängig beim Löschen | `settingsView`, `notifyCard`, `appCard`, `extractColors` |
 
 Nicht übernommen: Demo-Daten-Generator und „Alles löschen" (nur Prototyp), clientseitiges Passwort-Hashing.
+
+## Teilen (Phase 8)
+
+`car_shares(car_id, user_id)` (Migration 0015); Besitzer bleibt `cars.owner_id`. Es gibt genau eine Art
+Mitbenutzer. `cars.Access` liefert `RoleOwner` oder `RoleShared`, Fremde und Entfernte bekommen „nicht gefunden“;
+`cars.List` filtert passend dazu. Entzogener Zugriff wirkt ab der nächsten Anfrage.
+
+| Nur Besitzer (Mitbenutzer: 403) | Besitzer und Mitbenutzer |
+|---|---|
+| Stammdaten (auch „Wartungen ohne Eintrag“), Fahrzeug löschen, Fahrzeugbild, FIN-Abfrage, Typenschild-Fotos anlegen und löschen, Freigaben sehen, anlegen, andere entfernen | alles lesen; Tankungen (auch CSV-Import), Termine samt Belegen, Vormerkungen, Ereignisse, sonstige Kosten, Reifen, Ausstattung, Wert, Teile, Einkaufsliste, Wartungseinstellungen; selbst verlassen |
+
+`internal/server/share_test.go` prüft jede Route mit Fahrzeugbezug für Besitzer, Mitbenutzer, Fremde und
+Ex-Mitbenutzer und schlägt fehl, wenn eine neue Route in der Tabelle fehlt.
+
+**Freigaben:** `GET|POST /api/cars/{id}/shares`, `DELETE /api/cars/{id}/shares/{userId}`. Geteilt wird über die
+E-Mail eines registrierten Kontos, höchstens 20 je Fahrzeug, höchstens 10 Versuche je Benutzer in 15 Minuten
+(die Antwort verrät, ob es das Konto gibt). E-Mail-Adressen sieht nur der Besitzer. Das Fahrzeug-JSON nennt
+`role`, `ownerName` und für den Besitzer `sharedCount`.
+
+**Eigene Wartungsarten** gehören weiter einem Benutzer; alle Regeln stehen in `internal/cars/types.go`:
+
+- An einem Fahrzeug sichtbar und wählbar (`GET /api/cars/{id}/maintenance/types`, Übersicht und Prüfung aller
+  Eingaben) sind die Standardarten, die eigenen und alle dort verwendeten oder überwachten Arten. Andere private
+  Arten bleiben unsichtbar.
+- Ändern und löschen kann eine Art nur, wer sie angelegt hat. Löschen geht nicht, solange sie in Terminen steht,
+  an einem fremden Fahrzeug zugeordnet oder überwacht ist oder in Vormerkungen, Teilen bzw. der Einkaufsliste
+  eines geteilten Fahrzeugs steht.
+- Endet ein Zugriff (entfernt, verlassen, Konto gelöscht), bekommt der Besitzer für das Verwendete eine eigene
+  Art (gleiche wird wiederverwendet, sonst „Name (2)“) und die Einträge zeigen darauf.
+
+**Sammelstellen:** Dashboard, Kosten, Kalender und Discord umfassen geteilte Fahrzeuge, jeweils mit den
+Schwellen des Empfängers. Der Export enthält nur eigene Fahrzeuge (samt Einträgen der Mitbenutzer).
+Rückgängig setzt den Zugriff zum Zeitpunkt des Zurückholens voraus. Wird der Besitzer gelöscht, verschwindet das
+Fahrzeug auch für Mitbenutzer (die Rückfrage nennt die Zahl der Personen); wird ein Mitbenutzer gelöscht, nur
+seine Freigabe. Offline gespeicherte Stände nicht mehr sichtbarer Fahrzeuge entfallen beim nächsten Laden der
+Fahrzeugliste, wartende Tankungen bleiben mit Fehlermeldung stehen. Eine Wiederherstellung bringt auch die
+Freigaben des gesicherten Stands zurück.
 
 ## Teile, Einkaufsliste und Anhänge (Phase 7)
 
@@ -313,7 +350,7 @@ mit einem lokalen Test-Repo in WSL.
 ## Verbindliche Regeln für Phase 2–10
 
 1. Migrationen fügen nur Spalten (`ADD COLUMN`) oder neue Tabellen hinzu. Tabellen-Rebuilds nur mit der ersten Zeile `-- pistonary:foreign-keys-off`.
-2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock).
+2. Store-Code prüft `cars.Access`, bevor eine Transaktion geöffnet wird, und nutzt `*sql.DB` nie innerhalb einer Transaktion oder während über Zeilen iteriert wird (eine Verbindung, sonst Deadlock). Schreibzugriffe auf Einträge geteilter Fahrzeuge laufen zusätzlich über `cars.Store.Write`: Zugriff und Wählbarkeit der Wartungsart (`cars.Selectable`) werden in der Schreibtransaktion auf dem tx-Handle erneut geprüft, denn die Freigabe kann dazwischen enden.
 3. Jedes neue schreibgeschützte `Car`-Feld braucht einen Round-Trip-Test im Frontend (`toInput`-Whitelist).
 4. Migrationsnummern müssen branchübergreifend eindeutig sein; der Runner verweigert Duplikate.
 5. Eine ältere Programmversion muss ein neueres Schema tolerieren: Migrationen bleiben additiv, damit ein Rollback nach einer Migration weiter funktioniert.

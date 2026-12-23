@@ -56,6 +56,11 @@ type Car struct {
 	// VinData und VinFetchedAt sind nur lesbar (POST …/vin/lookup).
 	VinData      json.RawMessage `json:"vinData"`
 	VinFetchedAt *string         `json:"vinFetchedAt"`
+	// Nur lesbar: Rolle des anfragenden Benutzers ("owner"/"member"), Name des
+	// Besitzers und (nur für ihn) die Zahl der Mitbenutzer.
+	Role        string `json:"role"`
+	OwnerName   string `json:"ownerName"`
+	SharedCount *int   `json:"sharedCount,omitempty"`
 }
 
 // Normalize trimmt Texte, setzt Defaults und prüft alle Felder.

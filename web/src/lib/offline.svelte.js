@@ -2,7 +2,7 @@
 // Tankungen, die auf ihre Übertragung warten.
 import { api, useReadCache } from './api.js';
 import { idb } from './idb.js';
-import { cacheable, carFromList, createQueue } from './offline.js';
+import { cacheable, carFromList, createQueue, goneCarKeys } from './offline.js';
 import { quick } from './quick.svelte.js';
 
 let stale = $state(null); // Zeitpunkt des ältesten angezeigten Stands
@@ -18,6 +18,9 @@ useReadCache({
     stale = null;
     if (ticket !== epoch || !cacheable(url)) return;
     await idb.put('reads', url, { data, at: Date.now() }).catch(() => {});
+    if (url === '/api/cars') {
+      for (const key of goneCarKeys(await idb.keys('reads'), data)) await idb.del('reads', key).catch(() => {});
+    }
   },
   async load(url) {
     if (!cacheable(url)) return null;

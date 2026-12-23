@@ -1,4 +1,5 @@
-// Package export liefert die eigenen Daten eines Benutzers als JSON.
+// Package export liefert die eigenen Daten eines Benutzers als JSON: die eigenen
+// Fahrzeuge (samt Einträgen von Mitbenutzern), nicht die mit ihm geteilten.
 package export
 
 import (
@@ -15,15 +16,28 @@ import (
 
 type row = map[string]any
 
-const ownCars = `(SELECT id FROM cars WHERE owner_id = ?)`
+const (
+	ownCars  = `(SELECT id FROM cars WHERE owner_id = ?)`
+	ownCars1 = `(SELECT id FROM cars WHERE owner_id = ?1)`
+	// usedTypes sind die an eigenen Fahrzeugen verwendeten Arten.
+	usedTypes = `SELECT i.type_id FROM visit_items i JOIN visits v ON v.id = i.visit_id WHERE v.car_id IN ` + ownCars1 + `
+		UNION SELECT type_id FROM car_maintenance_settings WHERE tracked = 1 AND car_id IN ` + ownCars1 + `
+		UNION SELECT type_id FROM todos WHERE car_id IN ` + ownCars1 + ` AND type_id IS NOT NULL
+		UNION SELECT type_id FROM catalog_parts WHERE car_id IN ` + ownCars1 + ` AND type_id IS NOT NULL
+		UNION SELECT type_id FROM shopping_items WHERE car_id IN ` + ownCars1 + ` AND type_id IS NOT NULL`
+)
 
 // Die Abfragen nehmen alle Spalten, damit neue Felder von selbst mitkommen. Nur
 // bei users steht die Liste fest: der Passwort-Hash gehört nie hinein.
 var tables = map[string]string{
-	"cars":             `SELECT * FROM cars WHERE owner_id = ? ORDER BY id`,
-	"maintenanceTypes": `SELECT * FROM maintenance_types WHERE user_id = ? ORDER BY id`,
+	"cars": `SELECT * FROM cars WHERE owner_id = ? ORDER BY id`,
+	// Dazu die Arten von Mitbenutzern, die an eigenen Fahrzeugen vorkommen.
+	"maintenanceTypes": `SELECT * FROM maintenance_types WHERE user_id = ?1 OR user_id IS NOT NULL AND id IN (` + usedTypes + `)
+		ORDER BY id`,
+	// Nie Einstellungen zu ungenutzten privaten Arten von Mitbenutzern.
 	"carMaintenanceSettings": `SELECT s.*, t.key AS type_key, t.label AS type_label FROM car_maintenance_settings s
-		JOIN maintenance_types t ON t.id = s.type_id WHERE s.car_id IN ` + ownCars + ` ORDER BY s.car_id, s.type_id`,
+		JOIN maintenance_types t ON t.id = s.type_id WHERE s.car_id IN ` + ownCars1 + `
+		AND (t.user_id IS NULL OR t.user_id = ?1 OR t.id IN (` + usedTypes + `)) ORDER BY s.car_id, s.type_id`,
 	"refuelings": `SELECT * FROM refuelings WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"visits":     `SELECT * FROM visits WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
 	"events":     `SELECT * FROM events WHERE car_id IN ` + ownCars + ` ORDER BY car_id, date, id`,
@@ -140,7 +154,7 @@ func Collect(ctx context.Context, db *sql.DB, userID int64) (map[string]any, err
 }
 
 // Routes registriert GET /api/export.
-func Routes(mux *http.ServeMux, db *sql.DB, require func(http.Handler) http.Handler) {
+func Routes(mux httpx.Router, db *sql.DB, require func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/export", require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, _ := auth.UserFrom(r.Context())
 		data, err := Collect(r.Context(), db, u.ID)

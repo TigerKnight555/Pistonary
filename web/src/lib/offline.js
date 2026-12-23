@@ -3,7 +3,7 @@
 import { unreachable } from './api.js';
 
 // Nur Dashboard und Tankbuch; nie Konto-, System- oder Geheimdaten.
-const CACHEABLE = /^\/api\/(auth\/me|cars|maintenance\/types|cars\/\d+(\/(maintenance|todos|costs|refuelings|tires|shopping|catalog|fuel\/stats))?)(\?.*)?$/;
+const CACHEABLE = /^\/api\/(auth\/me|cars|maintenance\/types|cars\/\d+(\/(maintenance\/types|maintenance|todos|costs|refuelings|tires|shopping|catalog|fuel\/stats))?)(\?.*)?$/;
 
 export const cacheable = url => CACHEABLE.test(url);
 
@@ -18,6 +18,19 @@ export function carFromList(url, list) {
   const id = Number(url.match(/^\/api\/cars\/(\d+)$/)?.[1]);
   return (id && list?.find(c => c.id === id)) || null;
 }
+
+// Gespeicherte Stände von Fahrzeugen, die nicht mehr in der frischen Liste
+// stehen (gelöscht oder nicht mehr geteilt).
+export function goneCarKeys(keys, cars) {
+  const ids = new Set(cars.map(c => c.id));
+  return keys.filter(k => {
+    const id = k.match(/^\/api\/cars\/(\d+)([/?]|$)/)?.[1];
+    return id != null && !ids.has(Number(id));
+  });
+}
+
+const CAR_GONE = 'Das Fahrzeug ist nicht mehr verfügbar (gelöscht oder nicht mehr mit dir geteilt).';
+const REF_GONE = 'Diese Tankung wurde inzwischen gelöscht, die Korrektur lässt sich nicht übertragen. Bitte im Tankbuch prüfen und den Eintrag hier verwerfen.';
 
 // Fehler, bei denen die Übertragung anhält und später erneut versucht.
 const pause = status => status === 0 || status === 401 || status === 403 || status === 429 || status >= 500;
@@ -68,7 +81,15 @@ export function createQueue({ store, lock, send, me, car }) {
       res = await send(entry);
     } catch (e) {
       if (e.status == null || pause(e.status)) return false;
-      await reject(entry, e.message);
+      let message = e.message;
+      if (e.status === 404) {
+        // Bei einer Korrektur kann auch nur die Tankung gelöscht sein.
+        message = entry.serverId
+          ? await car(entry.carId).then(c => c?.createdAt && REF_GONE, c => c.status === 404 && CAR_GONE)
+          : CAR_GONE;
+        if (!message) return false;
+      }
+      await reject(entry, message);
       return null;
     }
     if (!res?.id) return false;

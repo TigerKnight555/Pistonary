@@ -8,6 +8,7 @@
   import { UNREC } from '../lib/maint.js';
   import { carImageUrl, saveNewCar, shrinkImage } from '../lib/image.js';
   import CarImage from '../components/CarImage.svelte';
+  import { deleteCarText, isMember } from '../lib/share.js';
 
   // id: 'new' oder ID als String; ondirty meldet ungespeicherte Änderungen.
   let { id, ondirty, mayLeave } = $props();
@@ -16,6 +17,8 @@
   let options = $state({ fuels: [], transmissions: [] });
   let f = $state(emptyForm(undefined, session.settings.unit));
   let car = null; // geladener Datensatz beim Bearbeiten
+  let member = $state(false); // mit mir geteilt: Stammdaten nur ansehen
+  let ownerName = $state('');
   let error = $state('');
   let busy = $state(false);
   let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
@@ -80,6 +83,8 @@
       options = await api.get('/api/cars/options');
       if (!isNew) {
         car = await api.get(`/api/cars/${id}`);
+        member = isMember(car);
+        ownerName = car.ownerName;
         f = toForm(car);
         imageVersion = car.imageVersion;
         saved = JSON.stringify(f);
@@ -123,9 +128,9 @@
   }
 
   async function remove() {
-    const answer = prompt(`${f.manufacturer} ${f.model} wird endgültig gelöscht. Zur Bestätigung LÖSCHEN eingeben.`);
-    if (answer !== 'LÖSCHEN') return;
     try {
+      // Frisch: die Zahl der Mitbenutzer kann sich geändert haben.
+      if (prompt(deleteCarText(await api.get(`/api/cars/${id}`))) !== 'LÖSCHEN') return;
       await api.del(`/api/cars/${id}`);
       go('/garage');
     } catch (err) {
@@ -138,8 +143,13 @@
   <div class="errline">{error}</div>
 {:else}
 <form class="card" style="display:flex;flex-direction:column;gap:14px" novalidate onsubmit={save}>
+  {#if member}
+    <p class="muted" style="margin:0">Die Stammdaten und das Bild kann nur {ownerName} ändern.</p>
+  {/if}
+  <fieldset class="plain" disabled={member}>
   <div class="imgfield">
     <CarImage src={preview} alt={`${f.manufacturer} ${f.model}`.trim() || 'Fahrzeugbild'} />
+    {#if !member}
     <div class="row">
       <label class="btn filebtn" class:disabled={imageBusy || busy}>
         {imageBusy ? 'Bild wird verarbeitet …' : 'Bild wählen'}
@@ -149,6 +159,7 @@
         <button type="button" class="btn danger" disabled={imageBusy || busy} onclick={removeImage}>Bild entfernen</button>
       {/if}
     </div>
+    {/if}
     <div class="errline" role="alert">{imageError}</div>
   </div>
   <div class="fgrid">
@@ -207,12 +218,19 @@
     <input type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="https://…" bind:value={f.catalogUrl}>
   </label>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
+  </fieldset>
   <div class="errline">{error}</div>
+  {#if !member}
   <div class="row">
     <button class="btn primary" type="submit" disabled={busy || imageBusy}>{isNew ? 'Fahrzeug anlegen' : 'Änderungen speichern'}</button>
     {#if !isNew}
       <button type="button" class="btn danger" style="margin-left:auto" onclick={remove}>Fahrzeug löschen</button>
     {/if}
   </div>
+  {/if}
 </form>
 {/if}
+
+<style>
+  .plain { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+</style>

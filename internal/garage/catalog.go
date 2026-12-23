@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
+	"github.com/TigerKnight555/Pistonary/internal/cars"
 )
 
 const maxNumbers = 30
@@ -59,25 +60,16 @@ func (in *CatalogInput) normalize() error {
 	return nil
 }
 
-// checkType: Die Wartungsart muss es für den Besitzer des Fahrzeugs geben.
-func (s *Store) checkType(ctx context.Context, userID, carID int64, typeID *int64) error {
+// checkType: Die Wartungsart muss am Fahrzeug wählbar sein (Aufruf in Write).
+func checkType(ctx context.Context, tx *sql.Tx, userID, carID int64, typeID *int64) error {
 	if typeID == nil {
 		return nil
 	}
-	car, err := s.cars.Get(ctx, userID, carID)
-	if err != nil {
-		return err
+	ok, err := cars.Selectable(ctx, tx, userID, carID, *typeID)
+	if err == nil && !ok {
+		return apperr.Invalid("Unbekannte Wartungsart.")
 	}
-	types, err := s.maint.Types(ctx, car.OwnerID)
-	if err != nil {
-		return err
-	}
-	for _, t := range types {
-		if t.ID == *typeID {
-			return nil
-		}
-	}
-	return apperr.Invalid("Unbekannte Wartungsart.")
+	return err
 }
 
 // target prüft den Zugriff: auf den Datensatz id oder (id 0) auf das Fahrzeug.
@@ -142,18 +134,17 @@ func (s *Store) SaveCatalogPart(ctx context.Context, userID, carID, id int64, in
 	if err := in.normalize(); err != nil {
 		return CatalogPart{}, err
 	}
-	if err := s.checkType(ctx, userID, carID, in.TypeID); err != nil {
-		return CatalogPart{}, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		if err := checkType(ctx, tx, userID, carID, in.TypeID); err != nil {
+			return err
+		}
+		id, err = writePart(ctx, tx, carID, id, in)
+		return err
+	})
 	if err != nil {
 		return CatalogPart{}, err
 	}
-	defer tx.Rollback()
-	if id, err = writePart(ctx, tx, carID, id, in); err != nil {
-		return CatalogPart{}, err
-	}
-	return CatalogPart{ID: id, CarID: carID, CatalogInput: in}, tx.Commit()
+	return CatalogPart{ID: id, CarID: carID, CatalogInput: in}, nil
 }
 
 func writePart(ctx context.Context, tx *sql.Tx, carID, id int64, in CatalogInput) (int64, error) {
@@ -234,13 +225,16 @@ func (s *Store) SaveShopping(ctx context.Context, userID, carID, id int64, in Sh
 	if err := in.normalize(); err != nil {
 		return ShoppingItem{}, err
 	}
-	if err := s.checkType(ctx, userID, carID, in.TypeID); err != nil {
-		return ShoppingItem{}, err
-	}
-	id, err = s.write(ctx, id,
-		`INSERT INTO shopping_items(name, part_no, done, type_id, car_id) VALUES(?, ?, ?, ?, ?)`,
-		`UPDATE shopping_items SET name = ?, part_no = ?, done = ?, type_id = ? WHERE id = ?`,
-		[]any{in.Name, in.PartNo, in.Done, in.TypeID}, carID)
+	err = s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		if err := checkType(ctx, tx, userID, carID, in.TypeID); err != nil {
+			return err
+		}
+		id, err = write(ctx, tx, id,
+			`INSERT INTO shopping_items(name, part_no, done, type_id, car_id) VALUES(?, ?, ?, ?, ?)`,
+			`UPDATE shopping_items SET name = ?, part_no = ?, done = ?, type_id = ? WHERE id = ?`,
+			[]any{in.Name, in.PartNo, in.Done, in.TypeID}, carID)
+		return err
+	})
 	if err != nil {
 		return ShoppingItem{}, err
 	}
@@ -253,9 +247,8 @@ func (s *Store) DeleteShopping(ctx context.Context, userID, id int64) error {
 
 // ClearShopping entfernt die abgehakten Einträge eines Fahrzeugs.
 func (s *Store) ClearShopping(ctx context.Context, userID, carID int64) error {
-	if _, err := s.cars.Access(ctx, userID, carID); err != nil {
+	return s.cars.Write(ctx, userID, carID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM shopping_items WHERE car_id = ? AND done = 1`, carID)
 		return err
-	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM shopping_items WHERE car_id = ? AND done = 1`, carID)
-	return err
+	})
 }

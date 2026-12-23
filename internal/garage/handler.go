@@ -23,7 +23,7 @@ func today() string {
 
 type action func(w http.ResponseWriter, r *http.Request, userID, id int64) (int, any, error)
 
-func route(mux *http.ServeMux, require func(http.Handler) http.Handler, pattern string, f action) {
+func route(mux httpx.Router, require func(http.Handler) http.Handler, pattern string, f action) {
 	mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httpx.PathID(r, "id")
 		if !ok {
@@ -44,7 +44,7 @@ func route(mux *http.ServeMux, require func(http.Handler) http.Handler, pattern 
 }
 
 // crud registriert Anlegen, Ändern und Löschen; save bekommt carID oder id.
-func crud[In, Out any](mux *http.ServeMux, require func(http.Handler) http.Handler, name string,
+func crud[In, Out any](mux httpx.Router, require func(http.Handler) http.Handler, name string,
 	save func(ctx context.Context, userID, carID, id int64, in In) (Out, error),
 	remove func(ctx context.Context, userID, id int64) error) {
 	write := func(status int, create bool) action {
@@ -68,7 +68,7 @@ func crud[In, Out any](mux *http.ServeMux, require func(http.Handler) http.Handl
 	})
 }
 
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	route(mux, require, "GET /api/cars/{id}/tires", func(_ http.ResponseWriter, r *http.Request, userID, carID int64) (int, any, error) {
 		out, err := h.Store.Tires(r.Context(), userID, carID, today())
 		return http.StatusOK, out, err

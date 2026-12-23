@@ -13,7 +13,7 @@ type Handler struct{ Store *Store }
 
 type handle = func(w http.ResponseWriter, r *http.Request, userID, id int64) (int, any, error)
 
-func (h *Handler) Routes(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+func (h *Handler) Routes(mux httpx.Router, require func(http.Handler) http.Handler) {
 	route := func(pattern string, f handle) {
 		mux.Handle(pattern, require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := httpx.PathID(r, "id")
