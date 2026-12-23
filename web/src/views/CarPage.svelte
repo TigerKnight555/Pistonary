@@ -8,6 +8,8 @@
   import EquipmentTab from './car/EquipmentTab.svelte';
   import ValueTab from './car/ValueTab.svelte';
   import VinTab from './car/VinTab.svelte';
+  import PlatePhotos from './car/PlatePhotos.svelte';
+  import PartsTab from './car/PartsTab.svelte';
 
   let { id, tab } = $props();
 
@@ -53,9 +55,12 @@
     <TiresTab car={car.data} />
   {:else if current === 'ausstattung'}
     <EquipmentTab car={car.data} />
+  {:else if current === 'teile'}
+    {#key car.data.id}<PartsTab car={car.data} />{/key}
   {:else if current === 'wert'}
     <ValueTab car={car.data} />
   {:else}
     <VinTab car={car.data} blocked={dirty} />
+    {#key car.data.id}<PlatePhotos car={car.data} />{/key}
   {/if}
 {/if}

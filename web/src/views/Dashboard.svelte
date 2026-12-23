@@ -12,6 +12,7 @@
   import CostCard from './dash/CostCard.svelte';
   import RecentCard from './dash/RecentCard.svelte';
   import TireCard from './dash/TireCard.svelte';
+  import ShopCard from './dash/ShopCard.svelte';
 
   let { user } = $props();
 
@@ -61,6 +62,7 @@
         <NextCard {car} overview={overview.data} error={overview.error} {today} />
         <TodoCard {car} todos={todos.data} error={todos.error} {today} />
         <TireCard {car} tires={tires.data} error={tires.error} />
+        {#key car.id}<ShopCard {car} overview={overview.data} todos={todos.data} />{/key}
       </div>
       <div class="col">
         <StatusCard {car} overview={overview.data} error={overview.error} />

@@ -1,11 +1,11 @@
 // Fahrzeugseite: Tabs, Reifen, Ausstattung und Wert (ohne DOM).
 import { parseDecimal, toCents, kmToOdo, odoToKm } from './format.js';
 
-// Teil B ergänzt hier 'teile'.
 export const CAR_TABS = [
   ['details', 'Details'],
   ['reifen', 'Reifen'],
   ['ausstattung', 'Ausstattung'],
+  ['teile', 'Teile'],
   ['wert', 'Wert'],
   ['fin', 'Fahrzeugdaten (FIN)'],
 ];

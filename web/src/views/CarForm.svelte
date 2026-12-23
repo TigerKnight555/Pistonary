@@ -200,6 +200,10 @@
       {#each Object.entries(UNREC) as [k, l]}<option value={k}>{l}</option>{/each}
     </select>
   </label>
+  <label class="f">
+    <span>Link zum Originalteilekatalog</span>
+    <input type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="https://…" bind:value={f.catalogUrl}>
+  </label>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
   <div class="errline">{error}</div>
   <div class="row">

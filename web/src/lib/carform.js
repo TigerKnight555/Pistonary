@@ -6,7 +6,7 @@ export function emptyForm(year = new Date().getFullYear()) {
     manufacturer: '', model: '', year: String(year), plate: '', power: '', powerUnit: 'PS',
     engineCcm: '', fuel: 'Benzin', transmission: 'Manuell', purchaseDate: '', odoUnit: 'km',
     mileage: '', notes: '', unrecordedDefault: 'purchase', tax: '', insurance: '', purchasePrice: '',
-    vin: '', modelCode: '', engineCode: '', colorCode: '', colorName: '',
+    vin: '', modelCode: '', engineCode: '', colorCode: '', colorName: '', catalogUrl: '',
   };
 }
 
@@ -34,6 +34,7 @@ export function toForm(car) {
     engineCode: car.engineCode ?? '',
     colorCode: car.colorCode ?? '',
     colorName: car.colorName ?? '',
+    catalogUrl: car.catalogUrl ?? '',
   };
 }
 
@@ -78,5 +79,6 @@ export function toInput(form, car = null) {
     engineCode: form.engineCode,
     colorCode: form.colorCode,
     colorName: form.colorName,
+    catalogUrl: String(form.catalogUrl).trim(),
   };
 }

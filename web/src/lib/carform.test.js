@@ -68,7 +68,7 @@ test('toInput schickt nur die Input-Felder der API (Whitelist)', () => {
   assert.deepEqual(Object.keys(i).sort(), [
     'engineCcm', 'fuel', 'insuranceCents', 'manufacturer', 'mileageKm', 'model', 'notes', 'odoUnit',
     'plate', 'powerPs', 'powerUnit', 'purchaseDate', 'purchasePriceCents', 'taxCents', 'transmission', 'unrecordedDefault', 'year',
-    'vin', 'modelCode', 'engineCode', 'colorCode', 'colorName',
+    'vin', 'modelCode', 'engineCode', 'colorCode', 'colorName', 'catalogUrl',
   ].sort());
   assert.deepEqual(Object.keys(toInput(emptyForm(2020))).sort(), Object.keys(i).sort());
 });
@@ -98,9 +98,9 @@ test('toInput schickt die schreibgeschützte imageVersion nicht zurück', () => 
 test('Kaufpreis und FIN-Felder überstehen den Round-Trip, vinData wird nicht zurückgeschickt', () => {
   const c = {
     ...car, purchasePriceCents: 1234567, vin: 'JT2ST87F5M0012345', modelCode: 'ST184', engineCode: '5S',
-    colorCode: '3E5', colorName: 'Rot', vinData: { Make: 'TOYOTA' }, vinFetchedAt: '2026-12-01 10:00:00',
+    colorCode: '3E5', colorName: 'Rot', catalogUrl: 'https://example.org/katalog', vinData: { Make: 'TOYOTA' }, vinFetchedAt: '2026-12-01 10:00:00',
   };
   const i = toInput(toForm(c), c);
-  for (const k of ['purchasePriceCents', 'vin', 'modelCode', 'engineCode', 'colorCode', 'colorName']) assert.equal(i[k], c[k], k);
+  for (const k of ['purchasePriceCents', 'vin', 'modelCode', 'engineCode', 'colorCode', 'colorName', 'catalogUrl']) assert.equal(i[k], c[k], k);
   assert.ok(!('vinData' in i) && !('vinFetchedAt' in i));
 });
