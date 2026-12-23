@@ -312,6 +312,10 @@ Reifenwarnungen, je Eintrag einmal bei „bald fällig“ und einmal bei „übe
 Erinnerung mit einer Meldung ab. Die Adresse ist ein Geheimnis: Sie wird nie wieder angezeigt, steht nicht im
 Export, aber in der Datenbank und damit auch in den Sicherungen.
 
+Administratoren bekommen auf demselben Weg Bescheid, wenn die Sicherung auf dem Server oder die Kopie ins zweite
+Ziel fehlschlägt: zur gewählten Uhrzeit, danach wöchentlich, solange es dabei bleibt, und einmal, wenn es wieder
+klappt. Das lässt sich unter „Einstellungen“ abwählen. Ist der Server selbst aus, kommt keine Nachricht.
+
 **Kalender-Abo:** „Adresse erzeugen“ liefert `…/kalender/<Token>.ics` für Kalender-Apps. Jeder mit der Adresse
 kann den Kalender lesen (Wartungen, HU, Vormerkungen; keine Preise, FIN oder Kennzeichen). Sie wird nur
 einmal angezeigt; neu erzeugen oder abschalten macht die alte ungültig. Auch ein neues

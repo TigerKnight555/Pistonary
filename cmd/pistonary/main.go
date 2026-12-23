@@ -128,6 +128,7 @@ func run() error {
 	}()
 
 	reminders := remind.New(db.DB, remind.Options{})
+	reminders.Backup = backups.Health
 	reminding := make(chan struct{})
 	go func() {
 		defer close(reminding)
