@@ -202,6 +202,11 @@ Freigabe jederzeit entfernen, Mitbenutzer können sie selbst beenden; die Eintr�
 der Besitzer sein Konto, ist das Fahrzeug auch für die anderen weg. Nach einer Wiederherstellung gelten die
 Freigaben des gesicherten Stands.
 
+Eine Freigabe wirkt sofort, ohne Zustimmung der anderen Person, und zeigt ihr den Kontonamen des Besitzers.
+
+**Zurück auf v2.8.0:** Vorher alle Freigaben beenden. Solange die ältere Version läuft, weder Konten noch
+Wartungsarten löschen.
+
 ### Eigene Daten exportieren
 
 In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
