@@ -8,6 +8,7 @@
   import { readingHint, toReadings } from '../../lib/refuel.js';
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
+  import OdoField from '../../components/OdoField.svelte';
 
   // item = bestehender Eintrag oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
   let { kind, car, item, others = [], onsaved, onclose } = $props();
@@ -15,7 +16,7 @@
   const isEvent = untrack(() => kind === 'event');
   const unit = untrack(() => (car.odoUnit === 'mi' ? 'mi' : 'km'));
   const today = new Date().toLocaleDateString('sv-SE');
-  let f = $state(untrack(() => (isEvent ? eventForm(item, unit, today) : expenseForm(item, today))));
+  let f = $state(untrack(() => (isEvent ? { ...eventForm(item, unit, today), odo: unit } : expenseForm(item, today))));
   let error = $state('');
   let busy = $state(false);
   let open = $state(true);
@@ -78,10 +79,7 @@
         </select>
       </label>
       <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-      <label class="f">
-        <span>Tachostand ({unit === 'mi' ? 'Meilen' : 'km'})</span>
-        <input type="number" min="0" step="any" inputmode="decimal" bind:value={f.mileage}>
-      </label>
+      <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={item?.mileageKm ?? null} />
       <label class="f"><span>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
     </div>
     {#if hint}<div class="warnline" role="status">{hint}</div>{/if}

@@ -157,11 +157,12 @@ export const TIRE_KEYS = ['tire_change', 'tire_replacement'];
 export const effectiveTireSet = (pos, suggestedId) =>
   (TIRE_KEYS.includes(pos.typeKey) && (pos.tireSetId ?? (pos.typeKey === 'tire_change' ? suggestedId : null))) || null;
 
+// form.odo: im Dialog gewählte Einheit, sonst die des Fahrzeugs.
 export function toVisitInput(form, unit, suggestedId = null) {
   const shop = form.performedBy === 'shop';
   return {
     date: form.date,
-    mileageKm: odoToKm(parseDecimal(form.mileage), unit, form.oldMileageKm),
+    mileageKm: odoToKm(parseDecimal(form.mileage), form.odo ?? unit, form.oldMileageKm),
     performedBy: form.performedBy,
     shop: shop ? text(form.shop) : '',
     laborCents: shop ? toCents(form.labor) : null,

@@ -5,9 +5,10 @@
   import { offline } from '../lib/offline.svelte.js';
   import { createOrQueue } from '../lib/offline.js';
   import { session } from '../lib/session.svelte.js';
-  import { num, parseDecimal, odoToKm, MI } from '../lib/format.js';
+  import { num, MI } from '../lib/format.js';
   import { emptyRefuelForm, refuelToForm, recalc, toRefuelInput, validateRefuel, refuelHint } from '../lib/refuel.js';
   import Dialog from '../components/Dialog.svelte';
+  import OdoField from '../components/OdoField.svelte';
 
   // refuel = bestehende Tankung (Bearbeiten) oder null (neu). refuelings = alle Tankungen des Fahrzeugs.
   // pending = eine noch nicht übertragene Tankung aus der Warteschlange.
@@ -18,7 +19,7 @@
   const last = untrack(() => (refuelings.length ? refuelings[refuelings.length - 1] : null));
   const unit = untrack(() => car.odoUnit);
   const existing = untrack(() => refuel ?? pending?.input ?? null);
-  let f = $state(existing ? refuelToForm(existing, unit) : emptyRefuelForm(today, last));
+  let f = $state({ ...(existing ? refuelToForm(existing, unit) : emptyRefuelForm(today, last)), odo: unit });
   // Bleibt für jeden weiteren Versuch dieses Dialogs gleich.
   const key = untrack(() => pending?.key ?? newKey());
   // Schon beim Öffnen: nach einem 401 ist niemand mehr angemeldet.
@@ -30,10 +31,6 @@
 
   const grades = $derived([...new Set(refuelings.map(r => r.grade).filter(Boolean))]);
   const stations = $derived([...new Set(refuelings.map(r => r.station).filter(Boolean))]);
-  const kmHint = $derived.by(() => {
-    const v = parseDecimal(f.mileage);
-    return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, existing?.mileageKm), 1)} km` : '';
-  });
 
   const hint = $derived(refuelHint(toRefuelInput(f, unit, existing?.mileageKm ?? null), refuelings, refuel?.id ?? null, unit));
 
@@ -95,11 +92,7 @@
   </p>
   <div class="fgrid">
     <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-    <label class="f">
-      <span class="req">Kilometerstand ({unit === 'mi' ? 'Meilen' : 'km'})</span>
-      <input type="number" min="0" step="any" inputmode="decimal" bind:value={f.mileage}>
-      {#if kmHint}<span class="small muted">{kmHint}</span>{/if}
-    </label>
+    <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={existing?.mileageKm ?? null} required />
   </div>
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <div class="three">

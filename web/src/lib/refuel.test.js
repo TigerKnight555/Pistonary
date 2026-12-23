@@ -28,7 +28,7 @@ test('toRefuelInput: Meilen werden zu km, unveränderter Stand bleibt', () => {
 
 test('validateRefuel', () => {
   assert.match(validateRefuel({ date: '', mileageKm: 1, liters: 1, priceCents: 1 }), /Datum/);
-  assert.match(validateRefuel({ date: 'x', mileageKm: null, liters: 1, priceCents: 1 }), /Kilometerstand/);
+  assert.match(validateRefuel({ date: 'x', mileageKm: null, liters: 1, priceCents: 1 }), /Tachostand/);
   assert.match(validateRefuel({ date: 'x', mileageKm: 1, liters: null, priceCents: 1 }), /zwei/);
   assert.equal(validateRefuel({ date: 'x', mileageKm: 1, liters: 1, priceCents: 0 }), '');
 });

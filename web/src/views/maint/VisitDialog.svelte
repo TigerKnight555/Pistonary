@@ -1,11 +1,12 @@
 <script>
   import { onDestroy, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { num, eur, fdate, parseDecimal, odoToKm } from '../../lib/format.js';
+  import { eur, fdate } from '../../lib/format.js';
   import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, OILS } from '../../lib/maint.js';
   import { readingHint, toReadings } from '../../lib/refuel.js';
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
+  import OdoField from '../../components/OdoField.svelte';
   import VisitPosition from './VisitPosition.svelte';
   import Thumbs from '../../components/Thumbs.svelte';
   import { shrinkImage } from '../../lib/image.js';
@@ -21,10 +22,10 @@
   const unit = untrack(() => car.odoUnit);
   const today = new Date().toLocaleDateString('sv-SE');
   let addId = $state('');
-  let f = $state(untrack(() => visitForm({
+  let f = $state(untrack(() => ({ odo: unit, ...visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
     lastVisit: overview.visits[0], today, todo,
-  })));
+  }) })));
   let error = $state('');
   let partsNote = $state('');
   let busy = $state(false);
@@ -52,10 +53,6 @@
     self: visit && { kind: 'visit', id: visit.id }, currentKm: overview.currentMileageKm || null, today, odoUnit: unit,
   }));
   const total = $derived(totalCents(toVisitInput(f, unit)));
-  const kmHint = $derived.by(() => {
-    const v = parseDecimal(f.mileage);
-    return unit === 'mi' && v != null ? `= ${num(odoToKm(v, unit, f.oldMileageKm), 1)} km` : '';
-  });
 
   function addType() {
     const t = more.find(x => x.id === Number(addId));
@@ -193,11 +190,7 @@
   {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
   <div class="fgrid">
     <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-    <label class="f">
-      <span>Tachostand ({unit === 'mi' ? 'Meilen' : 'km'})</span>
-      <input type="number" min="0" step="any" inputmode="decimal" bind:value={f.mileage}>
-      {#if kmHint}<span class="small muted">{kmHint}</span>{/if}
-    </label>
+    <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={f.oldMileageKm} />
   </div>
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <div class="seg" role="group" aria-label="Durchgeführt von" style="align-self:flex-start">
