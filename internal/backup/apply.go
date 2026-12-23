@@ -39,6 +39,7 @@ type RestoreResult struct {
 // Für Tests: rename und writeFile simulieren Fehler, step Abbrüche, clock die Uhr.
 var (
 	rename    = os.Rename
+	mkdir     = os.Mkdir
 	writeFile = writeAtomic
 	step      = func(string) {}
 	clock     = time.Now
@@ -46,11 +47,17 @@ var (
 
 const uploadsDir = "uploads"
 
+// maxAttempts: Beendet das Einspielen den Server so oft (etwa zu wenig
+// Speicher), kommt der alte Stand zurück.
+const maxAttempts = 3
+
 // dbFiles gehören zusammen. -wal und -shm werden nur beiseite gelegt.
 var dbFiles = []string{dbName, dbName + "-wal", dbName + "-shm"}
 
+func resultPath(dataDir string) string { return filepath.Join(restoreDir(dataDir), "result.json") }
+
 func readRestoreResult(dataDir string) *RestoreResult {
-	b, err := os.ReadFile(filepath.Join(restoreDir(dataDir), "result.json"))
+	b, err := os.ReadFile(resultPath(dataDir))
 	if err != nil {
 		return nil
 	}
@@ -96,8 +103,7 @@ func ApplyPending(dataDir string) error {
 type applier struct {
 	dataDir, staged, old string
 	m                    marker
-	resumed              bool   // ein früherer Lauf wurde unterbrochen
-	rescue               string // Ordner mit unerwarteten Dateien; "" = keine
+	resumed              bool // ein früherer Lauf wurde unterbrochen
 }
 
 func newApplier(dataDir string, m marker) *applier {
@@ -134,7 +140,14 @@ func (a *applier) enter(phase string) error {
 
 func (a *applier) run() error {
 	if a.m.Phase != phaseRollback && a.m.Phase != phaseDone {
-		if err := a.forward(); err != nil {
+		var err error
+		if a.resumed {
+			err = a.countAttempt()
+		}
+		if err == nil {
+			err = a.forward()
+		}
+		if err != nil {
 			log.Printf("Wiederherstellung fehlgeschlagen, der alte Stand bleibt: %v", err)
 			if a.m.Phase == phaseStart {
 				a.giveUp(publicError(err))
@@ -152,6 +165,19 @@ func (a *applier) run() error {
 		}
 	}
 	a.finish()
+	return nil
+}
+
+// countAttempt zählt einen erneuten Lauf. Lässt sich das nicht speichern, geht
+// es trotzdem weiter.
+func (a *applier) countAttempt() error {
+	if a.m.Attempts >= maxAttempts {
+		return apperr.Invalid("Das Einspielen wurde dreimal abgebrochen (etwa wegen zu wenig Arbeitsspeicher).")
+	}
+	a.m.Attempts++
+	if err := writeJSON(markerPath(a.dataDir), a.m); err != nil {
+		log.Printf("Wiederherstellung: Versuch nicht gezählt: %v", err)
+	}
 	return nil
 }
 
@@ -257,6 +283,12 @@ func (a *applier) begin() error {
 	if err := os.MkdirAll(a.old, 0o700); err != nil {
 		return err
 	}
+	// Jetzt anlegen, solange noch nichts verschoben ist: Später könnte dafür der
+	// Platz fehlen.
+	a.m.Rescue, a.m.Attempts = a.rescueName(), 1
+	if err := mkdir(a.current(a.m.Rescue), 0o700); err != nil {
+		return err
+	}
 	a.m.Had = map[string]bool{}
 	for _, item := range a.items() {
 		a.m.Had[item] = exists(a.current(item))
@@ -287,23 +319,35 @@ func (a *applier) rescueUnexpected() error {
 	return nil
 }
 
+func (a *applier) rescueName() string {
+	base := "rettung-" + clock().Format(stampLayout)
+	name := base
+	for i := 2; exists(a.current(name)); i++ {
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	return name
+}
+
+// keepAside verschiebt item in den Rettungsordner, ohne dort etwas zu ersetzen.
 func (a *applier) keepAside(item string) error {
 	if !exists(a.current(item)) {
 		return nil
 	}
-	if a.rescue == "" {
-		base := a.current("rettung-" + clock().Format(stampLayout))
-		dir := base
-		for i := 2; exists(dir); i++ {
-			dir = fmt.Sprintf("%s-%d", base, i)
-		}
-		if err := os.Mkdir(dir, 0o700); err != nil {
+	if a.m.Rescue == "" {
+		a.m.Rescue = a.rescueName()
+	}
+	dir := a.current(a.m.Rescue)
+	if !exists(dir) {
+		if err := mkdir(dir, 0o700); err != nil {
 			return err
 		}
-		a.rescue = dir
 	}
-	log.Printf("Wiederherstellung: unerwartet vorhanden, nach %s verschoben: %s", a.rescue, item)
-	return move(a.current(item), filepath.Join(a.rescue, item))
+	to := filepath.Join(dir, item)
+	for i := 2; exists(to); i++ {
+		to = filepath.Join(dir, fmt.Sprintf("%s-%d", item, i))
+	}
+	log.Printf("Wiederherstellung: unerwartet vorhanden, nach %s verschoben: %s", dir, item)
+	return move(a.current(item), to)
 }
 
 // clear räumt den Platz für den alten Stand. Nach einem Abbruch kann dort etwas
@@ -372,11 +416,15 @@ func (a *applier) finish() {
 		res.Message = "Wiederherstellung fehlgeschlagen, der bisherige Stand wurde behalten: " + a.m.Error
 	} else if a.m.Safety != "" {
 		res.Message += " Der vorherige Stand liegt in " + a.m.Safety + "."
+		if a.m.Note != "" {
+			res.Message += " Achtung zu dieser Kopie: " + a.m.Note
+		}
 	}
-	if a.rescue != "" {
-		res.Message += " Unerwartet vorhandene Dateien liegen im Datenordner unter " + filepath.Base(a.rescue) + "."
+	// Ein leerer Rettungsordner verschwindet, ein benutzter lässt sich nicht löschen.
+	if dir := a.current(a.m.Rescue); a.m.Rescue != "" && os.Remove(dir) != nil && exists(dir) {
+		res.Message += " Unerwartet vorhandene Dateien liegen im Datenordner unter " + a.m.Rescue + "."
 	}
-	note(writeJSON(filepath.Join(restoreDir(a.dataDir), "result.json"), res))
+	note(writeJSON(resultPath(a.dataDir), res))
 	step("result")
 	note(dropMarker(a.dataDir))
 	step("unmarked")

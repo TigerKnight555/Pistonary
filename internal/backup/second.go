@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -93,8 +94,9 @@ func (s *Service) copySecond(ctx context.Context, name string, keep int, mayPrun
 		log.Printf("Sicherung: zweites Ziel: %v", err)
 		return publicError(err)
 	}
+	var gone []string
 	save := func() {
-		if err := s.store.saveJSON(ctx, keySecond, st); err != nil && ctx.Err() == nil {
+		if err := s.store.saveSecond(ctx, st, gone); err != nil && ctx.Err() == nil {
 			log.Printf("Sicherung: Stand des zweiten Ziels speichern: %v", err)
 		}
 	}
@@ -107,28 +109,49 @@ func (s *Service) copySecond(ctx context.Context, name string, keep int, mayPrun
 	save()
 
 	type outcome struct {
-		own []string
-		err error
+		gone []string
+		err  error
 	}
 	copyCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var progress atomic.Int64
 	done := make(chan outcome, 1)
 	own := slices.Clone(st.Own)
+	// Der Name im Ziel wird vor dem Kopieren gespeichert.
+	reserved, recorded := make(chan string), make(chan struct{})
+	record := func(name string) error {
+		select {
+		case reserved <- name:
+		case <-copyCtx.Done():
+			return copyCtx.Err()
+		}
+		select {
+		case <-recorded:
+			return nil
+		case <-copyCtx.Done():
+			return copyCtx.Err()
+		}
+	}
 	go func() {
 		defer s.copying.Store(false)
-		own, err := fillSecond(copyCtx, filepath.Join(s.Dir(), name), s.SecondDir, name, own, keep, mayPrune,
-			func() { progress.Add(1) })
-		done <- outcome{own, err}
+		gone, err := fillSecond(copyCtx, filepath.Join(s.Dir(), name), s.SecondDir, own, keep, mayPrune,
+			record, func() { progress.Add(1) })
+		done <- outcome{gone, err}
 	}()
 
 	timer := time.NewTicker(stall)
 	defer timer.Stop()
 	for seen := int64(-1); ; {
 		select {
+		case n := <-reserved:
+			st.Own = append(st.Own, n)
+			save()
+			close(recorded)
 		case o := <-done:
+			gone = o.gone
+			st.Own = without(st.Own, gone)
 			if o.err == nil {
-				st.Own, st.Error = o.own, ""
+				st.Error = ""
 			} else {
 				log.Printf("Sicherung: zweites Ziel: %v", o.err)
 				if ctx.Err() == nil {
@@ -153,16 +176,40 @@ func (s *Service) copySecond(ctx context.Context, name string, keep int, mayPrun
 }
 
 // fillSecond läuft in der Goroutine und berührt nur Dateien, nie die Datenbank.
-func fillSecond(ctx context.Context, from, dir, name string, own []string, keep int, mayPrune bool, tick func()) ([]string, error) {
+// gone sind die eigenen Namen, die nicht (mehr) im Ziel liegen, auch bei Fehlern.
+func fillSecond(ctx context.Context, from, dir string, own []string, keep int, mayPrune bool,
+	record func(string) error, tick func()) (gone []string, err error) {
 	if _, err := stat(dir); err != nil {
 		return nil, err
 	}
-	removeStale(dir)
+	removeStale(dir, time.Hour)
+	// Ein Abbruch kann eine leere Reservierung hinterlassen haben.
+	for _, n := range own {
+		if info, err := os.Lstat(filepath.Join(dir, n)); err == nil && info.Size() == 0 && time.Since(info.ModTime()) >= time.Hour {
+			remove(dir, []string{n})
+		}
+	}
 	if mayPrune {
 		if err := makeRoom(from, dir, own); err != nil {
 			return nil, err
 		}
 	}
+	name, err := reserve(dir, filepath.Base(from))
+	if err != nil {
+		return nil, err
+	}
+	// Nach einem Fehler verschwindet die noch leere Reservierung.
+	defer func() {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Size() == 0 {
+			if os.Remove(filepath.Join(dir, name)) == nil {
+				gone = append(gone, name)
+			}
+		}
+	}()
+	if err := record(name); err != nil {
+		return nil, err
+	}
+	step("copy")
 	if err := copyTo(ctx, from, dir, name, tick); err != nil {
 		return nil, err
 	}
@@ -170,10 +217,37 @@ func fillSecond(ctx context.Context, from, dir, name string, own []string, keep 
 	if mayPrune {
 		pruneOwn(dir, own, keep, name)
 	}
-	if left, err := present(dir, own); err == nil {
-		own = left
+	left, err := present(dir, own)
+	if err != nil {
+		return nil, nil // Nichts vergessen, was vielleicht noch da ist.
 	}
-	return own, nil
+	return without(own, left), nil
+}
+
+// reserve legt unter name oder, falls vergeben, unter dem nächsten freien
+// Zeitstempel eine leere Datei an. Vorhandenes wird nie ersetzt, auch nicht von
+// einer zweiten Installation, die gleichzeitig kopiert.
+func reserve(dir, name string) (string, error) {
+	m := backupName.FindStringSubmatch(name)
+	if m == nil {
+		return "", errors.New("unerwarteter Name der Sicherung")
+	}
+	at, err := time.Parse(stampLayout, m[1])
+	if err != nil {
+		return "", err
+	}
+	for range 3600 {
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return name, f.Close()
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		at = at.Add(time.Second)
+		name = prefixBackup + at.Format(stampLayout) + ".zip"
+	}
+	return "", errors.New("kein freier Dateiname im zweiten Ziel")
 }
 
 // makeRoom löscht auf einem vollen Ziel die ältesten eigenen Sicherungen, aber nie

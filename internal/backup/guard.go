@@ -21,16 +21,24 @@ func (s *Service) Guard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		s.writes.RLock()
+		// Nicht warten: Wartet oder hält freeze die Sperre, sofort absagen.
+		if !s.writes.TryRLock() {
+			refuse(w)
+			return
+		}
 		defer s.writes.RUnlock()
 		if s.frozen.Load() {
-			w.Header().Set("Retry-After", "30")
-			httpx.WriteError(w, http.StatusServiceUnavailable,
-				"Eine Wiederherstellung läuft, Änderungen sind gerade nicht möglich. Bitte gleich noch einmal versuchen.")
+			refuse(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func refuse(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "30")
+	httpx.WriteError(w, http.StatusServiceUnavailable,
+		"Eine Wiederherstellung läuft, Änderungen sind gerade nicht möglich. Bitte gleich noch einmal versuchen.")
 }
 
 // freeze sperrt neue Schreibvorgänge und wartet laufende ab.

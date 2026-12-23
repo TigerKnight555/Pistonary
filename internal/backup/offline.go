@@ -76,7 +76,12 @@ func CLIBackup(ctx context.Context, dataDir, secondDir, version string, out io.W
 // (pre-update-*.db, pre-import-v1-*.db); dann bleiben die Bilder, wie sie sind.
 func CLIRestore(ctx context.Context, dataDir, version, path string, out io.Writer) error {
 	release, err := lockData(dataDir, true, min(lockWait, 3*time.Second))
-	if err != nil && !errors.Is(err, errLocked) {
+	switch {
+	case errors.Is(err, errNoLocking):
+		// Dann schützt nur noch die Prüfung der Datenbank selbst.
+		fmt.Fprintf(out, "Warnung: %v. Bitte sicherstellen, dass kein Pistonary läuft.\n", err)
+		release, err = func() {}, nil
+	case err != nil && !errors.Is(err, errLocked):
 		return fmt.Errorf("Sperrdatei: %w", err)
 	}
 	if err != nil || inUse(ctx, filepath.Join(dataDir, dbName)) {
@@ -201,6 +206,9 @@ func secureCurrent(ctx context.Context, s *Service, out io.Writer) (marker, erro
 		}
 		if err == nil {
 			fmt.Fprintf(out, "Jetziger Stand gesichert: %s\n", m.Safety)
+			if m.Note != "" {
+				fmt.Fprintf(out, "Warnung: %s\n", m.Note)
+			}
 			return m, nil
 		}
 		var ve apperr.ValidationError

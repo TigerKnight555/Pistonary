@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -17,7 +18,13 @@ import (
 // Datenbank selbst.
 const lockName = "pistonary.lock"
 
-var errLocked = errors.New("gesperrt")
+var (
+	errLocked    = errors.New("gesperrt")
+	errNoLocking = errors.New("das Dateisystem unterstützt keine Dateisperren")
+)
+
+// lockFile ist für Tests ersetzbar.
+var lockFile = tryLock
 
 // lockWait: so lange wartet ein Start darauf, dass der vorige Prozess endet.
 var lockWait = 10 * time.Second
@@ -32,9 +39,13 @@ func lockData(dataDir string, exclusive bool, wait time.Duration) (release func(
 		return nil, err
 	}
 	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
-		err := tryLock(f, exclusive)
+		err := lockFile(f, exclusive)
 		if err == nil {
 			return func() { f.Close() }, nil
+		}
+		if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.ENOLCK) {
+			f.Close()
+			return nil, fmt.Errorf("%w (%v)", errNoLocking, err)
 		}
 		if !errors.Is(err, errLocked) || !time.Now().Before(end) {
 			f.Close()
@@ -67,8 +78,11 @@ func Prepare(dataDir string) (release func(), err error) {
 	if Pending(dataDir) {
 		wait = lockWait
 	}
+	blocked := "Ein anderer Prozess benutzt die Daten."
 	unlock, err := lockData(dataDir, true, wait)
 	if err == nil {
+		// Niemand sonst benutzt die Daten: Jeder Rest ist verwaist.
+		removeStale(filepath.Join(dataDir, "backups"), 0)
 		err = ApplyPending(dataDir)
 		unlock()
 		if err != nil {
@@ -76,12 +90,16 @@ func Prepare(dataDir string) (release func(), err error) {
 		}
 	} else if !errors.Is(err, errLocked) {
 		log.Printf("Sperrdatei: %v", err)
+		if errors.Is(err, errNoLocking) {
+			blocked = "Das Dateisystem des Datenordners unterstützt keine Dateisperren. " +
+				"Bitte den Server stoppen und auf der Kommandozeile wiederherstellen (siehe README)."
+		}
 	}
 	if release, err = Share(dataDir); err != nil {
 		return nil, err
 	}
 	// Steht hier noch etwas an, benutzt ein anderer Prozess die Daten.
-	if err := dropBlocked(dataDir); err != nil {
+	if err := dropBlocked(dataDir, blocked); err != nil {
 		release()
 		return nil, err
 	}
@@ -90,7 +108,7 @@ func Prepare(dataDir string) (release func(), err error) {
 
 // dropBlocked verwirft unter der geteilten Sperre eine Wiederherstellung, die
 // nicht eingespielt werden konnte, damit sie nicht irgendwann später kommt.
-func dropBlocked(dataDir string) error {
+func dropBlocked(dataDir, reason string) error {
 	m, err := readMarker(dataDir)
 	if err != nil || m == nil {
 		return err
@@ -99,8 +117,9 @@ func dropBlocked(dataDir string) error {
 	case phaseDone:
 		return nil // Der neue Stand ist vollständig, nur das Aufräumen fehlt.
 	case phaseStart:
-		newApplier(dataDir, *m).giveUp("Ein anderer Prozess benutzt die Daten.")
+		newApplier(dataDir, *m).giveUp(reason)
 		return nil
 	}
-	return fmt.Errorf("eine Wiederherstellung ist erst halb eingespielt, aber ein anderer Prozess benutzt %s; bitte alle Pistonary-Prozesse beenden und neu starten", dataDir)
+	return fmt.Errorf("eine Wiederherstellung ist erst halb eingespielt, lässt sich in %s aber nicht fortsetzen. %s "+
+		"Bitte alle Pistonary-Prozesse beenden und neu starten", dataDir, reason)
 }

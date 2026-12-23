@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,8 +202,59 @@ func (s store) saveJSON(ctx context.Context, key string, v any) error {
 	return err
 }
 
-func (s store) saveResult(ctx context.Context, res Result) error {
-	return s.saveJSON(ctx, keyResult, res)
+// without liefert die Namen aus names, die nicht in drop stehen.
+func without(names, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
+}
+
+// saveOwn speichert einen Stand mit Own-Liste. Was inzwischen ein anderer
+// Prozess eingetragen hat, bleibt; nur gone entfällt. value bekommt die
+// vereinigte Liste.
+func (s store) saveOwn(ctx context.Context, key string, own, gone []string, value func([]string) any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Zuerst schreiben: So hält die Transaktion die Schreibsperre schon beim Lesen.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO app_settings(key, value) VALUES(?, '') ON CONFLICT(key) DO NOTHING`, key); err != nil {
+		return err
+	}
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key = ?`, key).Scan(&raw); err != nil {
+		return err
+	}
+	var stored struct {
+		Own []string `json:"own"`
+	}
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+			log.Printf("Sicherung: gespeicherter Stand unlesbar: %v", err)
+		}
+	}
+	merged := append(stored.Own, without(own, stored.Own)...)
+	b, err := json.Marshal(value(without(merged, gone)))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, upsert, key, string(b)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s store) saveResult(ctx context.Context, res Result, gone ...string) error {
+	return s.saveOwn(ctx, keyResult, res.Own, gone, func(own []string) any {
+		res.Own = own
+		return res
+	})
+}
+
+func (s store) saveSecond(ctx context.Context, st secondState, gone []string) error {
+	return s.saveOwn(ctx, keySecond, st.Own, gone, func(own []string) any {
+		st.Own = own
+		return st
+	})
 }
 
 func (s store) loadSecond(ctx context.Context) (st secondState, err error) {

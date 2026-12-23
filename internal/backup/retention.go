@@ -103,15 +103,17 @@ func pruneSafety(dir string, pattern *regexp.Regexp, created string) {
 	remove(dir, slices.DeleteFunc(names[keepSafety:], func(name string) bool { return name == created }))
 }
 
-// removeStale entfernt Reste abgebrochener Läufe (nur eigene Zwischendateien).
-func removeStale(dir string) {
+// removeStale entfernt Reste abgebrochener Läufe (nur eigene Zwischendateien),
+// die mindestens so alt sind wie age; jüngere gehören vielleicht einem anderen
+// Prozess.
+func removeStale(dir string, age time.Duration) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
 		info, err := e.Info()
-		if err != nil || !strings.HasPrefix(e.Name(), tmpPrefix) || time.Since(info.ModTime()).Abs() < time.Hour {
+		if err != nil || !strings.HasPrefix(e.Name(), tmpPrefix) || time.Since(info.ModTime()).Abs() < age {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {

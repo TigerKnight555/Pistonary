@@ -139,6 +139,9 @@ func (s *Service) primary(ctx context.Context) (Result, primaryRun, error) {
 			return before, none, err
 		}
 		log.Printf("Sicherung fehlgeschlagen: %v", err)
+		if c.name != "" {
+			res.Own = append(res.Own, c.name)
+		}
 		res.Error = publicError(err)
 		if e := s.store.saveResult(ctx, res); e != nil {
 			return res, none, errors.Join(errNotRecorded, e, err)
@@ -165,12 +168,13 @@ func (s *Service) primary(ctx context.Context) (Result, primaryRun, error) {
 	res.LastSuccess, res.File, res.Size = &at, c.name, c.size
 	res.Error, res.FailDay, res.Failures, res.Warning = "", "", 0, strings.Join(warnings, " ")
 	res.Own = append(res.Own, c.name)
+	var gone []string
 	if left, err := present(s.Dir(), res.Own); err == nil {
-		res.Own = left
+		gone, res.Own = without(res.Own, left), left
 	}
 	log.Printf("Sicherung %s angelegt (%d Bytes)", c.name, c.size)
 	run := primaryRun{name: c.name, keep: set.Keep, mayPrune: mayPrune}
-	if err := s.store.saveResult(ctx, res); err != nil {
+	if err := s.store.saveResult(ctx, res, gone...); err != nil {
 		// Ohne Eintrag folgt bald die nächste Sicherung. Sie darf keine verdrängen.
 		run.mayPrune = false
 		return res, run, errors.Join(errNotRecorded, err)

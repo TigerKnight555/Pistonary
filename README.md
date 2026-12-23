@@ -114,7 +114,9 @@ sudo mkdir -p /mnt/nas/pistonary && sudo chown 10001 /mnt/nas/pistonary
 docker compose up -d
 ```
 
-Der Ordner muss existieren und für die Benutzer-ID 10001 beschreibbar sein.
+Der Ordner muss existieren und für die Benutzer-ID 10001 beschreibbar sein. Empfohlen ist ein eigener
+Ordner je Installation. Teilen sich mehrere einen, überschreiben sie sich nicht (bei gleichem Namen
+bekommt die Kopie den nächsten freien Zeitstempel), die Dateien lassen sich aber nicht auseinanderhalten.
 
 Von Hand sichern (auch bei laufendem Server):
 

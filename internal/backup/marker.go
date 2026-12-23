@@ -38,6 +38,9 @@ type marker struct {
 	Settings    map[string]string `json:"settings,omitempty"`    // backup.* gehört zur Installation, nicht zur Sicherung
 	Safety      string            `json:"safety,omitempty"`      // Sicherheitskopie des alten Stands
 	KeepUploads bool              `json:"keepUploads,omitempty"` // nur die Datenbank ersetzen
+	Note        string            `json:"note,omitempty"`        // Einschränkung der Sicherheitskopie
+	Attempts    int               `json:"attempts,omitempty"`    // begonnene Läufe des Einspielens
+	Rescue      string            `json:"rescue,omitempty"`      // Ordner für unerwartete Dateien
 }
 
 func restoreDir(dataDir string) string { return filepath.Join(dataDir, "restore") }

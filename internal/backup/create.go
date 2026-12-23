@@ -51,6 +51,7 @@ func create(ctx context.Context, o createOpts) (created, error) {
 	if err := os.MkdirAll(o.dir, 0o750); err != nil {
 		return created{}, err
 	}
+	removeStale(o.dir, time.Hour) // vor der Platzprüfung
 	if err := checkSpace(ctx, source, o.dir); err != nil {
 		return created{}, err
 	}
@@ -90,7 +91,7 @@ func create(ctx context.Context, o createOpts) (created, error) {
 		return created{}, err
 	}
 	if err := syncDir(o.dir); err != nil {
-		return created{}, err
+		return created{name: name}, err // die Datei ist da und gehört uns
 	}
 	return created{name: name, size: info.Size(), manifest: m, note: note, usable: usable}, nil
 }

@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -220,13 +222,17 @@ func (s *Service) secure(ctx context.Context) (marker, error) {
 	if err := verifyZip(ctx, filepath.Join(s.Dir(), c.name), c.manifest); err != nil {
 		return m, fmt.Errorf("Sicherheitskopie %s: %w", c.name, err)
 	}
-	return marker{Fingerprint: before, Settings: values, Safety: c.name}, nil
+	return marker{Fingerprint: before, Settings: values, Safety: c.name, Note: c.note}, nil
 }
 
 // schedule merkt den geprüften Stand vor (braucht op). Scheitert das, bleibt
 // kein Marker zurück.
 func (s *Service) schedule(m marker) error {
 	m.Staged, m.KeepUploads, m.CreatedAt = filepath.Base(s.staged.dir), s.staged.onlyDB, clock().UTC()
+	// Der frühere Ausgang darf nicht als der neue erscheinen.
+	if err := os.Remove(resultPath(s.DataDir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	err := writeMarker(s.DataDir, m)
 	if err != nil {
 		if e := dropMarker(s.DataDir); e != nil {

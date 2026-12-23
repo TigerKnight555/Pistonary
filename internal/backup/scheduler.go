@@ -73,7 +73,7 @@ func (s *Service) next(set Settings, res Result) time.Time {
 
 // Schedule führt die Sicherungen aus, bis ctx endet.
 func (s *Service) Schedule(ctx context.Context) {
-	removeStale(s.Dir())
+	removeStale(s.Dir(), time.Hour)
 	// Nach einem Lauf, dessen Ausgang nicht gespeichert wurde, sagt der Stand in der
 	// Datenbank nichts mehr. Dann gilt diese Pause.
 	var held time.Time
