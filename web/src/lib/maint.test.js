@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   remainText, span, visitForm, toVisitInput, totalCents, filterVisits, lastParts,
   settingForm, toSettingInput, intervalKmFromForm, toTypeInput,
-  mergeForm, trackedSelection, listedType, visitHints,
+  visitChoices, splitTargets, assignType, mergeForm, trackedSelection, listedType, visitHints,
 } from './maint.js';
 
 const entry = (over = {}) => ({
@@ -95,9 +95,24 @@ test('mergeForm behält ungespeicherte Änderungen', () => {
 test('Artenauswahl: nur Änderungen senden, unpassende ausblenden', () => {
   const t = (id, over) => entry({ type: { id, key: 'x' }, tracked: false, count: 0, applicable: true, ...over });
   const list = [t(1, { tracked: true }), t(2), t(3, { tracked: true, count: 2 }), t(4, { applicable: false })];
-  assert.equal(trackedSelection(list, { 1: true, 2: false, 3: false, 4: false }), null);
-  assert.deepEqual(trackedSelection(list, { 1: false, 2: true }), [2, 3]);
+  assert.equal(trackedSelection(list, { 1: true, 2: false, 3: true, 4: false }), null);
+  assert.deepEqual(trackedSelection(list, { 1: false, 2: true, 3: false }), [2]);
   assert.deepEqual(list.filter(listedType).map(e => e.type.id), [1, 2, 3]);
+});
+
+test('Bremsen: Sammelart zuordnen, Auswahl zum Antippen', () => {
+  const t = (id, key, over) => ({ type: { id, key, label: key }, tracked: true, applicable: true, status: 'ok', count: 0, ...over });
+  const entries = [t(1, 'brake_pads', { count: 1, applicable: false }), t(2, 'brake_pads_front'), t(3, 'drum_brakes_rear', { tracked: false }),
+    t(4, 'battery', { status: 'soon' }), t(9, 'other', { tracked: false })];
+  const old = { ...visit, items: [{ typeId: 1, typeKey: 'brake_pads', label: 'Alt', costCents: 500 }], parts: [] };
+  const f = visitForm({ visit: old, entries, unit: 'km', today: '2026-12-22' });
+  const types = entries.map(e => e.type);
+  assert.deepEqual(splitTargets(f.positions[0], f.positions, types).map(x => x.id), [2, 3]);
+  assignType(f.positions, f.positions[0], types[1]);
+  assert.deepEqual(toVisitInput(f, 'km').items.map(i => [i.typeId, i.costCents]), [[2, 500]]);
+  assert.equal(f.positions.filter(p => p.typeId === 2).length, 1);
+  const c = visitChoices(entries, f.positions);
+  assert.deepEqual([c.main.map(e => e.type.id), c.more.map(e => e.type.id)], [[4], [3, 9]]);
 });
 
 test('Hinweise im Termin', () => {

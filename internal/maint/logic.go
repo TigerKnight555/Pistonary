@@ -34,11 +34,19 @@ const (
 	KeyTireChange = "tire_change"
 
 	KeyTireReplacement = "tire_replacement"
+
+	// Sammelarten von früher, nur noch für vorhandene Einträge.
+	keyBrakePads  = "brake_pads"
+	keyBrakeDiscs = "brake_discs"
+
+	keyPadsFront = "brake_pads_front"
+	keyPadsRear  = "brake_pads_rear"
+	keyDrumsRear = "drum_brakes_rear"
 )
 
 // defaultKeys sind die ab Werk überwachten Arten (sofern zum Fahrzeug passend).
 var defaultKeys = []string{KeyOilChange, "air_filter", "cabin_filter", "spark_plugs", "glow_plugs",
-	"brake_pads", "brake_fluid", KeyTireChange, "battery", "inspection"}
+	keyPadsFront, keyPadsRear, "brake_fluid", KeyTireChange, "battery", "inspection"}
 
 // CarFacts sind die für die Berechnung nötigen Fahrzeugdaten.
 type CarFacts struct {
@@ -47,6 +55,7 @@ type CarFacts struct {
 	OdoUnit            string
 	PurchaseDate       *string
 	UnrecordedDefault  string
+	Recorded           map[string]bool // Schlüssel der Standardarten mit Einträgen
 }
 
 // Point ist ein datierter km-Stand (Tankung oder Werkstatttermin).
@@ -102,7 +111,9 @@ func Applicable(fuel, transmission, key string) bool {
 	}
 	switch {
 	case has(f, "elektro") && slices.Contains([]string{KeyOilChange, "spark_plugs", "glow_plugs", "air_filter",
-		"fuel_filter", "automatic_transmission_fluid", "manual_transmission_fluid"}, key):
+		"fuel_filter", "timing_belt", "drive_belt", "automatic_transmission_fluid", "manual_transmission_fluid"}, key):
+		return false
+	case key == keyBrakePads || key == keyBrakeDiscs:
 		return false
 	case key == "glow_plugs":
 		return has(f, "diesel")
@@ -116,14 +127,20 @@ func Applicable(fuel, transmission, key string) bool {
 	return true
 }
 
-// Tracked: eigene Auswahl, sonst Standardauswahl. Arten mit Einträgen sind
-// immer dabei (außer "Sonstiges").
+// Tracked: eigene Auswahl, sonst alles mit Einträgen (außer "Sonstiges") und die
+// Standardauswahl.
 func Tracked(c CarFacts, key string, s *Setting, hasRecords bool) bool {
+	if s != nil && s.Tracked != nil {
+		return *s.Tracked
+	}
 	if hasRecords && key != KeyOther {
 		return true
 	}
-	if s != nil && s.Tracked != nil {
-		return *s.Tracked
+	switch {
+	case (key == keyPadsFront || key == keyPadsRear) && c.Recorded[keyBrakePads]:
+		return false // die Sammelart zählt, bis ihre Einträge zugeordnet sind
+	case key == keyPadsRear && c.Recorded[keyDrumsRear]:
+		return false
 	}
 	return slices.Contains(defaultKeys, key) && Applicable(c.Fuel, c.Transmission, key)
 }

@@ -412,6 +412,15 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 				return apperr.ErrNotFound
 			}
 		}
+		// Eine abgewählte Art erscheint wieder, sobald sie neu erfasst wird.
+		for _, it := range in.Items {
+			if _, err := tx.ExecContext(ctx, `UPDATE car_maintenance_settings SET tracked = 1
+				WHERE car_id = ?1 AND type_id = ?2 AND tracked = 0
+				AND type_id NOT IN (SELECT id FROM maintenance_types WHERE user_id IS NULL AND key = '`+KeyOther+`')
+				AND NOT EXISTS(SELECT 1 FROM visit_items WHERE visit_id = ?3 AND type_id = ?2)`, carID, it.TypeID, id); err != nil {
+				return err
+			}
+		}
 		args := []any{in.Date, in.MileageKm, in.PerformedBy, in.Shop, in.LaborCents, in.Invoice, in.Notes}
 		if id == 0 {
 			res, err := tx.ExecContext(ctx, `INSERT INTO visits(date, mileage_km, performed_by, shop, labor_cents, invoice,
