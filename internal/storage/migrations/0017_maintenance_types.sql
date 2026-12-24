@@ -16,9 +16,10 @@ UPDATE maintenance_types SET label = 'Bremsscheiben (ohne Achse)', sort_order = 
 INSERT INTO maintenance_types(sort_order, key, label, grp, interval_km, interval_months) VALUES
 	(91, 'brake_pads_front', 'Bremsbeläge vorn', 'Bremsen', 40000, NULL),
 	(92, 'brake_discs_front', 'Bremsscheiben vorn', 'Bremsen', 80000, NULL),
-	(93, 'brake_pads_rear', 'Bremsbeläge hinten', 'Bremsen', 40000, NULL),
-	(94, 'brake_discs_rear', 'Bremsscheiben hinten', 'Bremsen', 80000, NULL),
-	(95, 'drum_brakes_rear', 'Trommelbremsen hinten', 'Bremsen', 100000, NULL),
+	(93, 'drum_brakes_front', 'Trommelbremsen vorn', 'Bremsen', 100000, NULL),
+	(94, 'brake_pads_rear', 'Bremsbeläge hinten', 'Bremsen', 40000, NULL),
+	(95, 'brake_discs_rear', 'Bremsscheiben hinten', 'Bremsen', 80000, NULL),
+	(96, 'drum_brakes_rear', 'Trommelbremsen hinten', 'Bremsen', 100000, NULL),
 	(165, 'ac_service', 'Klimaanlage (Service)', 'Flüssigkeiten und Klima', NULL, 24),
 	(205, 'service', 'Inspektion (nach Hersteller)', 'Inspektion und HU', 15000, 12);
 

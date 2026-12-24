@@ -133,6 +133,8 @@ func TestDefaultsAndSettings(t *testing.T) {
 		{CarFacts{Recorded: map[string]bool{"brake_pads": true}}, "brake_pads_front", false},
 		{CarFacts{Recorded: map[string]bool{"drum_brakes_rear": true}}, "brake_pads_front", true},
 		{CarFacts{Recorded: map[string]bool{"drum_brakes_rear": true}}, "brake_pads_rear", false},
+		{CarFacts{Recorded: map[string]bool{"drum_brakes_front": true}}, "brake_pads_front", false},
+		{CarFacts{Recorded: map[string]bool{"drum_brakes_front": true}}, "brake_pads_rear", true},
 		{diesel, "coolant", false}, {diesel, KeyOther, false},
 	} {
 		if got := Tracked(c.car, c.key, nil, false); got != c.want {

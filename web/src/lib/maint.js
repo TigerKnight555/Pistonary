@@ -153,8 +153,8 @@ const text = v => String(v ?? '').trim();
 
 // Frühere Sammelarten der Bremsen: im Termin lassen sie sich genauer zuordnen.
 const SPLIT = {
-  brake_pads: ['brake_pads_front', 'brake_pads_rear', 'drum_brakes_rear'],
-  brake_discs: ['brake_discs_front', 'brake_discs_rear', 'drum_brakes_rear'],
+  brake_pads: ['brake_pads_front', 'brake_pads_rear', 'drum_brakes_front', 'drum_brakes_rear'],
+  brake_discs: ['brake_discs_front', 'brake_discs_rear', 'drum_brakes_front', 'drum_brakes_rear'],
 };
 export const legacyType = type => !type.own && type.key in SPLIT;
 

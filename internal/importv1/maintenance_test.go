@@ -90,7 +90,7 @@ func TestMaintenanceImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.VisitsImported != 0 || count(t, dst.DB, "visits") != 2 || count(t, dst.DB, "maintenance_types") != 30 ||
+	if rep.VisitsImported != 0 || count(t, dst.DB, "visits") != 2 || count(t, dst.DB, "maintenance_types") != 31 ||
 		str(`SELECT SUM(active) FROM car_maintenance_settings`) != "0" {
 		t.Fatalf("zweiter Lauf: %+v", rep)
 	}

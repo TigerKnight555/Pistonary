@@ -35,7 +35,7 @@ func TestMaintenanceFlow(t *testing.T) {
 		Key string
 	}
 	call("GET", "/api/maintenance/types", nil, a, 200, &types)
-	if len(types) != 29 {
+	if len(types) != 30 {
 		t.Fatalf("Standardarten: %d", len(types))
 	}
 	id := map[string]int64{}
@@ -114,7 +114,7 @@ func TestMaintenanceFlow(t *testing.T) {
 	overview := fmt.Sprintf("/api/cars/%d/maintenance", car)
 	call("GET", overview, nil, b, 404, nil)
 	call("GET", overview, nil, a, 200, &o)
-	if o.CurrentMileageKm != 5000 || o.TotalCents != 3500 || len(o.Visits) != 1 || len(o.Types) != 30 {
+	if o.CurrentMileageKm != 5000 || o.TotalCents != 3500 || len(o.Visits) != 1 || len(o.Types) != 31 {
 		t.Fatalf("Übersicht: %+v", o)
 	}
 	find := func(typeID int64) (tracked bool, status string, count int) {
