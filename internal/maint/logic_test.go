@@ -128,6 +128,11 @@ func TestDefaultsAndSettings(t *testing.T) {
 	}{
 		{ev, KeyOilChange, false}, {ev, "air_filter", false}, {ev, "cabin_filter", true}, {ev, "brake_fluid", true},
 		{diesel, "glow_plugs", true}, {diesel, "spark_plugs", false}, {diesel, KeyOilChange, true},
+		{ev, "timing_belt", false}, {diesel, "brake_pads", false}, {diesel, "brake_pads_front", true}, {diesel, "brake_pads_rear", true},
+		{diesel, "drum_brakes_rear", false},
+		{CarFacts{Recorded: map[string]bool{"brake_pads": true}}, "brake_pads_front", false},
+		{CarFacts{Recorded: map[string]bool{"drum_brakes_rear": true}}, "brake_pads_front", true},
+		{CarFacts{Recorded: map[string]bool{"drum_brakes_rear": true}}, "brake_pads_rear", false},
 		{diesel, "coolant", false}, {diesel, KeyOther, false},
 	} {
 		if got := Tracked(c.car, c.key, nil, false); got != c.want {
@@ -138,7 +143,7 @@ func TestDefaultsAndSettings(t *testing.T) {
 		t.Error("Getriebeöl")
 	}
 	off := &Setting{Tracked: boolp(false)}
-	if !Tracked(ev, KeyOilChange, off, true) || Tracked(diesel, KeyOilChange, off, false) || Tracked(ev, KeyOther, nil, true) {
+	if Tracked(ev, KeyOilChange, off, true) || !Tracked(ev, KeyOilChange, nil, true) || Tracked(diesel, KeyOilChange, off, false) || Tracked(ev, KeyOther, nil, true) {
 		t.Error("Auswahl")
 	}
 	if iv := EffectiveInterval(i64(1), i64(2), &Setting{IntervalCustom: true, IntervalMonths: i64(5), Active: true}); iv.Km != nil || *iv.Months != 5 || !iv.Custom {

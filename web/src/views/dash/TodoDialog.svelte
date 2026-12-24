@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { todoToForm, toTodoInput } from '../../lib/dashboard.js';
+  import { legacyType } from '../../lib/maint.js';
   import Dialog from '../../components/Dialog.svelte';
 
   // todo = bestehende Vormerkung oder null (neu). types = alle Wartungsarten.
@@ -49,7 +50,7 @@
       <span>Wartungsart (optional)</span>
       <select bind:value={f.typeId}>
         <option value="">Keine Zuordnung</option>
-        {#each types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+        {#each types.filter(t => !legacyType(t) || t.id === todo?.typeId) as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
     </label>
     <label class="f"><span>Spätestens bis (optional)</span><input type="date" bind:value={f.until}></label>

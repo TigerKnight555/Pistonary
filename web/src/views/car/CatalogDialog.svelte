@@ -3,6 +3,7 @@
   import { api } from '../../lib/api.js';
   import { resource } from '../../lib/resource.svelte.js';
   import { catalogForm, catalogInput } from '../../lib/parts.js';
+  import { legacyType } from '../../lib/maint.js';
   import Dialog from '../../components/Dialog.svelte';
 
   // entry: vorhandenes Teil; preset: Vorbelegung für ein neues.
@@ -52,7 +53,7 @@
         <span>Gehört zu Wartungsart</span>
         <select bind:value={f.typeId}>
           <option value="">Keine</option>
-          {#each types.data as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+          {#each types.data.filter(t => !legacyType(t) || t.id === entry?.typeId) as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
         </select>
       </label>
     {/if}
