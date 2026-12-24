@@ -81,7 +81,7 @@
   <div class="errline" role="alert">{error}</div>
 
   <div>
-    {#each entries.filter(e => e.type.key !== 'other') as e (`${car.id}-${e.type.id}`)}
+    {#each entries.filter(e => e.type.key !== 'other' && (e.tracked || e.type.own || e.interval.custom)) as e (`${car.id}-${e.type.id}`)}
       <IntervalRow {car} entry={e} {onapply} {onreload} />
     {/each}
   </div>

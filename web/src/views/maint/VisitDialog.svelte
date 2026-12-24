@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { eur, fdate } from '../../lib/format.js';
-  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, OILS } from '../../lib/maint.js';
+  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, visitChoices, splitTargets, assignType, OILS } from '../../lib/maint.js';
   import { readingHint, toReadings } from '../../lib/refuel.js';
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
@@ -21,7 +21,7 @@
   // Der Dialog wird je Termin neu aufgebaut; Startwerte bewusst nur einmal lesen.
   const unit = untrack(() => car.odoUnit);
   const today = new Date().toLocaleDateString('sv-SE');
-  let addId = $state('');
+  let showMore = $state(false);
   let f = $state(untrack(() => ({ odo: unit, ...visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
     lastVisit: overview.visits[0], today, todo,
@@ -38,7 +38,8 @@
   const fromCatalog = $derived(
     (catalog.data ?? []).filter(e => e.typeId != null && f.positions.some(p => p.on && p.typeId === e.typeId)),
   );
-  const more = $derived(overview.types.map(e => e.type).filter(t => t.key === 'other' || !f.positions.some(p => p.typeId === t.id)));
+  const types = $derived(overview.types.map(e => e.type));
+  const choices = $derived(visitChoices(overview.types, f.positions));
   const tires = resource(() => `/api/cars/${car.id}/tires`);
   const sets = $derived(tires.data?.sets ?? []);
   // Vorgeschlagen wird nur bei neuen Terminen.
@@ -54,16 +55,21 @@
   }));
   const total = $derived(totalCents(toVisitInput(f, unit)));
 
-  function addType() {
-    const t = more.find(x => x.id === Number(addId));
-    addId = '';
-    if (t) f.positions.push({ ...emptyPosition(t), open: true });
+  function addType(type) {
+    const known = type.key !== 'other' && f.positions.find(p => p.typeId === type.id);
+    if (known) known.on = true;
+    else f.positions.push(emptyPosition(type));
+  }
+  // Abgewählt bleiben die Angaben bis zum Schließen erhalten; „Sonstiges“ kann mehrfach vorkommen.
+  function removeType(pos) {
+    if (pos.typeKey === 'other') f.positions.splice(f.positions.indexOf(pos), 1);
+    else pos.on = false;
   }
 
   function takeLastParts() {
     const ids = f.positions.filter(p => p.on).map(p => p.typeId);
     if (!ids.length) {
-      partsNote = 'Erst ankreuzen, was gemacht wurde.';
+      partsNote = 'Erst auswählen, was gemacht wurde.';
       return;
     }
     const prev = lastParts(overview.visits, ids, visit?.id ?? null, f.parts);
@@ -193,6 +199,30 @@
     <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={f.oldMileageKm} />
   </div>
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
+  {#each hints as hint}<p class="small muted" role="status" style="margin:0">{hint}</p>{/each}
+
+  <div>
+    <div class="label" style="margin-bottom:6px">Was wurde gemacht?</div>
+    {#each f.positions as p, i (p.uid)}
+      {#if p.on}
+        <VisitPosition
+          bind:pos={f.positions[i]} {unit} {sets} {suggestedId} targets={splitTargets(p, f.positions, types)}
+          onassign={t => assignType(f.positions, p, t)} onremove={() => removeType(p)}
+        />
+      {/if}
+    {/each}
+    <datalist id="oils">{#each OILS as o}<option value={o}></option>{/each}</datalist>
+    <div class="picks">
+      {#each choices.main as e (e.type.id)}
+        <button type="button" class="chip pick {e.status === 'overdue' || e.status === 'soon' ? e.status : ''}" onclick={() => addType(e.type)}>+ {e.type.label}</button>
+      {/each}
+      {#if showMore}
+        {#each choices.more as e (e.type.id)}<button type="button" class="chip pick" onclick={() => addType(e.type)}>+ {e.type.label}</button>{/each}
+      {/if}
+      <button type="button" class="chip pick none" aria-expanded={showMore} onclick={() => (showMore = !showMore)}>{showMore ? 'Weniger' : 'Weitere …'}</button>
+    </div>
+  </div>
+
   <div class="seg" role="group" aria-label="Durchgeführt von" style="align-self:flex-start">
     <button type="button" aria-pressed={f.performedBy === 'self'} onclick={() => (f.performedBy = 'self')}>Selbst gemacht</button>
     <button type="button" aria-pressed={f.performedBy === 'shop'} onclick={() => (f.performedBy = 'shop')}>Werkstatt</button>
@@ -207,29 +237,9 @@
       <label class="f"><span>Arbeitslohn (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.labor}></label>
     </div>
   {/if}
-  <label class="f"><span>Beleg-/Rechnungsnr.</span><input type="text" bind:value={f.invoice}></label>
-  {#each hints as hint}<p class="small muted" role="status" style="margin:0">{hint}</p>{/each}
 
-  <div>
-    <div class="label" style="margin-bottom:6px">Was wurde gemacht?</div>
-    {#each f.positions as p, i (p.uid)}
-      <VisitPosition bind:pos={f.positions[i]} {unit} {sets} {suggestedId} />
-    {/each}
-    <datalist id="oils">{#each OILS as o}<option value={o}></option>{/each}</datalist>
-    <div class="row" style="margin-top:6px;align-items:flex-end">
-      <label class="f" style="flex:1">
-        <span>Weitere Art hinzufügen</span>
-        <select bind:value={addId}>
-          <option value="">Auswählen …</option>
-          {#each more as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
-        </select>
-      </label>
-      <button type="button" class="btn" onclick={addType} disabled={!addId}>Hinzufügen</button>
-    </div>
-  </div>
-
-  <div>
-    <div class="label" style="margin-bottom:6px">Teile &amp; Material</div>
+  <details class="sec" open={untrack(() => f.parts.length > 0)}>
+    <summary>Teile &amp; Material{f.parts.length ? ` (${f.parts.length})` : fromCatalog.length ? ' (Vorschlag aus deinem Katalog)' : ''}</summary>
     <datalist id="partnames">{#each partNames as n}<option value={n}></option>{/each}</datalist>
     <div style="display:flex;flex-direction:column;gap:6px">
       {#each f.parts as part, i (part.uid)}
@@ -253,10 +263,11 @@
         <button type="button" class="btn small" onclick={() => takeCatalogPart(e)}>Als Teil eintragen</button>
       </div>
     {/each}
-  </div>
+  </details>
 
-  <div>
-    <div class="label" style="margin-bottom:6px">Belege &amp; Fotos</div>
+  <details class="sec" open={untrack(() => images.length > 0 || !!f.invoice)}>
+    <summary>Belege &amp; Fotos{images.length ? ` (${images.length})` : ''}</summary>
+    <label class="f" style="margin-bottom:10px"><span>Beleg-/Rechnungsnr.</span><input type="text" bind:value={f.invoice}></label>
     <Thumbs items={images} onremove={removeImage} disabled={busy} />
     <div class="row" style="margin-top:8px">
       {#each [['invoice', '+ Beleg'], ['photo', '+ Foto']] as [kind, label] (kind)}
@@ -268,11 +279,15 @@
     </div>
     <p class="small muted" style="margin:6px 0 0">Rechnung, Kassenbon, Foto vom Teil: bis zu {MAX_VISIT_IMAGES} Bilder, sie werden verkleinert gespeichert.</p>
     {#if reading}<p class="small muted" role="status" style="margin:0">Bild wird gelesen …</p>{/if}
-    {#if progress}<p class="small muted" role="status" style="margin:0">{progress}</p>{/if}
-  </div>
+  </details>
 
+  <details class="sec" open={untrack(() => !!f.notes)}>
+    <summary>Notizen</summary>
+    <label class="f"><span>Notizen zum Termin</span><textarea bind:value={f.notes}></textarea></label>
+  </details>
+
+  {#if progress}<p class="small muted" role="status" style="margin:0">{progress}</p>{/if}
   <div class="row" style="justify-content:space-between"><span class="label">Gesamtkosten</span><strong class="num">{eur(total)}</strong></div>
-  <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
     {#if visit}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}
@@ -286,6 +301,12 @@
 {/if}
 
 <style>
+  .picks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick { cursor: pointer; font-family: inherit; min-height: 34px; }
+  .pick:not(.soon, .overdue, .none) { color: var(--text); }
+  .sec { border-top: 1px solid var(--line); padding-top: 10px; }
+  .sec summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+  .sec[open] summary { margin-bottom: 8px; }
   .part { display: grid; grid-template-columns: 2fr 1fr 90px auto; gap: 6px; align-items: center; }
   .part input { min-width: 0; }
 </style>

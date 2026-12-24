@@ -35,7 +35,7 @@ func TestMaintenanceFlow(t *testing.T) {
 		Key string
 	}
 	call("GET", "/api/maintenance/types", nil, a, 200, &types)
-	if len(types) != 22 {
+	if len(types) != 30 {
 		t.Fatalf("Standardarten: %d", len(types))
 	}
 	id := map[string]int64{}
@@ -114,7 +114,7 @@ func TestMaintenanceFlow(t *testing.T) {
 	overview := fmt.Sprintf("/api/cars/%d/maintenance", car)
 	call("GET", overview, nil, b, 404, nil)
 	call("GET", overview, nil, a, 200, &o)
-	if o.CurrentMileageKm != 5000 || o.TotalCents != 3500 || len(o.Visits) != 1 || len(o.Types) != 23 {
+	if o.CurrentMileageKm != 5000 || o.TotalCents != 3500 || len(o.Visits) != 1 || len(o.Types) != 31 {
 		t.Fatalf("Übersicht: %+v", o)
 	}
 	find := func(typeID int64) (tracked bool, status string, count int) {
@@ -160,8 +160,8 @@ func TestMaintenanceFlow(t *testing.T) {
 	if v := own(id["coolant"]); v == nil || *v {
 		t.Errorf("trackedOwn abgewählt: %v", v)
 	}
-	if tr, _, _ := find(id["oil_change"]); !tr {
-		t.Error("Arten mit Einträgen bleiben")
+	if tr, _, n := find(id["oil_change"]); tr || n == 0 {
+		t.Error("Arten mit Einträgen lassen sich abwählen, die Einträge bleiben")
 	}
 	call("PUT", overview+"/tracked", obj{"typeIds": []int64{foreign.ID}}, a, 404, nil)
 

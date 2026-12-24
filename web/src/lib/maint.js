@@ -109,6 +109,7 @@ function itemToPosition(item, unit) {
     dueDate: item.dueDate ?? '',
     dueKm: kmToOdo(item.dueKm, unit) ?? '',
     notes: item.notes ?? '',
+    open: !!(item.dueDate || item.dueKm != null || item.notes),
     oldDueKm: item.dueKm ?? null,
   };
 }
@@ -126,7 +127,6 @@ export function visitForm({ visit, entries, unit, today, currentKm = null, lastV
   for (const e of entries) {
     if (present.has(e.type.id) || !(e.tracked || e.type.id === preTypeId)) continue;
     const pos = emptyPosition(e.type, e.type.id === preTypeId);
-    pos.open = pos.on;
     if (pos.on && todo && pos.typeKey === 'other') pos.title = todo.title;
     if (pos.on) positions.unshift(pos);
     else positions.push(pos);
@@ -150,6 +150,35 @@ export function visitForm({ visit, entries, unit, today, currentKm = null, lastV
 }
 
 const text = v => String(v ?? '').trim();
+
+// Frühere Sammelarten der Bremsen: im Termin lassen sie sich genauer zuordnen.
+const SPLIT = {
+  brake_pads: ['brake_pads_front', 'brake_pads_rear', 'drum_brakes_front', 'drum_brakes_rear'],
+  brake_discs: ['brake_discs_front', 'brake_discs_rear', 'drum_brakes_front', 'drum_brakes_rear'],
+};
+export const legacyType = type => !type.own && type.key in SPLIT;
+
+// Arten, denen die Position einer Sammelart zugeordnet werden kann.
+export const splitTargets = (pos, positions, types) =>
+  types.filter(t => !t.own && SPLIT[pos.typeKey]?.includes(t.key) && !positions.some(p => p.on && p.typeId === t.id));
+
+// Ordnet die Position um; ihre Angaben bleiben.
+export function assignType(positions, pos, type) {
+  const unused = positions.findIndex(p => !p.on && p.typeId === type.id);
+  if (unused >= 0) positions.splice(unused, 1);
+  Object.assign(pos, { typeId: type.id, typeKey: type.key, label: type.label });
+}
+
+// Angebot zum Antippen: überwachte Arten, Dringendes zuerst; more = alle übrigen passenden.
+const URGENCY = { overdue: 0, soon: 1 };
+export function visitChoices(entries, positions) {
+  const free = entries.filter(e => !legacyType(e.type) && (e.type.key === 'other' || !positions.some(p => p.on && p.typeId === e.type.id)));
+  const main = free.filter(e => e.tracked && e.type.key !== 'other');
+  return {
+    main: main.sort((a, b) => (URGENCY[a.status] ?? 2) - (URGENCY[b.status] ?? 2)),
+    more: free.filter(e => !main.includes(e)).sort((a, b) => b.applicable - a.applicable),
+  };
+}
 
 export const TIRE_KEYS = ['tire_change', 'tire_replacement'];
 
@@ -189,7 +218,7 @@ export function toVisitInput(form, unit, suggestedId = null) {
 
 export function validateVisit(input) {
   if (!input.date) return 'Bitte ein Datum angeben.';
-  if (!input.items.length) return 'Bitte mindestens eine erledigte Wartung ankreuzen.';
+  if (!input.items.length) return 'Bitte mindestens eine erledigte Wartung auswählen.';
   return '';
 }
 
@@ -209,12 +238,9 @@ export function visitHints(input, today) {
 // Arten, die der Auswahldialog anzeigt.
 export const listedType = e => e.applicable || e.count > 0 || e.tracked;
 
-// Arten mit Einträgen bleiben immer aktiv.
-export const lockedType = e => e.count > 0 && e.type.key !== 'other';
-
 // Neue Auswahl als typeIds; null = nichts geändert.
 export function trackedSelection(entries, checked) {
-  const on = e => checked[e.type.id] || lockedType(e);
+  const on = e => !!checked[e.type.id];
   return entries.some(e => on(e) !== e.tracked) ? entries.filter(on).map(e => e.type.id) : null;
 }
 

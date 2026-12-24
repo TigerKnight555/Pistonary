@@ -133,9 +133,14 @@ func (s *Store) Overview(ctx context.Context, userID, carID int64, today string)
 		}
 	}
 	facts := CarFacts{Fuel: car.Fuel, Transmission: car.Transmission, MileageKm: car.MileageKm, OdoUnit: car.OdoUnit,
-		PurchaseDate: car.PurchaseDate, UnrecordedDefault: car.UnrecordedDefault}
+		PurchaseDate: car.PurchaseDate, UnrecordedDefault: car.UnrecordedDefault, Recorded: map[string]bool{}}
 	out.CurrentMileageKm = CurrentMileage(facts, points)
 
+	for _, t := range types {
+		if !t.Own && len(records[t.ID]) > 0 {
+			facts.Recorded[t.Key] = true
+		}
+	}
 	for _, t := range types {
 		set, recs := settings[t.ID], records[t.ID]
 		// Eigene Arten haben nie den Sonderschlüssel einer Standardart.
