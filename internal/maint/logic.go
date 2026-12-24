@@ -39,9 +39,10 @@ const (
 	keyBrakePads  = "brake_pads"
 	keyBrakeDiscs = "brake_discs"
 
-	keyPadsFront = "brake_pads_front"
-	keyPadsRear  = "brake_pads_rear"
-	keyDrumsRear = "drum_brakes_rear"
+	keyPadsFront  = "brake_pads_front"
+	keyPadsRear   = "brake_pads_rear"
+	keyDrumsFront = "drum_brakes_front"
+	keyDrumsRear  = "drum_brakes_rear"
 )
 
 // defaultKeys sind die ab Werk überwachten Arten (sofern zum Fahrzeug passend).
@@ -139,7 +140,7 @@ func Tracked(c CarFacts, key string, s *Setting, hasRecords bool) bool {
 	switch {
 	case (key == keyPadsFront || key == keyPadsRear) && c.Recorded[keyBrakePads]:
 		return false // die Sammelart zählt, bis ihre Einträge zugeordnet sind
-	case key == keyPadsRear && c.Recorded[keyDrumsRear]:
+	case key == keyPadsFront && c.Recorded[keyDrumsFront], key == keyPadsRear && c.Recorded[keyDrumsRear]:
 		return false
 	}
 	return slices.Contains(defaultKeys, key) && Applicable(c.Fuel, c.Transmission, key)
