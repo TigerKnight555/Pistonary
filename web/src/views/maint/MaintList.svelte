@@ -2,9 +2,17 @@
   import { fdate } from '../../lib/format.js';
   import { UNREC, SEASONS, dist, remainText, statusText, cardInterval, maintSections } from '../../lib/maint.js';
 
-  let { entries, unit, onnew, onhistory, ontypes } = $props();
+  import { go } from '../../lib/router.svelte.js';
+  import { quick } from '../../lib/quick.svelte.js';
+  import { todoChip } from '../../lib/dashboard.js';
+  import { session } from '../../lib/session.svelte.js';
+
+  let { car, todos, tires, entries, unit, onnew, onhistory, ontypes } = $props();
 
   const s = $derived(maintSections(entries));
+  const today = new Date().toLocaleDateString('sv-SE');
+  const warnings = $derived(tires.flatMap(t => t.warnings.map(w => ({ ...w, name: t.name }))));
+  const pending = $derived(s.due.length + todos.length + warnings.length > 0);
 </script>
 
 {#snippet item(e)}
@@ -38,13 +46,34 @@
   </details>
 {/snippet}
 
-{#if !s.due.length && !s.fine.length && !s.open.length}
+{#if !pending && !s.fine.length && !s.open.length}
   <div class="empty">Noch keine Wartungsarten gewählt. <button class="btn" type="button" onclick={ontypes}>Arten auswählen</button></div>
 {:else}
-  {#if s.due.length}
+  {#if pending}
     <section class="card">
       <h2>Steht an</h2>
       {#each s.due as e (e.type.id)}{@render item(e)}{/each}
+      {#each todos as t (t.id)}
+        {@const chip = todoChip(t.until, today, session.settings.soonDays)}
+        <div class="extra">
+          <button type="button" class="edit" title="Bearbeiten" onclick={() => quick.open({ kind: 'todo', carId: car.id, todo: t })}>
+            <strong>{t.title}</strong><span class="small muted">Vorgemerkt{t.typeLabel ? ` · ${t.typeLabel}` : ''}</span>
+          </button>
+          <span class="chip {chip.status}">{chip.text}</span>
+          <button
+            type="button" class="btn small" aria-label="{t.title} erledigt"
+            onclick={() => quick.open({ kind: 'visit', carId: car.id, todo: t, preTypeId: t.typeId })}
+          >Erledigt</button>
+        </div>
+      {/each}
+      {#each warnings as w}
+        <div class="extra">
+          <button type="button" class="edit" title="Reifensätze öffnen" onclick={() => go(`/cars/${car.id}/reifen`)}>
+            <strong>{w.name}</strong><span class="small muted">{w.text}</span>
+          </button>
+          <span class="chip {w.level}">Reifen</span>
+        </div>
+      {/each}
     </section>
   {/if}
   {#if s.fine.length}
@@ -54,7 +83,7 @@
     </section>
   {/if}
   {#if s.open.length}
-    <details class="card wid" open={!s.due.length && !s.fine.length}>
+    <details class="card wid" open={!pending && !s.fine.length}>
       <summary>
         <div><h2>Noch nicht erfasst ({s.open.length})</h2><div class="small muted">Erscheinen oben, sobald du sie einmal einträgst</div></div>
         <span class="chev" aria-hidden="true">▾</span>
@@ -77,4 +106,6 @@
   .dot.ok { color: var(--ok); } .dot.soon { color: var(--warn); } .dot.overdue { color: var(--bad); }
   .more { display: flex; flex-direction: column; gap: 10px; padding: 0 0 14px 19px; }
   .more .kv { margin: 0; max-width: 420px; }
+  .extra { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .edit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 </style>

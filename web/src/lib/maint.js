@@ -9,9 +9,10 @@ export const OILS = ['0W-16', '0W-20', '0W-30', '0W-40', '5W-20', '5W-30', '5W-4
 export const dist = (km, unit) => `${num(unit === 'mi' ? km / MI : km, 0)} ${unit === 'mi' ? 'mi' : 'km'}`;
 
 export function span(days) {
-  if (days >= 365) {
-    const y = Math.floor(days / 365);
-    const m = Math.floor((days % 365) / 30);
+  if (days >= 360) { // 360 bis 364 Tage (auch als Rest) gelten als volles Jahr
+    const rest = days % 365;
+    const y = Math.floor(days / 365) + (rest >= 360 ? 1 : 0);
+    const m = rest >= 360 ? 0 : Math.floor(rest / 30);
     return `${y}${y === 1 ? ' Jahr' : ' Jahren'}${m ? ` ${m} Mon.` : ''}`;
   }
   if (days >= 30) {
@@ -188,8 +189,9 @@ export function visitChoices(entries, positions) {
   const free = entries.filter(e => !legacyType(e.type) && (e.type.key === 'other' || !positions.some(p => p.on && p.typeId === e.type.id)));
   const main = free.filter(e => e.tracked && e.type.key !== 'other');
   return {
-    main: main.sort((a, b) => (URGENCY[a.status] ?? 2) - (URGENCY[b.status] ?? 2)),
-    more: free.filter(e => !main.includes(e)).sort((a, b) => b.applicable - a.applicable),
+    // Reparatur / Sonstiges steht immer bereit, am Ende.
+    main: [...main.sort((a, b) => (URGENCY[a.status] ?? 2) - (URGENCY[b.status] ?? 2)), ...free.filter(e => e.type.key === 'other')],
+    more: free.filter(e => !main.includes(e) && e.type.key !== 'other').sort((a, b) => b.applicable - a.applicable),
   };
 }
 

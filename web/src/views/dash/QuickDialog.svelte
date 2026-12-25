@@ -17,8 +17,7 @@
     refuel: `/api/cars/${carId}/refuelings`,
     visit: `/api/cars/${carId}/maintenance`,
     todo: `/api/cars/${carId}/maintenance/types`,
-    event: `/api/cars/${carId}/events`,
-    expense: `/api/cars/${carId}/expenses`,
+    cost: `/api/cars/${carId}/expenses`,
   };
 
   let car = $state(null);
@@ -60,10 +59,9 @@
     {:else}
       <div class="quick">
         <button type="button" class="btn primary" onclick={() => quick.open({ kind: 'refuel', carId: menuCarId })}>Tankung</button>
-        <button type="button" class="btn" onclick={() => quick.open({ kind: 'visit', carId: menuCarId })}>Wartung</button>
+        <button type="button" class="btn" onclick={() => quick.open({ kind: 'visit', carId: menuCarId })}>Wartung oder Reparatur</button>
         <button type="button" class="btn" onclick={() => quick.open({ kind: 'todo', carId: menuCarId })}>Vormerkung</button>
-        <button type="button" class="btn" onclick={() => quick.open({ kind: 'event', carId: menuCarId })}>Ereignis</button>
-        <button type="button" class="btn" onclick={() => quick.open({ kind: 'expense', carId: menuCarId })}>Sonstige Kosten</button>
+        <button type="button" class="btn" onclick={() => quick.open({ kind: 'cost', carId: menuCarId })}>Andere Kosten</button>
       </div>
     {/if}
     {#snippet actions()}
@@ -75,8 +73,8 @@
     <RefuelDialog {car} refuel={null} refuelings={data} onsaved={quick.saved} onclose={close} />
   {:else if kind === 'visit'}
     <VisitDialog {car} overview={data} visit={null} {preTypeId} {todo} onsaved={quick.saved} onclose={close} />
-  {:else if kind === 'event' || kind === 'expense'}
-    <EntryDialog {car} {kind} item={null} others={kind === 'expense' ? data : []} onsaved={quick.saved} onclose={close} />
+  {:else if kind === 'cost'}
+    <EntryDialog {car} item={null} others={data} onsaved={quick.saved} onclose={close} />
   {:else}
     <TodoDialog {car} {todo} types={data} onsaved={quick.saved} onclose={close} />
   {/if}

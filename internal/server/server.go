@@ -120,6 +120,9 @@ func New(d Deps) http.Handler {
 	if mails == nil {
 		mails = mail.New(d.DB.DB, nil)
 	}
+	if reminders.Mail == nil { // im Betrieb schon vor dem Zeitplan gesetzt
+		reminders.Mail = mails
+	}
 	mails.Confirm = authH.Confirm
 	mails.Routes(mux, authH.RequireAdmin)
 	authH.MailReady = mails.Ready

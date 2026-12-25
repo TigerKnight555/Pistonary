@@ -5,7 +5,7 @@
   import { fdate } from '../../lib/format.js';
   import { session } from '../../lib/session.svelte.js';
 
-  // onproblem: Discord hat abgelehnt oder ist nicht erreichbar.
+  // onproblem: Der letzte Versand ist gescheitert.
   let { onproblem } = $props();
 
   let state = $state(null);
@@ -14,6 +14,8 @@
   let error = $state('');
   let done = $state('');
   let busy = $state(false);
+  const discord = $derived(f?.channel !== 'email');
+  const known = $derived(state?.configured && state.channel !== 'email'); // Webhook gespeichert
 
   function show(s) {
     state = s;
@@ -54,7 +56,7 @@
     preview = (await api.get('/api/reminders/preview')).messages;
   });
   const remove = () => {
-    if (!confirm('Die Webhook-Adresse entfernen und keine Erinnerungen mehr senden?')) return;
+    if (!confirm('Keine Erinnerungen mehr senden?')) return;
     run(async () => {
       await api.del('/api/reminders');
       preview = null;
@@ -64,27 +66,35 @@
 </script>
 
 <section class="card">
-  <header><h2>Discord-Erinnerungen</h2></header>
-  <p class="small muted">Pistonary meldet jede Fälligkeit einmal bei „bald fällig“ und einmal bei „überfällig“. Die Webhook-Adresse erstellst du in Discord unter Kanal bearbeiten, Integrationen, Webhooks.</p>
+  <header><h2>Erinnerungen verschicken</h2></header>
+  <p class="small muted">Pistonary meldet jede Fälligkeit einmal bei „bald fällig“ und einmal bei „überfällig“.</p>
   {#if f}
     {#if state.error}<div class="errline" role="alert">Abgeschaltet: {state.error}</div>{/if}
     {#if state.warning}<div class="warnline">Letzter Versuch: {state.warning}</div>{/if}
     <form novalidate onsubmit={save}>
-      <label class="f">
+      {#if state.mailReady || !discord}
+        <div class="seg" style="align-self:flex-start">
+          <button type="button" aria-pressed={!discord} onclick={() => (f.channel = 'email')}>E-Mail</button>
+          <button type="button" aria-pressed={discord} onclick={() => (f.channel = 'discord')}>Discord</button>
+        </div>
+      {/if}
+      {#if discord}<label class="f">
         <span>Webhook-Adresse</span>
         <input type="password" autocomplete="off" spellcheck="false" bind:value={f.webhookUrl}
-          placeholder={state.configured ? `eingerichtet (…${state.hint}), leer lassen zum Behalten` : 'https://discord.com/api/webhooks/…'}>
+          placeholder={known ? `eingerichtet (…${state.hint}), leer lassen zum Behalten` : 'https://discord.com/api/webhooks/…'}>
+        <span class="small muted" style="font-weight:400">Erstellst du in Discord unter Kanal bearbeiten, Integrationen, Webhooks.</span>
       </label>
+      {:else}<p class="small muted" style="margin:0">Geht an {session.user?.email}, die Adresse deines Kontos.</p>{/if}
       <label class="check"><input type="checkbox" bind:checked={f.maint}>Fällige Wartungen und HU</label>
       <label class="check"><input type="checkbox" bind:checked={f.todos}>Vormerkungen mit Termin</label>
       <label class="check"><input type="checkbox" bind:checked={f.tires}>Reifen (Alter, Profil)</label>
       {#if session.user?.isAdmin}
         <label class="check"><input type="checkbox" bind:checked={f.backup}>Fehlgeschlagene Sicherungen (Server und zweites Ziel)</label>
       {/if}
-      <label class="check"><input type="checkbox" bind:checked={f.resetCode}>Passwort vergessen: Code hierher senden</label>
+      {#if discord}<label class="check"><input type="checkbox" bind:checked={f.resetCode}>Passwort vergessen: Code hierher senden</label>
       {#if f.resetCode}
         <p class="warnline" style="margin:0 0 0 26px">Nur mit einem Kanal, den außer dir niemand lesen kann. Mit dem Code lässt sich dein Passwort ändern.</p>
-      {/if}
+      {/if}{/if}
       {#if needsPassword(f, state)}
         <label class="f" style="max-width:260px"><span class="req">Dein aktuelles Passwort</span><input type="password" autocomplete="current-password" bind:value={f.password}></label>
       {/if}

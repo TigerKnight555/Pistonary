@@ -1,9 +1,9 @@
 <script>
-  // Ereignis (kind 'event') oder sonstige Kosten ('expense') anlegen und bearbeiten.
+  // Andere Kosten anlegen und bearbeiten: Ausgabe oder Umbau, Schaden … (siehe costs.js).
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import {
-    EVENT_TYPES, eventForm, toEventInput, expenseForm, toExpenseInput, validateEvent, validateExpense, categories,
+    EVENT_TYPES, costForm, kindOptions, toEventInput, toExpenseInput, validateEvent, validateExpense, categories,
   } from '../../lib/costs.js';
   import { readingHint, toReadings } from '../../lib/refuel.js';
   import { resource } from '../../lib/resource.svelte.js';
@@ -12,13 +12,14 @@
   import Summary from '../../components/Summary.svelte';
   import { summary } from '../../lib/format.js';
 
-  // item = bestehender Eintrag oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
-  let { kind, car, item, others = [], onsaved, onclose } = $props();
+  // item = bestehender Eintrag samt kind oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
+  let { car, item, others = [], onsaved, onclose } = $props();
 
-  const isEvent = untrack(() => kind === 'event');
   const unit = untrack(() => (car.odoUnit === 'mi' ? 'mi' : 'km'));
   const today = new Date().toLocaleDateString('sv-SE');
-  let f = $state(untrack(() => (isEvent ? { ...eventForm(item, unit, today), odo: unit } : expenseForm(item, today))));
+  let f = $state(untrack(() => ({ ...costForm(item, unit, today), odo: unit })));
+  const isEvent = $derived(f.type !== 'expense');
+  const types = untrack(() => kindOptions(item));
   let error = $state('');
   let busy = $state(false);
   let details = $state(untrack(() => !!item));
@@ -63,43 +64,33 @@
     run(() => api.del(`/api/${isEvent ? 'events' : 'expenses'}/${item.id}`));
   }
 
-  const title = $derived(isEvent ? (item ? 'Ereignis bearbeiten' : 'Neues Ereignis') : item ? 'Ausgabe bearbeiten' : 'Sonstige Kosten');
+  const title = untrack(() => (item ? 'Eintrag bearbeiten' : 'Andere Kosten'));
 </script>
 
 <Dialog {open} {title} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">
-    {car.manufacturer} {car.model}. {isEvent
-      ? 'Für Reparaturen, Umbauten, Unfälle und Ähnliches. Regelmäßige Arbeiten gehören unter Wartung.'
-      : 'Für alles ohne Werkstattbezug, z. B. Zubehör, Parken oder Maut.'}
+    {car.manufacturer} {car.model}. Für Zubehör, Parken, Umbauten oder Schäden. Reparaturen und Teile erfasst du unter Wartung.
   </p>
-  {#if isEvent}
-    <label class="f"><span class="req">Titel</span><input type="text" maxlength="200" placeholder="z. B. Auspuff geschweißt" bind:value={f.title}></label>
-    <label class="f"><span>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
-    <Summary bind:open={details} text={summary(f.date, today, EVENT_TYPES[f.type])} label="Datum und Typ ändern">
-      <div class="fgrid">
-        <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+  <label class="f"><span class="req">Wofür?</span><input type="text" maxlength="200" placeholder="z. B. Fußmatten" bind:value={f.title}></label>
+  <label class="f"><span class:req={!isEvent}>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
+  <Summary bind:open={details} text={summary(f.date, today, isEvent ? EVENT_TYPES[f.type] : f.category || 'Ausgabe')} label="Datum und Art ändern">
+    <div class="fgrid">
+      <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+      {#if types.length > 1}
         <label class="f">
-          <span class="req">Typ</span>
-          <select bind:value={f.type}>
-            {#each Object.entries(EVENT_TYPES) as [k, l] (k)}<option value={k}>{l}</option>{/each}
-          </select>
+          <span>Art</span>
+          <select bind:value={f.type}>{#each types as [k, l] (k)}<option value={k}>{l}</option>{/each}</select>
         </label>
-      </div>
-    </Summary>
-  {:else}
-    <label class="f"><span class="req">Betrag (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.amount}></label>
-    <label class="f"><span class="req">Beschreibung</span><input type="text" maxlength="200" placeholder="z. B. Fußmatten" bind:value={f.description}></label>
-    <Summary bind:open={details} text={summary(f.date, today, f.category || 'Ohne Kategorie')} label="Datum und Kategorie ändern">
-      <div class="fgrid">
-        <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+      {/if}
+      {#if !isEvent}
         <label class="f">
           <span>Kategorie</span>
           <input type="text" maxlength="100" list="expense-categories" bind:value={f.category}>
           <datalist id="expense-categories">{#each suggestions as c}<option value={c}></option>{/each}</datalist>
         </label>
-      </div>
-    </Summary>
-  {/if}
+      {/if}
+    </div>
+  </Summary>
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <details class="sec" open={untrack(() => !!f.notes || (isEvent && (!!f.description || f.mileage !== '')))}>
     <summary>{isEvent ? 'Tachostand, Beschreibung, Notiz' : 'Notiz'}</summary>

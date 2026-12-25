@@ -1,10 +1,10 @@
 <script>
   import { go } from '../lib/router.svelte.js';
-  import { store } from '../lib/storage.js';
   import { carSelection } from '../lib/carSelection.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
   import { resource } from '../lib/resource.svelte.js';
   import { eur } from '../lib/format.js';
+  import { mergeEntries } from '../lib/costs.js';
   import { PERIODS, perDistanceText } from '../lib/dashboard.js';
   import PageHead from '../components/PageHead.svelte';
   import CostBreakdown from '../components/CostBreakdown.svelte';
@@ -12,15 +12,12 @@
   import EntryList from './kosten/EntryList.svelte';
   import EntryDialog from './kosten/EntryDialog.svelte';
 
-  const VIEW_KEY = 'pistonary.kosten.view';
-
   const sel = carSelection('kosten');
   const car = $derived(sel.car);
   const unit = $derived(car?.odoUnit === 'mi' ? 'mi' : 'km');
 
   let months = $state(0);
-  let view = $state(store.get(VIEW_KEY) === 'expense' ? 'expense' : 'event');
-  let dlg = $state(null); // null | { kind, item }
+  let dlg = $state(null); // null | { item }
 
   // Jeder Abschnitt lädt für sich: ein Fehler lässt die übrigen stehen.
   const of = path => () => (sel.carId == null ? null : `/api/cars/${sel.carId}/${path()}`);
@@ -28,7 +25,7 @@
   const years = resource(of(() => 'costs/years'));
   const events = resource(of(() => 'events'));
   const expenses = resource(of(() => 'expenses'));
-  const list = $derived(view === 'event' ? events : expenses);
+  const list = $derived(events.data && expenses.data ? mergeEntries(events.data, expenses.data) : null);
   const perDistance = $derived(perDistanceText(costs.data?.per100KmCents, unit));
 
   // Fahrzeugwechsel: offenen Dialog des alten Fahrzeugs schließen.
@@ -37,10 +34,6 @@
     dlg = null;
   });
 
-  function setView(v) {
-    view = v;
-    store.set(VIEW_KEY, v);
-  }
   function saved() {
     dlg = null;
     quick.saved(); // lädt alle Abschnitte neu
@@ -74,18 +67,14 @@
 
   <YearTable years={years.data} error={years.error} {unit} />
 
-  <div class="seg" style="align-self:flex-start">
-    <button type="button" aria-pressed={view === 'event'} onclick={() => setView('event')}>Ereignisse</button>
-    <button type="button" aria-pressed={view === 'expense'} onclick={() => setView('expense')}>Sonstige Kosten</button>
-  </div>
-  {#key `${car.id}:${view}`}
+  {#key car.id}
     <EntryList
-      kind={view} items={list.data} error={list.error} {unit}
-      onnew={() => (dlg = { kind: view, item: null })} onedit={item => (dlg = { kind: view, item })}
+      items={list} error={events.error || expenses.error} {unit}
+      onnew={() => (dlg = { item: null })} onedit={item => (dlg = { item })}
     />
   {/key}
 
   {#if dlg}
-    <EntryDialog {car} kind={dlg.kind} item={dlg.item} others={expenses.data ?? []} onsaved={saved} onclose={() => (dlg = null)} />
+    <EntryDialog {car} item={dlg.item} others={expenses.data ?? []} onsaved={saved} onclose={() => (dlg = null)} />
   {/if}
 {/if}

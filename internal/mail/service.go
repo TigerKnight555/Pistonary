@@ -70,6 +70,22 @@ func (s *Service) send(ctx context.Context, c config, to, subject, body string) 
 	return err
 }
 
+// SendTo schickt eine Nachricht an die Adresse des Kontos (remind.Mailer).
+func (s *Service) SendTo(ctx context.Context, userID int64, subject, text string) error {
+	c, found, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return sendError{"Der E-Mail-Versand ist nicht eingerichtet."}
+	}
+	var to string
+	if err := s.db.QueryRowContext(ctx, `SELECT email FROM users WHERE id = ?`, userID).Scan(&to); err != nil {
+		return err
+	}
+	return s.send(ctx, c, to, subject, text)
+}
+
 // SendCode schickt den Einmal-Code an die Adresse des Kontos (auth.CodeSender).
 func (s *Service) SendCode(ctx context.Context, u auth.User, issue func() string) (sent bool, err error) {
 	c, found, err := s.load(ctx)

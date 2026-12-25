@@ -91,7 +91,7 @@ func (s *Service) alert(ctx context.Context, c config) error {
 	if noted != nil {
 		log.Printf("Meldung zur Sicherung für Benutzer %d nicht vermerkt: %v", c.UserID, noted)
 	}
-	cause := s.sender.send(ctx, c.Webhook, text)
+	cause := s.deliver(ctx, c, text)
 	if cause == nil {
 		if noted == nil { // sonst sperrt nur der Eintrag in alerts die Wiederholung
 			delete(s.alerts, c.UserID)

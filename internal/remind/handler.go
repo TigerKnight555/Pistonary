@@ -1,6 +1,7 @@
 package remind
 
 import (
+	"context"
 	"net/http"
 	"regexp"
 	"strings"
@@ -46,7 +47,9 @@ func (l *limiter) take(id int64, now time.Time) bool {
 // view ist alles, was die Oberfläche erfährt: nie die Adresse selbst.
 type view struct {
 	Configured bool   `json:"configured"`
-	Hint       string `json:"hint"` // letzte Zeichen der Adresse
+	Channel    string `json:"channel"`
+	MailReady  bool   `json:"mailReady"` // E-Mail ist wählbar
+	Hint       string `json:"hint"`      // letzte Zeichen der Adresse
 	Maint      bool   `json:"maint"`
 	Todos      bool   `json:"todos"`
 	Tires      bool   `json:"tires"`
@@ -59,12 +62,12 @@ type view struct {
 	Timezone   string `json:"timezone"`
 }
 
-func (s *Service) view(c config, found bool) view {
+func (s *Service) view(ctx context.Context, c config, found bool) view {
 	name, _ := s.now().In(s.location).Zone()
 	if n := s.location.String(); n != "Local" {
 		name = n
 	}
-	v := view{Configured: found, Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Backup: c.Backup, ResetCode: c.ResetCode, Time: c.Time,
+	v := view{Configured: found, Channel: c.Channel, MailReady: s.Mail != nil && s.Mail.Ready(ctx), Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Backup: c.Backup, ResetCode: c.ResetCode, Time: c.Time,
 		Error: c.Error, Warning: c.Warning, LastSentAt: c.LastSentAt, Timezone: name}
 	if len(c.Webhook) > 4 {
 		v.Hint = c.Webhook[len(c.Webhook)-4:]
@@ -95,13 +98,14 @@ func (s *Service) Routes(mux httpx.Router, require func(http.Handler) http.Handl
 func (s *Service) get(w http.ResponseWriter, r *http.Request, userID int64) error {
 	c, found, err := s.load(r.Context(), userID)
 	if err == nil {
-		httpx.WriteJSON(w, http.StatusOK, s.view(c, found))
+		httpx.WriteJSON(w, http.StatusOK, s.view(r.Context(), c, found))
 	}
 	return err
 }
 
 func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) error {
 	var in struct {
+		Channel    string `json:"channel"`    // leer = behalten
 		WebhookURL string `json:"webhookUrl"` // leer = behalten
 		Maint      bool   `json:"maint"`
 		Todos      bool   `json:"todos"`
@@ -122,14 +126,26 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	if err != nil {
 		return err
 	}
+	channel := in.Channel
+	if channel == "" {
+		channel = old.Channel
+	}
+	if channel != viaDiscord && channel != viaEmail {
+		return apperr.Invalid("Unbekannter Weg für Erinnerungen.")
+	}
 	webhook := old.Webhook
-	if strings.TrimSpace(in.WebhookURL) != "" {
+	if channel == viaEmail {
+		if s.Mail == nil || !s.Mail.Ready(r.Context()) {
+			return apperr.Invalid("Der E-Mail-Versand ist nicht eingerichtet. Das macht ein Admin unter „System“.")
+		}
+		in.WebhookURL, webhook = "", ""
+	} else if strings.TrimSpace(in.WebhookURL) != "" {
 		if webhook, err = CheckWebhook(in.WebhookURL); err != nil {
 			return err
 		}
 	}
-	if webhook == "" {
-		return errNotConfigured
+	if channel == viaDiscord && webhook == "" {
+		return apperr.Invalid("Bitte die Webhook-Adresse eintragen.")
 	}
 	notifyBackup := old.Backup
 	if in.Backup != nil {
@@ -139,6 +155,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	if in.ResetCode != nil {
 		resetCode = *in.ResetCode
 	}
+	resetCode = resetCode && channel == viaDiscord // per E-Mail kommt der Code ohnehin
 	// Wer den Kanal liest, kommt mit einem Code ins Konto: deshalb nicht ohne Passwort.
 	if resetCode && (!old.ResetCode || webhook != old.Webhook) {
 		if in.Password == "" {
@@ -156,13 +173,13 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 		return err
 	}
 	defer tx.Rollback()
-	replaced := found && webhook != old.Webhook
+	replaced := found && (webhook != old.Webhook || channel != old.Channel)
 	if _, err := tx.ExecContext(r.Context(), `INSERT INTO discord_reminders(user_id, webhook_url, notify_maint,
-		notify_todos, notify_tires, send_time, notify_backup, reset_code) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+		notify_todos, notify_tires, send_time, notify_backup, reset_code, channel) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET webhook_url = excluded.webhook_url, notify_maint = excluded.notify_maint,
 		notify_todos = excluded.notify_todos, notify_tires = excluded.notify_tires, send_time = excluded.send_time,
-		notify_backup = excluded.notify_backup, reset_code = excluded.reset_code`,
-		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time, notifyBackup, resetCode); err != nil {
+		notify_backup = excluded.notify_backup, reset_code = excluded.reset_code, channel = excluded.channel`,
+		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time, notifyBackup, resetCode, channel); err != nil {
 		return err
 	}
 	// Eine eingetragene Adresse hebt eine Abschaltung auf.
@@ -211,6 +228,9 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request, userID int64) 
 	}
 	messages := []string{}
 	for _, m := range build(entries, !c.Primed) {
+		if c.Channel == viaEmail {
+			m.text = plain(m.text)
+		}
 		messages = append(messages, m.text)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"messages": messages})
@@ -229,7 +249,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, userID int64) err
 		httpx.WriteError(w, http.StatusTooManyRequests, "Zu viele Testnachrichten. Bitte in ein paar Minuten erneut versuchen.")
 		return nil
 	}
-	if err := s.sender.send(r.Context(), c.Webhook, "**Pistonary:** Testnachricht. Die Erinnerungen kommen hier an."); err != nil {
+	if err := s.deliver(r.Context(), c, "**Pistonary:** Testnachricht. Die Erinnerungen kommen hier an."); err != nil {
 		httpx.WriteError(w, http.StatusBadGateway, err.Error())
 		return nil
 	}

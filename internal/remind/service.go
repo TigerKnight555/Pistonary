@@ -1,5 +1,5 @@
 // Package remind schickt Fälligkeiten als Discord-Nachricht an den Webhook des
-// Benutzers: einmal bei "bald fällig" und einmal bei "überfällig" je Eintrag und
+// Benutzers oder als E-Mail: einmal bei "bald fällig" und einmal bei "überfällig" je Eintrag und
 // Fälligkeitszyklus, höchstens ein Lauf je Tag zur gewählten Uhrzeit.
 package remind
 
@@ -24,7 +24,7 @@ const (
 
 type config struct {
 	UserID              int64
-	Webhook             string
+	Channel, Webhook    string // Webhook nur bei viaDiscord
 	Maint, Todos, Tires bool
 	Time                string
 	Error, Warning      string
@@ -42,13 +42,13 @@ type config struct {
 
 const columns = `user_id, webhook_url, notify_maint, notify_todos, notify_tires, send_time, error, warning,
 	primed, rebaseline, last_run_day, retry_at, attempts, last_sent_at,
-	COALESCE((SELECT is_admin FROM users WHERE users.id = user_id), 0), notify_backup, backup_alert, backup_alert_day, backup_check_day, reset_code`
+	COALESCE((SELECT is_admin FROM users WHERE users.id = user_id), 0), notify_backup, backup_alert, backup_alert_day, backup_check_day, reset_code, channel`
 
 func scan(r interface{ Scan(...any) error }) (config, error) {
 	var c config
 	err := r.Scan(&c.UserID, &c.Webhook, &c.Maint, &c.Todos, &c.Tires, &c.Time, &c.Error, &c.Warning,
 		&c.Primed, &c.Rebaseline, &c.LastRunDay, &c.RetryAt, &c.Attempts, &c.LastSentAt,
-		&c.Admin, &c.Backup, &c.BackupAlert, &c.BackupAlertDay, &c.BackupCheckDay, &c.ResetCode)
+		&c.Admin, &c.Backup, &c.BackupAlert, &c.BackupAlertDay, &c.BackupCheckDay, &c.ResetCode, &c.Channel)
 	return c, err
 }
 
@@ -70,6 +70,8 @@ type Service struct {
 
 	// Backup liefert den Stand der Sicherung; nil = keine Meldungen dazu.
 	Backup func(context.Context) (backup.Health, error)
+	// Mail ist der Weg per E-Mail; nil = nur Discord. Vor Run setzen.
+	Mail Mailer
 	// Confirm prüft das Passwort, bevor Codes an einen Kanal gehen; bei false ist
 	// die Antwort geschrieben. nil = Codes lassen sich nicht einschalten.
 	Confirm func(w http.ResponseWriter, r *http.Request, userID int64, password string) bool
@@ -230,8 +232,7 @@ func (s *Service) unsent(ctx context.Context, c config, entries []due.Entry) ([]
 	return out, nil
 }
 
-// mark merkt sich die Einträge; unchanged bleibt wahr, solange derselbe Webhook
-// eingetragen ist.
+// mark merkt sich die Einträge, sofern noch derselbe Weg eingetragen ist.
 func (s *Service) mark(ctx context.Context, c config, entries []due.Entry) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -240,9 +241,9 @@ func (s *Service) mark(ctx context.Context, c config, entries []due.Entry) error
 	defer tx.Rollback()
 	for _, e := range entries {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO discord_sent(user_id, item_key, cycle, stage)
-			SELECT user_id, ?, ?, ? FROM discord_reminders WHERE user_id = ? AND webhook_url = ?
+			SELECT user_id, ?, ?, ? FROM discord_reminders WHERE user_id = ? AND webhook_url = ? AND channel = ?
 			ON CONFLICT(user_id, item_key, cycle) DO UPDATE SET stage = max(stage, excluded.stage)`,
-			e.Key, e.Cycle, e.Stage, c.UserID, c.Webhook); err != nil {
+			e.Key, e.Cycle, e.Stage, c.UserID, c.Webhook, c.Channel); err != nil {
 			return err
 		}
 	}
@@ -250,8 +251,8 @@ func (s *Service) mark(ctx context.Context, c config, entries []due.Entry) error
 }
 
 func (s *Service) update(ctx context.Context, c config, set string, args ...any) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE discord_reminders SET `+set+` WHERE user_id = ? AND webhook_url = ?`,
-		append(args, c.UserID, c.Webhook)...)
+	_, err := s.db.ExecContext(ctx, `UPDATE discord_reminders SET `+set+` WHERE user_id = ? AND webhook_url = ? AND channel = ?`,
+		append(args, c.UserID, c.Webhook, c.Channel)...)
 	return err
 }
 
@@ -295,7 +296,7 @@ func (s *Service) process(ctx context.Context, c config) error {
 		}
 	}
 	for _, m := range messages {
-		if err := s.sender.send(ctx, c.Webhook, m.text); err != nil {
+		if err := s.deliver(ctx, c, m.text); err != nil {
 			if ctx.Err() != nil {
 				// Der Server beendet sich: nach dem Start noch einmal.
 				return s.update(context.WithoutCancel(ctx), c, `last_run_day = ?`, c.LastRunDay)
@@ -335,9 +336,9 @@ func (s *Service) failed(ctx context.Context, c config, now time.Time, cause err
 func (s *Service) load(ctx context.Context, userID int64) (config, bool, error) {
 	c, err := scan(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM discord_reminders WHERE user_id = ?`, userID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return config{UserID: userID, Maint: true, Todos: true, Tires: true, Backup: true, Time: "08:00"}, false, nil
+		return config{UserID: userID, Channel: viaDiscord, Maint: true, Todos: true, Tires: true, Backup: true, Time: "08:00"}, false, nil
 	}
 	return c, err == nil, err
 }
 
-var errNotConfigured = apperr.Invalid("Bitte zuerst eine Webhook-Adresse speichern.")
+var errNotConfigured = apperr.Invalid("Bitte zuerst die Erinnerungen einrichten.")

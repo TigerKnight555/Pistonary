@@ -25,9 +25,9 @@
   {:else if !tires.data.sets.length}
     <div class="empty">Noch keine Reifensätze. Lege z. B. „Sommer“ und „Winter“ an. Beim Reifenwechsel wählst du dann den montierten Satz.</div>
   {:else}
-    <div class="mgrid">
+    <div class="sets">
       {#each tires.data.sets as t (t.id)}
-        <div class="mcard" style="cursor:default">
+        <div class="set">
           <div class="row" style="justify-content:space-between">
             <strong>{t.name}</strong>
             <span class="row" style="gap:6px">
@@ -39,7 +39,7 @@
             {#if t.size}<dt>Dimension</dt><dd>{t.size}</dd>{/if}
             {#if t.brand}<dt>Reifen</dt><dd>{t.brand}</dd>{/if}
             {#if t.dot}<dt>DOT</dt><dd>{t.dot}{t.ageYears == null ? '' : ` (${num(Math.floor(t.ageYears * 10) / 10, 1)} J.)`}</dd>{/if}
-            {#if t.treadMm != null}<dt>Profil</dt><dd>{num(t.treadMm, 1)} mm{#if t.treadDate} <span class="muted">({fdate(t.treadDate)})</span>{/if}</dd>{/if}
+            {#if t.treadMm != null}<dt>Profil</dt><dd>{num(t.treadMm, 1)} mm{#if t.treadDate}{' '}<span class="muted">({fdate(t.treadDate)})</span>{/if}</dd>{/if}
             <dt>Gefahren</dt><dd>{t.kmIncomplete ? 'mind. ' : ''}{dist(t.km, car.odoUnit)}</dd>
             {#if t.mounted}<dt>Lagerort</dt><dd>am Auto</dd>{:else if t.storage}<dt>Lagerort</dt><dd>{t.storage}</dd>{/if}
           </dl>
@@ -53,6 +53,13 @@
     <p class="small muted" style="margin-bottom:0">Das Alter zählt ab der Herstellung laut DOT, nicht ab Kauf.</p>
   {/if}
 </section>
+
+<style>
+  .sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+  .set { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+  .set .kv { margin: 0; }
+  .acts { margin-top: auto; }
+</style>
 
 {#if dlg}
   <TireDialog {car} item={dlg.item} onclose={() => (dlg = null)} />
