@@ -209,7 +209,7 @@ Wartungsarten löschen.
 
 ### Eigene Daten exportieren
 
-In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
+Unter „Einstellungen“, „Handy-App und Daten“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
 Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Enthalten sind die eigenen Fahrzeuge, nicht die
 mit einem geteilten. Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
 
@@ -230,6 +230,22 @@ IPv6 das /64-Netz). Hinter einem Reverse-Proxy haben alle dieselbe Adresse, und 
 aussperren: dann `PISTONARY_TRUSTED_PROXIES` setzen.
 
 #### Passwort vergessen
+
+Auf der Anmeldeseite führt „Passwort vergessen?“ zu einem Einmal-Code (15 Minuten gültig, höchstens fünf Versuche),
+mit dem man selbst ein neues Passwort setzt, oder zu einem Admin:
+
+- **Code per E-Mail:** Ein Admin trägt unter „System“, „E-Mail-Versand“ ein vorhandenes Postfach ein (SMTP mit STARTTLS
+  oder SSL/TLS; unverschlüsselt wird nie gesendet). „Testmail“ prüft die Angaben. Die Zugangsdaten stehen in der
+  Datenbank und damit auch in den Sicherungen, werden aber nie wieder angezeigt: am besten ein eigenes Postfach
+  und ein App-Passwort verwenden. Der Code geht an die E-Mail-Adresse des Kontos.
+- **Code über Discord:** Wer unter „Einstellungen“, „Erinnerungen“ „Passwort vergessen: Code hierher senden“
+  eingeschaltet hat, bekommt den Code auch in seinen Kanal. Das ist ab Werk aus und verlangt zum Einschalten das
+  Passwort, denn wer den Kanal lesen kann, kommt damit ins Konto: nur einen privaten Kanal verwenden.
+- **Über einen Admin:** Ließ sich kein Code verschicken, erscheint unter „System“, „Benutzer“ der Vermerk
+  „Passwort vergessen“, und die anderen Admins mit Discord bekommen eine Nachricht. „Passwort zurücksetzen“ vergibt
+  ein vorläufiges Passwort.
+
+Die Seite verrät nicht, ob es ein Konto zu einer E-Mail gibt.
 
 Kommt kein Admin mehr hinein, setzt man das Passwort auf der Kommandozeile. Der Server darf dabei laufen.
 

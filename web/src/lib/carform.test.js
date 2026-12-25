@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyForm, toForm, toInput } from './carform.js';
+import { carFacts, emptyForm, toForm, toInput } from './carform.js';
 import { kw2ps } from './format.js';
 
 const car = {
@@ -105,4 +105,13 @@ test('Kaufpreis und FIN-Felder überstehen den Round-Trip, vinData wird nicht zu
   const i = toInput(toForm(c), c);
   for (const k of ['purchasePriceCents', 'vin', 'modelCode', 'engineCode', 'colorCode', 'colorName', 'catalogUrl']) assert.equal(i[k], c[k], k);
   assert.ok(!('vinData' in i) && !('vinFetchedAt' in i));
+});
+
+test('carFacts zeigt nur Ausgefülltes', () => {
+  const facts = Object.fromEntries(carFacts(toForm({ ...car, unrecordedDefault: 'none' })));
+  assert.equal(facts.Baujahr, '1991');
+  assert.equal(facts.Leistung, '132 PS');
+  assert.equal(facts['Tacho zeigt'], 'Meilen');
+  assert.match(facts['Kfz-Steuer pro Jahr'], /^180,00/);
+  assert.ok(!('Hubraum' in facts) && !('Kaufpreis' in facts) && !('Kennzeichen' in facts));
 });

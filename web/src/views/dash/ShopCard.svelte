@@ -17,6 +17,8 @@
       : [],
   );
 
+  const empty = $derived(!!shopping.data && !items.length && !suggestions.length);
+  let adding = $state(false);
   let name = $state('');
   let partNo = $state('');
   let error = $state('');
@@ -54,13 +56,13 @@
   }
 </script>
 
-<section class="card">
+<section class="card" class:one={empty && !adding && !shopping.error}>
   <header>
     <div>
       <h2>Einkaufsliste</h2>
-      <div class="small muted">Teile, die du für die nächsten Arbeiten brauchst</div>
+      {#if empty}<div class="small muted">Liste ist leer</div>{/if}
     </div>
-    {#if items.some(i => i.done)}<button type="button" class="btn small" onclick={clear} disabled={busy}>Erledigte entfernen</button>{/if}
+    <button type="button" class="btn small" aria-expanded={adding} onclick={() => (adding = !adding)}>{adding ? 'Fertig' : '+ Teil'}</button>
   </header>
   {#if shopping.error}<div class="errline">{shopping.error}</div>{/if}
   {#if !shopping.data}
@@ -71,14 +73,13 @@
         <div class="row item">
           <label class="check" class:done={i.done}>
             <input type="checkbox" checked={i.done} disabled={busy} onchange={e => toggle(i, e.currentTarget.checked)}>
-            <span>{i.name}{#if i.partNo} <span class="small muted">{i.partNo}</span>{/if}</span>
+            <span>{i.name}{#if i.partNo}{' '}<span class="small muted">{i.partNo}</span>{/if}</span>
           </label>
           <button type="button" class="icon-btn" aria-label="{i.name} entfernen" onclick={() => remove(i)} disabled={busy}>✕</button>
         </div>
-      {:else}
-        <p class="small muted" style="margin:0">Liste ist leer.</p>
       {/each}
     </div>
+    {#if items.some(i => i.done)}<button type="button" class="linkbtn" onclick={clear} disabled={busy}>Erledigte entfernen</button>{/if}
     {#each suggestions as s (s.typeId)}
       <div class="remain none" style="margin-top:10px">
         <div class="row" style="justify-content:space-between">
@@ -90,12 +91,14 @@
     {#if suggestions.length > 1}
       <button type="button" class="btn small" style="margin-top:8px" onclick={() => addAll(suggestions.flatMap(s => s.items))} disabled={busy}>Alle Vorschläge hinzufügen</button>
     {/if}
+    {#if adding}
     <form class="row add" novalidate onsubmit={add}>
       <input type="text" placeholder="Teil oder Material" aria-label="Teil oder Material" maxlength="100" bind:value={name}>
       <input type="text" placeholder="Teilenr." aria-label="Teilenummer" maxlength="60" bind:value={partNo}>
       <button type="submit" class="btn" aria-label="Auf die Einkaufsliste" disabled={busy}>+</button>
     </form>
     <p class="small muted" style="margin:6px 0 0">Wird ein Teil beim Erfassen einer Wartung verbaut, hakt Pistonary es hier automatisch ab.</p>
+    {/if}
   {/if}
   <div class="errline" role="alert">{error}</div>
 </section>

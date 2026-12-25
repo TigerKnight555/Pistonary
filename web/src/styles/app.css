@@ -101,7 +101,11 @@ label.f :is(input,select,textarea){color:var(--text);font-weight:400}
 input[type=color]{display:block;width:100%;height:42px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
-.carsel{max-width:320px}
+.sec{border-top:1px solid var(--line);padding-top:10px}
+.sec summary{cursor:pointer;font-weight:600;min-height:28px}
+.sec[open] summary{margin-bottom:8px}
+.sec .stack{display:flex;flex-direction:column;gap:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:.86rem;font-weight:600;color:var(--muted)}
 label.f > span.req::after{content:" *";color:var(--bad)}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -156,11 +160,6 @@ details.wid[open] > summary .chev{transform:rotate(180deg)}
 .legend .sw{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px}
 
 /* Maintenance cards */
-.mgroups{display:flex;flex-direction:column;gap:18px}
-.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.mcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:8px;cursor:pointer;text-align:left}
-.mcard:hover{border-color:var(--brand)}
-.mcard.none{border-style:dashed;background:none}
 .remain{border-radius:8px;padding:8px 10px;font-weight:600;font-size:.92rem}
 .remain.ok{background:color-mix(in srgb,var(--ok) 13%,transparent);color:var(--ok)}
 .remain.soon{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
@@ -240,13 +239,14 @@ dialog .df .left{margin-right:auto}
 .next{display:flex;flex-direction:column}
 .next > div{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .next > div:last-child{border-bottom:0}
+.next > div.calm{grid-template-columns:auto 1fr;padding:7px 0}
+.next .dot{color:var(--ok)}.next .chip .dot{color:inherit}
+.card.one > header{margin-bottom:0}
+.linkbtn{border:0;background:none;padding:8px 0;color:var(--brand);font-weight:600;cursor:pointer;min-height:40px;text-align:left}
 @media (max-width:480px){
-  .next > div{grid-template-columns:1fr auto;row-gap:4px}
+  .next > div:not(.calm){grid-template-columns:1fr auto;row-gap:4px}
   .next > div > .chip:first-child{grid-column:1/-1;justify-self:start}
 }
-.mcard .kv{margin:0}
-.mcard .acts{display:flex;gap:8px;margin-top:2px}
-.mcard .acts .btn{min-height:34px;padding:4px 10px;font-size:.86rem}
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 @media (max-width:480px){.three{grid-template-columns:1fr 1fr}.three > :last-child{grid-column:1/-1}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -257,7 +257,6 @@ dialog .df .left{margin-right:auto}
   input,select,textarea{font-size:16px}
 }
 @media (max-width:760px){
-  .carsel{max-width:none}
   .carbox.add{min-height:96px}
   html:has(dialog[open]){overflow:hidden}
 }

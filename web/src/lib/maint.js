@@ -49,10 +49,16 @@ export function cardInterval(entry, unit) {
   return `Intervall: ${intervalText(iv.km, iv.months, unit)}${iv.custom ? ' (individuell)' : ''}`;
 }
 
-export function statusCounts(entries) {
-  const c = { overdue: 0, soon: 0, ok: 0, none: 0 };
-  for (const e of entries) c[e.status]++;
-  return c;
+// Abschnitte der Wartungsseite: steht an (Überfälliges zuerst), in Ordnung, noch nie erfasst.
+export function maintSections(entries) {
+  const tracked = entries.filter(e => e.tracked);
+  const isDue = e => e.status === 'overdue' || e.status === 'soon';
+  const isOpen = e => e.status === 'none' && !e.count;
+  return {
+    due: tracked.filter(isDue).sort((a, b) => URGENCY[a.status] - URGENCY[b.status]),
+    fine: tracked.filter(e => !isDue(e) && !isOpen(e)),
+    open: tracked.filter(isOpen),
+  };
 }
 
 // [[Gruppe, Einträge]] in der Reihenfolge der API
@@ -119,14 +125,14 @@ export const partToForm = p => ({ uid: ++uid, name: p.name ?? '', partNo: p.part
 
 // visit = null: neuer Termin. entries: overview.types (überwachte Arten werden angeboten).
 // todo: Vormerkung, deren Text in den neuen Termin übernommen wird.
-export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, preTypeId = null, todo = null }) {
+export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, visits = [], preTypeId = null, todo = null }) {
   // Vormerkung ohne Art: "Sonstiges" vorauswählen, damit ihr Titel übernommen wird.
   if (todo) preTypeId ??= entries.find(e => e.type.key === 'other')?.type.id ?? null;
   const positions = (visit?.items ?? []).map(i => itemToPosition(i, unit));
   const present = new Set(positions.map(p => p.typeId));
   for (const e of entries) {
     if (present.has(e.type.id) || !(e.tracked || e.type.id === preTypeId)) continue;
-    const pos = emptyPosition(e.type, e.type.id === preTypeId);
+    const pos = withLastOil(emptyPosition(e.type, e.type.id === preTypeId), visits);
     if (pos.on && todo && pos.typeKey === 'other') pos.title = todo.title;
     if (pos.on) positions.unshift(pos);
     else positions.push(pos);
@@ -147,6 +153,13 @@ export function visitForm({ visit, entries, unit, today, currentKm = null, lastV
     positions,
     parts: base.parts.map(partToForm),
   };
+}
+
+// Öl vom letzten Ölwechsel (visits: neueste zuerst).
+export function withLastOil(pos, visits = []) {
+  if (pos.typeKey !== 'oil_change') return pos;
+  const last = visits.flatMap(v => v.items).find(i => i.typeKey === 'oil_change' && (i.oilSpec || i.oilLiters || i.oilNorm));
+  return last ? { ...pos, oilSpec: last.oilSpec ?? '', oilLiters: last.oilLiters ?? '', oilNorm: last.oilNorm ?? '' } : pos;
 }
 
 const text = v => String(v ?? '').trim();

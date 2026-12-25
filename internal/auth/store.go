@@ -104,9 +104,19 @@ func (s *Store) compare(ctx context.Context, hash, password string) error {
 	return nil
 }
 
-func (s *Store) hashPassword(ctx context.Context, password string) (string, error) {
+func checkPasswordLen(password string) error {
 	if len(password) < MinPasswordLen {
-		return "", apperr.Invalid(fmt.Sprintf("Das Passwort braucht mindestens %d Zeichen.", MinPasswordLen))
+		return apperr.Invalid(fmt.Sprintf("Das Passwort braucht mindestens %d Zeichen.", MinPasswordLen))
+	}
+	if len(password) > 72 { // Grenze von bcrypt
+		return apperr.Invalid("Das Passwort darf höchstens 72 Zeichen haben.")
+	}
+	return nil
+}
+
+func (s *Store) hashPassword(ctx context.Context, password string) (string, error) {
+	if err := checkPasswordLen(password); err != nil {
+		return "", err
 	}
 	done, err := s.hashing(ctx)
 	if err != nil {
@@ -114,9 +124,6 @@ func (s *Store) hashPassword(ctx context.Context, password string) (string, erro
 	}
 	defer done()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.cost)
-	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
-		return "", apperr.Invalid("Das Passwort darf höchstens 72 Zeichen haben.")
-	}
 	return string(hash), err
 }
 
@@ -208,7 +215,7 @@ func (s *Store) ResetPassword(ctx context.Context, email, password string) error
 	}
 	defer tx.Rollback()
 	var id int64
-	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1
+	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1, reset_requested_at = NULL
 		WHERE email = ? RETURNING id`, hash, normalizeEmail(email)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apperr.ErrNotFound

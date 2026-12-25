@@ -47,22 +47,21 @@
     </div>
     <div class="only-narrow swl">
       {#each years as y (y.year)}
-        <div class="year">
-          <div class="top"><strong>{y.year}</strong><span class="chip num">{eur(y.totalCents)}</span></div>
+        <details class="year wid">
+          <summary><strong>{y.year}</strong><span class="row"><span class="chip num">{eur(y.totalCents)}</span><span class="chev" aria-hidden="true">▾</span></span></summary>
           <dl class="kv">
             {#each COSTS as [label, key] (label)}<dt>{label}</dt><dd>{eur(y[key])}</dd>{/each}
             <dt>Strecke</dt><dd>{km(y)}</dd>
             <dt>Liter</dt><dd>{num(y.liters, 1)}</dd>
             <dt>Ø L/100 {unit}</dt><dd>{cons(y)}</dd>
           </dl>
-        </div>
+        </details>
       {/each}
     </div>
   {/if}
 </section>
 
 <style>
-  .year { border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
-  .year .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-  dl { margin: 0; }
+  .year { border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+  dl { margin: 10px 0 0; }
 </style>

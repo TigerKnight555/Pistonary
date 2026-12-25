@@ -252,6 +252,8 @@ func (e *shareEnv) accessTable() map[string]map[string]access {
 // TestShareUndo, GET /api/cars und die Sammelstellen TestShareOverviews.
 var otherRoutes = []string{
 	"GET /healthz", "GET /api/system/instance", "/api/", "POST /api/undo/{token}",
+	"GET /api/system/mail", "PUT /api/system/mail", "DELETE /api/system/mail", "POST /api/system/mail/test",
+	"POST /api/auth/forgot", "POST /api/auth/reset",
 	"GET /api/auth/config", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me",
 	"PATCH /api/account", "PUT /api/account/password", "POST /api/account/logout-others", "DELETE /api/account",
 	"GET /api/account/sharing",

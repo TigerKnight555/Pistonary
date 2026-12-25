@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/netip"
 
@@ -35,6 +36,13 @@ type Handler struct {
 	// TrustedProxies: nur von ihnen gilt X-Forwarded-For (siehe sender).
 	TrustedProxies []netip.Prefix
 
+	// CodeSenders verschicken Codes bei vergessenem Passwort, TellAdmins meldet
+	// sonst die Anfrage. MailReady: Ein Weg per E-Mail ist eingerichtet.
+	CodeSenders []CodeSender
+	MailReady   func(ctx context.Context) bool
+	TellAdmins  func(ctx context.Context, u User) error
+
+	codes   resetCodes
 	limit   limiter // je Konto und Absender
 	senders limiter // je Absender, über alle Konten
 }
@@ -47,6 +55,8 @@ func (h *Handler) Routes(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/config", h.handleConfig)
 	mux.HandleFunc("POST /api/auth/register", h.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
+	mux.HandleFunc("POST /api/auth/forgot", h.handleForgot)
+	mux.HandleFunc("POST /api/auth/reset", h.handleReset)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
 	mux.Handle("GET /api/auth/me", h.session(http.HandlerFunc(h.handleMe)))
 	h.accountRoutes(mux)
@@ -113,7 +123,7 @@ func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": open})
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": open, "mail": h.MailReady != nil && h.MailReady(r.Context())})
 }
 
 func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +182,9 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.limit.reset(key)
+	if err := h.Store.clearRequest(r.Context(), u.ID); err != nil {
+		log.Printf("Anfrage zum Passwort nicht entfernt: %v", err)
+	}
 	h.startSession(w, r, u, token, http.StatusOK)
 }
 

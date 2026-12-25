@@ -34,5 +34,6 @@
   {/if}
   <p class="small muted" style="margin-top:8px">
     Berechnet über {costs.months} {costs.months === 1 ? 'Monat' : 'Monate'}. Fixkosten werden anteilig pro Monat gerechnet.
+    {#if costs.per100KmCents != null}Die Kosten je Strecke umfassen Sprit, Wartung und Ereignisse von der ersten bis zur letzten Tankung.{/if}
   </p>
 {/if}

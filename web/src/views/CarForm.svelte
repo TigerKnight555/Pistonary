@@ -4,7 +4,7 @@
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { parseDecimal, ps2kw, kw2ps, MI } from '../lib/format.js';
-  import { emptyForm, toForm, toInput } from '../lib/carform.js';
+  import { carFacts, emptyForm, toForm, toInput } from '../lib/carform.js';
   import { UNREC } from '../lib/maint.js';
   import { carImageUrl, saveNewCar, shrinkImage } from '../lib/image.js';
   import CarImage from '../components/CarImage.svelte';
@@ -19,6 +19,7 @@
   let car = null; // geladener Datensatz beim Bearbeiten
   let member = $state(false); // mit mir geteilt: Stammdaten nur ansehen
   let ownerName = $state('');
+  let editing = $state(untrack(() => id === 'new')); // sonst Übersicht
   let error = $state('');
   let busy = $state(false);
   let loaded = $state(untrack(() => id === 'new')); // Formular erst nach erfolgreichem Laden zeigen
@@ -109,6 +110,12 @@
     f.odoUnit = unit;
   }
 
+  function cancel() {
+    f = JSON.parse(saved);
+    error = '';
+    editing = false;
+  }
+
   async function save(e) {
     e.preventDefault();
     if (mayLeave && !mayLeave()) return;
@@ -142,14 +149,21 @@
 {#if !loaded}
   <div class="errline">{error}</div>
 {:else}
+{#if !editing}
+<section class="card view">
+  {#if member}<p class="muted" style="margin:0">Die Stammdaten und das Bild kann nur {ownerName} ändern.</p>{/if}
+  <div class="cols">
+    {#if preview}<div class="imgfield"><CarImage src={preview} alt={`${f.manufacturer} ${f.model}`} /></div>{/if}
+    <dl class="kv">{#each carFacts(f) as [label, text] (label)}<dt>{label}</dt><dd>{text}</dd>{/each}</dl>
+  </div>
+  {#if f.notes}<div><div class="label">Notizen</div><p class="notes">{f.notes}</p></div>{/if}
+  {#if !member}<div><button type="button" class="btn primary" onclick={() => (editing = true)}>Bearbeiten</button></div>{/if}
+</section>
+{:else}
 <form class="card" style="display:flex;flex-direction:column;gap:14px" novalidate onsubmit={save}>
-  {#if member}
-    <p class="muted" style="margin:0">Die Stammdaten und das Bild kann nur {ownerName} ändern.</p>
-  {/if}
-  <fieldset class="plain" disabled={member}>
+  <div class="plain">
   <div class="imgfield">
     <CarImage src={preview} alt={`${f.manufacturer} ${f.model}`.trim() || 'Fahrzeugbild'} />
-    {#if !member}
     <div class="row">
       <label class="btn filebtn" class:disabled={imageBusy || busy}>
         {imageBusy ? 'Bild wird verarbeitet …' : 'Bild wählen'}
@@ -159,7 +173,6 @@
         <button type="button" class="btn danger" disabled={imageBusy || busy} onclick={removeImage}>Bild entfernen</button>
       {/if}
     </div>
-    {/if}
     <div class="errline" role="alert">{imageError}</div>
   </div>
   <div class="fgrid">
@@ -218,19 +231,23 @@
     <input type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="https://…" bind:value={f.catalogUrl}>
   </label>
   <label class="f"><span>Notizen</span><textarea bind:value={f.notes}></textarea></label>
-  </fieldset>
+  </div>
   <div class="errline">{error}</div>
-  {#if !member}
   <div class="row">
     <button class="btn primary" type="submit" disabled={busy || imageBusy}>{isNew ? 'Fahrzeug anlegen' : 'Änderungen speichern'}</button>
     {#if !isNew}
+      <button type="button" class="btn" disabled={busy || imageBusy} onclick={cancel}>Abbrechen</button>
       <button type="button" class="btn danger" style="margin-left:auto" onclick={remove}>Fahrzeug löschen</button>
     {/if}
   </div>
-  {/if}
 </form>
+{/if}
 {/if}
 
 <style>
-  .plain { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .view { display: flex; flex-direction: column; gap: 14px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px; align-items: start; }
+  .cols .kv { margin: 0; max-width: 480px; gap: 8px 12px; font-size: .95rem; }
+  .notes { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .plain { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 </style>

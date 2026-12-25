@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   remainText, span, visitForm, toVisitInput, totalCents, filterVisits, lastParts,
   settingForm, toSettingInput, intervalKmFromForm, toTypeInput,
-  visitChoices, splitTargets, assignType, mergeForm, trackedSelection, listedType, visitHints,
+  withLastOil, maintSections, visitChoices, splitTargets, assignType, mergeForm, trackedSelection, listedType, visitHints,
 } from './maint.js';
 
 const entry = (over = {}) => ({
@@ -115,6 +115,13 @@ test('Bremsen: Sammelart zuordnen, Auswahl zum Antippen', () => {
   assert.deepEqual([c.main.map(e => e.type.id), c.more.map(e => e.type.id)], [[4], [3, 9]]);
 });
 
+test('Öl vom letzten Ölwechsel', () => {
+  const f = visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22', preTypeId: 1, visits: [visit] });
+  assert.deepEqual([f.positions[0].oilSpec, f.positions[0].oilLiters, f.positions[0].oilNorm], ['5W-30', 4.5, 'VW 504 00']);
+  assert.equal(withLastOil({ typeKey: 'battery', oilSpec: '' }, [visit]).oilSpec, '');
+  assert.equal(withLastOil({ typeKey: 'oil_change', oilSpec: '' }, []).oilSpec, '');
+});
+
 test('Hinweise im Termin', () => {
   assert.deepEqual(visitHints({ date: '2026-12-22', mileageKm: 5 }, '2026-12-22'), []);
   assert.deepEqual(visitHints({ date: '2026-12-23', mileageKm: null }, '2026-12-22'),
@@ -133,4 +140,10 @@ test('visitForm: Vormerkung ohne Art wählt „Sonstiges“ vor und übernimmt d
   assert.deepEqual(f.positions.map(p => [p.typeId, p.on, p.title]), [[22, true, 'Rost'], [1, false, '']]);
   // ohne Vormerkung bleibt nichts vorausgewählt
   assert.deepEqual(visitForm({ visit: null, entries, unit: 'km', today: '2026-12-22' }).positions.map(p => p.on), [false]);
+});
+
+test('Abschnitte der Wartungsseite', () => {
+  const e = (id, status, count = 1, tracked = true) => ({ id, status, count, tracked });
+  const s = maintSections([e(1, 'ok'), e(2, 'soon'), e(3, 'overdue'), e(4, 'none', 0), e(5, 'none', 2), e(6, 'overdue', 1, false)]);
+  assert.deepEqual([s.due, s.fine, s.open].map(l => l.map(x => x.id)), [[3, 2], [1, 5], [4]]);
 });
