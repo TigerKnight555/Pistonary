@@ -91,12 +91,13 @@
           <div class="who">
             <strong>{u.name}</strong> {#if u.isAdmin}<span class="chip">Admin</span>{/if}
             {#if u.mustChangePassword}<span class="chip none">Passwort vorläufig</span>{/if}
+            {#if u.resetRequested}<span class="chip soon">Passwort vergessen</span>{/if}
             <div class="small muted">{u.email} · seit {createdDate(u.createdAt)} · {carCount(u.cars)}</div>
           </div>
           <div class="row">
             <button type="button" class="btn small" disabled={busy} onclick={() => setAdmin(u, !u.isAdmin)}>{u.isAdmin ? 'Admin entziehen' : 'Zum Admin machen'}</button>
             {#if u.id !== session.user.id}
-              <button type="button" class="btn small" disabled={busy} onclick={() => open('password', u)}>Passwort setzen</button>
+              <button type="button" class="btn small" class:primary={u.resetRequested} disabled={busy} onclick={() => open('password', u)}>Passwort zurücksetzen</button>
               <button type="button" class="btn small danger" disabled={busy} onclick={() => open('delete', u)}>Löschen</button>
             {/if}
           </div>

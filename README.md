@@ -231,6 +231,17 @@ aussperren: dann `PISTONARY_TRUSTED_PROXIES` setzen.
 
 #### Passwort vergessen
 
+Auf der Anmeldeseite führt „Passwort vergessen?“ zu einem von zwei Wegen (Pistonary verschickt keine E-Mails):
+
+- **Code über Discord:** Wer unter „Einstellungen“, „Erinnerungen“ „Passwort vergessen: Code hierher senden“
+  eingeschaltet hat, bekommt einen Einmal-Code in seinen Kanal (15 Minuten gültig, höchstens fünf Versuche) und setzt
+  damit selbst ein neues Passwort. Das ist ab Werk aus und verlangt zum Einschalten das Passwort, denn wer den Kanal
+  lesen kann, kommt damit ins Konto: nur einen privaten Kanal verwenden.
+- **Über einen Admin:** Sonst erscheint unter „System“, „Benutzer“ der Vermerk „Passwort vergessen“, und die anderen
+  Admins mit Discord bekommen eine Nachricht. „Passwort zurücksetzen“ vergibt ein vorläufiges Passwort.
+
+Die Seite verrät nicht, ob es ein Konto zu einer E-Mail gibt.
+
 Kommt kein Admin mehr hinein, setzt man das Passwort auf der Kommandozeile. Der Server darf dabei laufen.
 
 ```bash

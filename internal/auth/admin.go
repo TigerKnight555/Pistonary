@@ -23,6 +23,8 @@ type Account struct {
 	Cars      int    `json:"cars"`
 	// SharedWith: Personen, mit denen eigene Fahrzeuge geteilt sind.
 	SharedWith int `json:"sharedWith"`
+	// ResetRequested: hat „Passwort vergessen“ benutzt und wartet auf einen Admin.
+	ResetRequested bool `json:"resetRequested"`
 }
 
 // Registration ist der Stand des Schalters. Locked: per Umgebungsvariable geschlossen.
@@ -34,7 +36,8 @@ type Registration struct {
 func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT u.id, u.name, u.email, u.is_admin, u.must_change_password, u.created_at,
 		(SELECT COUNT(*) FROM cars WHERE owner_id = u.id),
-		(SELECT COUNT(DISTINCT s.user_id) FROM car_shares s JOIN cars c ON c.id = s.car_id WHERE c.owner_id = u.id)
+		(SELECT COUNT(DISTINCT s.user_id) FROM car_shares s JOIN cars c ON c.id = s.car_id WHERE c.owner_id = u.id),
+		u.reset_requested_at IS NOT NULL
 		FROM users u ORDER BY u.id`)
 	if err != nil {
 		return nil, err
@@ -43,7 +46,7 @@ func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Name, &a.Email, &a.IsAdmin, &a.MustChangePassword, &a.CreatedAt, &a.Cars, &a.SharedWith); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Email, &a.IsAdmin, &a.MustChangePassword, &a.CreatedAt, &a.Cars, &a.SharedWith, &a.ResetRequested); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -147,7 +150,7 @@ func (s *Store) SetTempPassword(ctx context.Context, actor, id int64, password s
 		if err := keepsAdmin(ctx, tx, id); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?`, hash, id)
+		res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 1, reset_requested_at = NULL WHERE id = ?`, hash, id)
 		if err != nil {
 			return err
 		}

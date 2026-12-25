@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { reminderForm, validateReminder } from '../../lib/reminders.js';
+  import { needsPassword, reminderForm, validateReminder } from '../../lib/reminders.js';
   import { fdate } from '../../lib/format.js';
   import { session } from '../../lib/session.svelte.js';
 
@@ -38,7 +38,7 @@
 
   function save(e) {
     e.preventDefault();
-    error = validateReminder(f, state.configured);
+    error = validateReminder(f, state);
     if (error) return;
     run(async () => {
       show(await api.put('/api/reminders', f));
@@ -80,6 +80,13 @@
       <label class="check"><input type="checkbox" bind:checked={f.tires}>Reifen (Alter, Profil)</label>
       {#if session.user?.isAdmin}
         <label class="check"><input type="checkbox" bind:checked={f.backup}>Fehlgeschlagene Sicherungen (Server und zweites Ziel)</label>
+      {/if}
+      <label class="check"><input type="checkbox" bind:checked={f.resetCode}>Passwort vergessen: Code hierher senden</label>
+      {#if f.resetCode}
+        <p class="warnline" style="margin:0 0 0 26px">Nur mit einem Kanal, den außer dir niemand lesen kann. Mit dem Code lässt sich dein Passwort ändern.</p>
+      {/if}
+      {#if needsPassword(f, state)}
+        <label class="f" style="max-width:260px"><span class="req">Dein aktuelles Passwort</span><input type="password" autocomplete="current-password" bind:value={f.password}></label>
       {/if}
       <label class="f" style="max-width:260px"><span>Uhrzeit (Zeitzone des Servers: {state.timezone})</span><input type="time" bind:value={f.time}></label>
       <div class="row">

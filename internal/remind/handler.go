@@ -51,6 +51,7 @@ type view struct {
 	Todos      bool   `json:"todos"`
 	Tires      bool   `json:"tires"`
 	Backup     bool   `json:"backup"` // wirkt nur bei Administratoren
+	ResetCode  bool   `json:"resetCode"`
 	Time       string `json:"time"`
 	Error      string `json:"error"`
 	Warning    string `json:"warning"`
@@ -63,7 +64,7 @@ func (s *Service) view(c config, found bool) view {
 	if n := s.location.String(); n != "Local" {
 		name = n
 	}
-	v := view{Configured: found, Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Backup: c.Backup, Time: c.Time,
+	v := view{Configured: found, Maint: c.Maint, Todos: c.Todos, Tires: c.Tires, Backup: c.Backup, ResetCode: c.ResetCode, Time: c.Time,
 		Error: c.Error, Warning: c.Warning, LastSentAt: c.LastSentAt, Timezone: name}
 	if len(c.Webhook) > 4 {
 		v.Hint = c.Webhook[len(c.Webhook)-4:]
@@ -105,7 +106,9 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 		Maint      bool   `json:"maint"`
 		Todos      bool   `json:"todos"`
 		Tires      bool   `json:"tires"`
-		Backup     *bool  `json:"backup"` // fehlt = behalten
+		Backup     *bool  `json:"backup"`    // fehlt = behalten
+		ResetCode  *bool  `json:"resetCode"` // fehlt = behalten
+		Password   string `json:"password"`  // nötig, wenn Codes neu an einen Kanal gehen
 		Time       string `json:"time"`
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
@@ -132,6 +135,22 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	if in.Backup != nil {
 		notifyBackup = *in.Backup
 	}
+	resetCode := old.ResetCode
+	if in.ResetCode != nil {
+		resetCode = *in.ResetCode
+	}
+	// Wer den Kanal liest, kommt mit einem Code ins Konto: deshalb nicht ohne Passwort.
+	if resetCode && (!old.ResetCode || webhook != old.Webhook) {
+		if in.Password == "" {
+			return apperr.Invalid("Bitte zur Bestätigung dein aktuelles Passwort eingeben.")
+		}
+		if s.Confirm == nil {
+			return apperr.ErrForbidden
+		}
+		if !s.Confirm(w, r, userID, in.Password) {
+			return nil
+		}
+	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		return err
@@ -139,11 +158,11 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, userID int64) erro
 	defer tx.Rollback()
 	replaced := found && webhook != old.Webhook
 	if _, err := tx.ExecContext(r.Context(), `INSERT INTO discord_reminders(user_id, webhook_url, notify_maint,
-		notify_todos, notify_tires, send_time, notify_backup) VALUES(?, ?, ?, ?, ?, ?, ?)
+		notify_todos, notify_tires, send_time, notify_backup, reset_code) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET webhook_url = excluded.webhook_url, notify_maint = excluded.notify_maint,
 		notify_todos = excluded.notify_todos, notify_tires = excluded.notify_tires, send_time = excluded.send_time,
-		notify_backup = excluded.notify_backup`,
-		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time, notifyBackup); err != nil {
+		notify_backup = excluded.notify_backup, reset_code = excluded.reset_code`,
+		userID, webhook, in.Maint, in.Todos, in.Tires, in.Time, notifyBackup, resetCode); err != nil {
 		return err
 	}
 	// Eine eingetragene Adresse hebt eine Abschaltung auf.

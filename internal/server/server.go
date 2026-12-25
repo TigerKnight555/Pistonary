@@ -113,6 +113,9 @@ func New(d Deps) http.Handler {
 	if reminders == nil {
 		reminders = remind.New(d.DB.DB, remind.Options{})
 	}
+	reminders.Confirm = authH.Confirm
+	authH.SendCode = reminders.SendCode
+	authH.TellAdmins = reminders.TellAdmins
 	reminders.Routes(mux, authH.Require)
 	feed.New(d.DB.DB).Routes(mux, authH.Require)
 	if d.Backup != nil {

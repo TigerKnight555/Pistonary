@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/TigerKnight555/Pistonary/internal/apperr"
@@ -35,17 +36,19 @@ type config struct {
 	// Meldungen zur Sicherung (alert.go)
 	Admin, Backup                               bool
 	BackupAlert, BackupAlertDay, BackupCheckDay string
+
+	ResetCode bool // Einmal-Codes für ein vergessenes Passwort (reset.go)
 }
 
 const columns = `user_id, webhook_url, notify_maint, notify_todos, notify_tires, send_time, error, warning,
 	primed, rebaseline, last_run_day, retry_at, attempts, last_sent_at,
-	COALESCE((SELECT is_admin FROM users WHERE users.id = user_id), 0), notify_backup, backup_alert, backup_alert_day, backup_check_day`
+	COALESCE((SELECT is_admin FROM users WHERE users.id = user_id), 0), notify_backup, backup_alert, backup_alert_day, backup_check_day, reset_code`
 
 func scan(r interface{ Scan(...any) error }) (config, error) {
 	var c config
 	err := r.Scan(&c.UserID, &c.Webhook, &c.Maint, &c.Todos, &c.Tires, &c.Time, &c.Error, &c.Warning,
 		&c.Primed, &c.Rebaseline, &c.LastRunDay, &c.RetryAt, &c.Attempts, &c.LastSentAt,
-		&c.Admin, &c.Backup, &c.BackupAlert, &c.BackupAlertDay, &c.BackupCheckDay)
+		&c.Admin, &c.Backup, &c.BackupAlert, &c.BackupAlertDay, &c.BackupCheckDay, &c.ResetCode)
 	return c, err
 }
 
@@ -67,6 +70,9 @@ type Service struct {
 
 	// Backup liefert den Stand der Sicherung; nil = keine Meldungen dazu.
 	Backup func(context.Context) (backup.Health, error)
+	// Confirm prüft das Passwort, bevor Codes an einen Kanal gehen; bei false ist
+	// die Antwort geschrieben. nil = Codes lassen sich nicht einschalten.
+	Confirm func(w http.ResponseWriter, r *http.Request, userID int64, password string) bool
 }
 
 func New(db *sql.DB, o Options) *Service {

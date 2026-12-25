@@ -226,9 +226,13 @@ test('Rückgängig-Stapel und Formulare', () => {
   assert.equal(label(1), 'Gelöscht');
   assert.equal(label(3), '3 Einträge gelöscht');
   assert.equal(push(Array(20).fill('x'), 'y').length, 20);
-  assert.equal(validateReminder({ webhookUrl: '', time: '08:00' }, true), '');
-  assert.match(validateReminder({ webhookUrl: ' ', time: '08:00' }, false), /Webhook/);
-  assert.match(validateReminder({ webhookUrl: 'x', time: '' }, false), /Uhrzeit/);
+  assert.equal(validateReminder({ webhookUrl: '', time: '08:00' }, { configured: true }), '');
+  assert.match(validateReminder({ webhookUrl: ' ', time: '08:00' }, {}), /Webhook/);
+  assert.match(validateReminder({ webhookUrl: 'x', time: '' }, {}), /Uhrzeit/);
+  const on = { webhookUrl: '', time: '08:00', resetCode: true, password: '' };
+  assert.match(validateReminder(on, { configured: true, resetCode: false }), /Passwort/);
+  assert.equal(validateReminder(on, { configured: true, resetCode: true }), '');
+  assert.match(validateReminder({ ...on, webhookUrl: 'neu' }, { configured: true, resetCode: true }), /Passwort/);
   assert.equal(feedUrl('http://nas:8080', 't'), 'http://nas:8080/kalender/t.ics');
 });
 

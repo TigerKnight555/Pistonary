@@ -213,7 +213,7 @@ func (s *Store) replacePassword(ctx context.Context, userID int64, old, hash, ke
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 0
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 0, reset_requested_at = NULL
 		WHERE id = ? AND password_hash = ?`, hash, userID, old)
 	if err != nil {
 		return err
