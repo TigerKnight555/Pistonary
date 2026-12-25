@@ -234,14 +234,18 @@ func (s *Store) SetTracked(ctx context.Context, userID, carID int64, typeIDs []i
 			} else if !ok {
 				continue
 			}
-			// Nicht gewählte eigene Arten bekommen keine neue Zeile: Ohne Zeile
-			// sind sie ohnehin nicht überwacht, und mit ihr stünden private Arten
-			// am Fahrzeug.
+			// Nicht gewählte eigene Arten bekommen nur dann eine neue Zeile, wenn das
+			// Fahrzeug Einträge dazu hat: Die zählen sonst als Auswahl. Ohne Einträge
+			// sind sie ohnehin nicht überwacht, und private Arten stünden am Fahrzeug.
 			q := `INSERT INTO car_maintenance_settings(car_id, type_id, tracked) VALUES(?, ?, ?)
 				ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked`
 			args := []any{carID, id, selected[id]}
 			if t.Custom && !selected[id] {
-				q, args = `UPDATE car_maintenance_settings SET tracked = 0 WHERE car_id = ? AND type_id = ?`, args[:2]
+				q = `INSERT INTO car_maintenance_settings(car_id, type_id, tracked)
+					SELECT ?1, ?2, 0 WHERE EXISTS(SELECT 1 FROM car_maintenance_settings WHERE car_id = ?1 AND type_id = ?2)
+						OR EXISTS(SELECT 1 FROM visit_items i JOIN visits v ON v.id = i.visit_id WHERE v.car_id = ?1 AND i.type_id = ?2)
+					ON CONFLICT(car_id, type_id) DO UPDATE SET tracked = excluded.tracked`
+				args = args[:2]
 			}
 			if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 				return err
