@@ -36,11 +36,11 @@ type Handler struct {
 	// TrustedProxies: nur von ihnen gilt X-Forwarded-For (siehe sender).
 	TrustedProxies []netip.Prefix
 
-	// SendCode schickt über den freigegebenen Kanal des Benutzers einen Code, den
-	// issue erzeugt; sent = false: es gibt keinen solchen Kanal. TellAdmins meldet
-	// eine Anfrage. Beide dürfen fehlen.
-	SendCode   func(ctx context.Context, userID int64, issue func() string) (sent bool, err error)
-	TellAdmins func(ctx context.Context, u User) error
+	// CodeSenders verschicken Codes bei vergessenem Passwort, TellAdmins meldet
+	// sonst die Anfrage. MailReady: Ein Weg per E-Mail ist eingerichtet.
+	CodeSenders []CodeSender
+	MailReady   func(ctx context.Context) bool
+	TellAdmins  func(ctx context.Context, u User) error
 
 	codes   resetCodes
 	limit   limiter // je Konto und Absender
@@ -123,7 +123,7 @@ func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": open})
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"allowSignup": open, "mail": h.MailReady != nil && h.MailReady(r.Context())})
 }
 
 func (h *Handler) handleRegister(w http.ResponseWriter, r *http.Request) {

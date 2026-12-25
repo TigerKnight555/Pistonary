@@ -11,9 +11,9 @@ import (
 )
 
 // SendCode schickt einen Einmal-Code an den eigenen Kanal, wenn der Benutzer das
-// eingeschaltet hat. sent: der Benutzer hat (oder hatte eben erst) einen Code.
-func (s *Service) SendCode(ctx context.Context, userID int64, issue func() string) (sent bool, err error) {
-	c, found, err := s.load(ctx, userID)
+// eingeschaltet hat (auth.CodeSender).
+func (s *Service) SendCode(ctx context.Context, u auth.User, issue func() string) (sent bool, err error) {
+	c, found, err := s.load(ctx, u.ID)
 	if err != nil || !found || !c.ResetCode || c.Error != "" {
 		return false, err
 	}

@@ -5,6 +5,7 @@
   import Markdown from '../components/Markdown.svelte';
   import PageHead from '../components/PageHead.svelte';
   import BackupCard from './system/BackupCard.svelte';
+  import MailCard from './system/MailCard.svelte';
   import UsersCard from './system/UsersCard.svelte';
 
   let s = $state(null);
@@ -111,5 +112,7 @@
 {/if}
 
 <UsersCard />
+
+<MailCard />
 
 <BackupCard />
