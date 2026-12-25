@@ -149,3 +149,16 @@ test('Abschnitte der Wartungsseite', () => {
   const s = maintSections([e(1, 'ok'), e(2, 'soon'), e(3, 'overdue'), e(4, 'none', 0), e(5, 'none', 2), e(6, 'overdue', 1, false)]);
   assert.deepEqual([s.due, s.fine, s.open].map(l => l.map(x => x.id)), [[3, 2], [1, 5], [4]]);
 });
+
+test('visitForm: Eintrag aus „Andere Kosten“ wird zum Termin', () => {
+  const t = (id, key) => ({ type: { id, key, label: key }, tracked: false });
+  const entries = [t(1, 'oil_change'), t(22, 'other')];
+  const event = { id: 5, title: 'Auspuff', type: 'repair', date: '2026-08-15', mileageKm: 160.9344, costCents: 18000, description: 'geschweißt', notes: 'n' };
+  const move = e => toVisitInput(visitForm({ visit: null, event: e, entries, unit: 'mi', today: '2026-12-25' }), 'mi');
+  const v = move(event);
+  assert.deepEqual([v.date, v.mileageKm, v.notes], ['2026-08-15', 160.9344, 'geschweißt\nn']);
+  assert.deepEqual(v.items.map(i => [i.typeId, i.title, i.costCents]), [[22, 'Auspuff', 18000]]);
+  const oil = move({ ...event, type: 'engine_oil', costCents: null });
+  assert.deepEqual(oil.items.map(i => [i.typeId, i.title, i.costCents]), [[1, '', null]]);
+  assert.equal(oil.notes, 'Auspuff\ngeschweißt\nn');
+});

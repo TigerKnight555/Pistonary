@@ -115,6 +115,8 @@ type VisitInput struct {
 	Parts       []Part      `json:"parts"`
 	// TodoID: mit dem neuen Termin erledigte Vormerkung (nur beim Anlegen).
 	TodoID *int64 `json:"todoId,omitempty"`
+	// EventID: Eintrag aus „Andere Kosten“, den der neue Termin ersetzt (nur beim Anlegen).
+	EventID *int64 `json:"eventId,omitempty"`
 	// Key: Wiederholungsschlüssel des Clients (nur beim Anlegen).
 	Key string `json:"key,omitempty"`
 }

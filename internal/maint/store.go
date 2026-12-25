@@ -404,9 +404,18 @@ func (s *Store) saveVisit(ctx context.Context, userID, carID, id int64, had []Pa
 				return apperr.Invalid("Unbekannte Wartungsart.")
 			}
 		}
-		if id == 0 && in.TodoID != nil {
-			// Erledigte Vormerkung und Termin in derselben Transaktion.
-			res, err := tx.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND car_id = ?`, *in.TodoID, carID)
+		// Erledigte Vormerkung bzw. verschobener Eintrag und Termin in derselben Transaktion.
+		for _, r := range []struct {
+			id    *int64
+			query string
+		}{
+			{in.TodoID, `DELETE FROM todos WHERE id = ? AND car_id = ?`},
+			{in.EventID, `DELETE FROM events WHERE id = ? AND car_id = ?`},
+		} {
+			if id != 0 || r.id == nil {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, r.query, *r.id, carID)
 			if err != nil {
 				return err
 			}

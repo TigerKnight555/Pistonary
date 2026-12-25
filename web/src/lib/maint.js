@@ -126,7 +126,21 @@ export const partToForm = p => ({ uid: ++uid, name: p.name ?? '', partNo: p.part
 
 // visit = null: neuer Termin. entries: overview.types (überwachte Arten werden angeboten).
 // todo: Vormerkung, deren Text in den neuen Termin übernommen wird.
-export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, visits = [], preTypeId = null, todo = null }) {
+// Eintrag aus "Andere Kosten" als Termin: Kosten und Titel wandern in die Position.
+const EVENT_KEYS = { tire_change: 'tire_change', engine_oil: 'oil_change', spark_plugs: 'spark_plugs' };
+function eventToVisit(e, entries) {
+  const find = key => entries.find(x => !x.type.own && x.type.key === key)?.type;
+  const type = find(EVENT_KEYS[e.type]) ?? find('other');
+  const other = type.key === 'other';
+  return {
+    date: e.date, mileageKm: e.mileageKm, performedBy: 'self', shop: '', laborCents: null, invoice: '', parts: [],
+    notes: [other ? '' : e.title, e.description, e.notes].filter(Boolean).join('\n'),
+    items: [{ typeId: type.id, typeKey: type.key, label: type.label, title: other ? e.title : '', costCents: e.costCents }],
+  };
+}
+
+export function visitForm({ visit, entries, unit, today, currentKm = null, lastVisit = null, visits = [], preTypeId = null, todo = null, event = null }) {
+  if (event) return visitForm({ visit: eventToVisit(event, entries), entries, unit, today });
   // Vormerkung ohne Art: "Sonstiges" vorauswählen, damit ihr Titel übernommen wird.
   if (todo) preTypeId ??= entries.find(e => e.type.key === 'other')?.type.id ?? null;
   const positions = (visit?.items ?? []).map(i => itemToPosition(i, unit));

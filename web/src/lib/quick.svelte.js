@@ -1,6 +1,6 @@
 // Schnellerfassung: Seiten und Karten fordern hier einen Dialog an (QuickHost
 // zeigt ihn). version zählt Speichervorgänge; wer Daten lädt, hängt sich daran.
-let request = $state(null); // { kind: 'menu'|'refuel'|'visit'|'todo'|'cost', carId, preTypeId?, todo? }
+let request = $state(null); // { kind: 'menu'|'refuel'|'visit'|'todo'|'cost', carId, preTypeId?, todo?, event? }
 let version = $state(0);
 
 export const quick = {

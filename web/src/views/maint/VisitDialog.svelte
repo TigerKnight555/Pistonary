@@ -16,18 +16,19 @@
   import { usedParts, numberFor, mainNumber } from '../../lib/parts.js';
   import { MAX_VISIT_IMAGES, RECEIPT_SIZE, KIND_LABELS, attachmentUrl, roomFor, saveVisitWithImages } from '../../lib/attachments.js';
 
-  // todo: Vormerkung, die mit dem neuen Termin erledigt wird.
-  let { car, overview, visit, preTypeId, todo = null, onsaved, onclose } = $props();
+  // todo: Vormerkung, die mit dem neuen Termin erledigt wird. event: Eintrag aus
+  // "Andere Kosten", den der neue Termin ersetzt.
+  let { car, overview, visit, preTypeId, todo = null, event = null, onsaved, onclose } = $props();
 
   // Der Dialog wird je Termin neu aufgebaut; Startwerte bewusst nur einmal lesen.
   const unit = untrack(() => car.odoUnit);
   const today = new Date().toLocaleDateString('sv-SE');
   let showMore = $state(false);
   // Beim Erfassen vorausgefüllt; ohne bekannten Tachostand gleich die Felder zeigen.
-  let details = $state(untrack(() => !!visit || !overview.currentMileageKm));
+  let details = $state(untrack(() => !!visit || !!event || !overview.currentMileageKm));
   let f = $state(untrack(() => ({ odo: unit, ...visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
-    lastVisit: overview.visits[0], visits: overview.visits, today, todo,
+    lastVisit: overview.visits[0], visits: overview.visits, today, todo, event,
   }) })));
   let error = $state('');
   let partsNote = $state('');
@@ -185,7 +186,7 @@
     const keys = Object.fromEntries(f.positions.map(p => [p.typeId, p.typeKey]));
     run(
       () => saveVisitWithImages(api, job, {
-        carId: car.id, input, todoId: todo?.id ?? null, onprogress: t => (progress = t), onuploaded: uploaded,
+        carId: car.id, input, todoId: todo?.id ?? null, eventId: event?.id ?? null, onprogress: t => (progress = t), onuploaded: uploaded,
       }),
       () => replacedSet(input, keys, visit, sets),
     );
@@ -199,6 +200,7 @@
 <Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} onclose={closed} locked={busy}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}</p>
   {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
+  {#if event}<p class="small" style="margin:0">Verschiebt „{event.title}“ aus „Andere Kosten“ hierher. Ergänze bei Bedarf, wer es gemacht hat.</p>{/if}
   <Summary bind:open={details} text={summary(f.date, today, mileageText, performer(f), labor)} label="Datum, Tachostand und Werkstatt ändern">
     <div class="fgrid">
       <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
