@@ -10,6 +10,7 @@
   import Dialog from '../../components/Dialog.svelte';
   import OdoField from '../../components/OdoField.svelte';
   import Summary from '../../components/Summary.svelte';
+  import { quick } from '../../lib/quick.svelte.js';
   import { summary } from '../../lib/format.js';
 
   // item = bestehender Eintrag samt kind oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
@@ -60,6 +61,16 @@
     run(() => (item ? api.put(`/api/${path}/${item.id}`, input) : api.post(`/api/cars/${car.id}/${path}`, input)));
   }
 
+  // Reparaturen und Arbeiten gehören zur Wartung; gespeichert wird erst im Termin.
+  const movable = untrack(() => item?.kind === 'event' && !['modification', 'accident'].includes(item.type));
+  function move() {
+    const input = toEventInput(f, unit, item.mileageKm);
+    error = validateEvent(input);
+    if (error) return;
+    open = false;
+    quick.open({ kind: 'visit', carId: car.id, event: { ...input, id: item.id } });
+  }
+
   function remove() {
     run(() => api.del(`/api/${isEvent ? 'events' : 'expenses'}/${item.id}`));
   }
@@ -91,6 +102,7 @@
       {/if}
     </div>
   </Summary>
+  {#if movable && isEvent}<button type="button" class="btn" style="align-self:flex-start" onclick={move} disabled={busy}>Zur Wartung verschieben</button>{/if}
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   <details class="sec" open={untrack(() => !!f.notes || (isEvent && (!!f.description || f.mileage !== '')))}>
     <summary>{isEvent ? 'Tachostand, Beschreibung, Notiz' : 'Notiz'}</summary>

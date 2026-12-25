@@ -12,7 +12,7 @@
   // Wird je Anforderung neu aufgebaut.
   let { request } = $props();
 
-  const { kind, carId, todo = null, preTypeId = null } = untrack(() => request);
+  const { kind, carId, todo = null, preTypeId = null, event = null } = untrack(() => request);
   const URLS = {
     refuel: `/api/cars/${carId}/refuelings`,
     visit: `/api/cars/${carId}/maintenance`,
@@ -72,7 +72,7 @@
   {#if kind === 'refuel'}
     <RefuelDialog {car} refuel={null} refuelings={data} onsaved={quick.saved} onclose={close} />
   {:else if kind === 'visit'}
-    <VisitDialog {car} overview={data} visit={null} {preTypeId} {todo} onsaved={quick.saved} onclose={close} />
+    <VisitDialog {car} overview={data} visit={null} {preTypeId} {todo} {event} onsaved={quick.saved} onclose={close} />
   {:else if kind === 'cost'}
     <EntryDialog {car} item={null} others={data} onsaved={quick.saved} onclose={close} />
   {:else}

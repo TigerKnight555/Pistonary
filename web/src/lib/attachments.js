@@ -31,12 +31,12 @@ async function remove(api, id) {
 // erledigt ist (savedId, removed, pending): ein neuer Versuch legt den Termin
 // nicht noch einmal an und lädt nichts doppelt hoch. Ging nur die Antwort
 // verloren, erkennt der Server die Wiederholung am Schlüssel.
-export async function saveVisitWithImages(api, state, { carId, input, todoId = null, onprogress = () => {}, onuploaded = () => {} }) {
+export async function saveVisitWithImages(api, state, { carId, input, todoId = null, eventId = null, onprogress = () => {}, onuploaded = () => {} }) {
   if (state.savedId == null) {
     const retry = state.key != null;
     state.key ??= newKey();
     const body = { ...input, key: state.key };
-    const created = await api.post(`/api/cars/${carId}/visits`, todoId == null ? body : { ...body, todoId });
+    const created = await api.post(`/api/cars/${carId}/visits`, { ...body, ...(todoId != null && { todoId }), ...(eventId != null && { eventId }) });
     state.savedId = created.id;
     // Der erste Versuch kann angekommen sein: inzwischen Geändertes nachspeichern.
     if (retry) await api.put(`/api/visits/${state.savedId}`, input);
