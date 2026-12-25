@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { upcoming, statusSummary, todoChip, todoToForm, toTodoInput, stepCar, swipeStep, odometer, costParts, perDistanceText } from './dashboard.js';
+import { upcoming, brief, todoChip, todoToForm, toTodoInput, stepCar, swipeStep, odometer, costParts, perDistanceText } from './dashboard.js';
 
 const entry = (name, o) => ({
   name, tracked: true, interval: { active: true }, status: 'ok', dueDate: '2027-01-01', dueKm: null,
@@ -45,12 +45,13 @@ test('perDistanceText', () => {
   assert.equal(perDistanceText(undefined, 'km'), '');
 });
 
-test('statusSummary zählt überwachte Arten', () => {
-  const s = statusSummary([entry('a', {}), entry('b', { status: 'soon' }), entry('c', { tracked: false, status: 'overdue' })]);
-  assert.deepEqual(s.counts, { overdue: 0, soon: 1, ok: 1, none: 0 });
-  assert.equal(s.worst, 'soon');
-  assert.equal(s.title, 'Wartung bald fällig');
-  assert.equal(statusSummary([]).title, 'Keine Wartungsarten ausgewählt');
+test('brief zeigt alles Fällige und füllt auf drei auf', () => {
+  const names = l => brief(l).map(e => e.name);
+  const ok = ['a', 'b', 'c', 'd'].map(n => entry(n, {}));
+  assert.deepEqual(names(ok), ['a', 'b', 'c']);
+  assert.deepEqual(names([ok[0], entry('x', { status: 'soon' }), ok[1], ok[2]]), ['x', 'a', 'b']);
+  const due = ['1', '2', '3', '4'].map(n => entry(n, { status: 'overdue' }));
+  assert.deepEqual(names([...due, ...ok]), ['1', '2', '3', '4']);
 });
 
 test('todoChip', () => {

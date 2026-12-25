@@ -7,8 +7,7 @@
   import { carSelection } from '../lib/carSelection.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
   import PageHead from '../components/PageHead.svelte';
-  import CarSelect from '../components/CarSelect.svelte';
-  import MaintCards from './maint/MaintCards.svelte';
+  import MaintList from './maint/MaintList.svelte';
   import MaintHistory from './maint/MaintHistory.svelte';
   import VisitDialog from './maint/VisitDialog.svelte';
   import TypesDialog from './maint/TypesDialog.svelte';
@@ -100,21 +99,21 @@
   }
 </script>
 
+{#snippet menu()}
+  <button type="button" onclick={() => (dlg = { kind: 'types' })}>Arten auswählen</button>
+  <button type="button" onclick={() => (dlg = { kind: 'intervals' })}>Intervalle</button>
+  <button type="button" onclick={() => setUnit(unit === 'mi' ? 'km' : 'mi')}>Strecken in {unit === 'mi' ? 'Kilometern' : 'Meilen'} zeigen</button>
+{/snippet}
+
 <PageHead
-  title="Wartung"
-  sub={car ? `${car.manufacturer} ${car.model}${overview ? ` · Aktueller Stand ${dist(overview.currentMileageKm ?? 0, unit)} · Wartungskosten gesamt ${eur(overview.totalCents)}` : ''}` : ''}
+  title="Wartung" {sel} menu={car && overview ? menu : null}
+  sub={overview ? `Stand ${dist(overview.currentMileageKm ?? 0, unit)} · Kosten gesamt ${eur(overview.totalCents)}` : ''}
 >
   {#if car && overview}
     <div class="seg">
-      <button type="button" aria-pressed={view === 'cards'} onclick={() => setView('cards')}>Karten</button>
+      <button type="button" aria-pressed={view === 'cards'} onclick={() => setView('cards')}>Übersicht</button>
       <button type="button" aria-pressed={view === 'history'} onclick={() => setView('history')}>Verlauf</button>
     </div>
-    <div class="seg" role="group" aria-label="Anzeige der Strecken">
-      <button type="button" aria-pressed={unit === 'km'} aria-label="Kilometer" onclick={() => setUnit('km')}>km</button>
-      <button type="button" aria-pressed={unit === 'mi'} aria-label="Meilen" onclick={() => setUnit('mi')}>mi</button>
-    </div>
-    <button class="btn" type="button" onclick={() => (dlg = { kind: 'types' })}>Arten auswählen</button>
-    <button class="btn" type="button" onclick={() => (dlg = { kind: 'intervals' })}>Intervalle</button>
     <button class="btn primary" type="button" onclick={() => newVisit()} disabled={stale}>Wartung erfassen</button>
   {/if}
 </PageHead>
@@ -129,13 +128,11 @@
     <div style="margin-top:12px"><button class="btn primary" type="button" onclick={() => go('/cars/new')}>Fahrzeug hinzufügen</button></div>
   </div>
 {:else}
-  <CarSelect cars={sel.cars} value={car.id} onpick={sel.pick} />
-
   {#if !overview}
     {#if !error}<p class="muted">Wird geladen …</p>{/if}
   {:else if view === 'cards'}
     {#key car.id}
-      <MaintCards entries={overview.types} {unit} onnew={newVisit} onhistory={history} ontypes={() => (dlg = { kind: 'types' })} />
+      <MaintList entries={overview.types} {unit} onnew={newVisit} onhistory={history} ontypes={() => (dlg = { kind: 'types' })} />
     {/key}
   {:else}
     {#key car.id}

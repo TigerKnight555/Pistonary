@@ -1,5 +1,6 @@
 // Umwandlung zwischen Formularwerten (Strings, Anzeige-Einheiten) und API-Daten.
-import { parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
+import { UNREC } from './maint.js';
+import { eur, fdate, num, parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm } from './format.js';
 
 export function emptyForm(year = new Date().getFullYear(), odoUnit = 'km') {
   return {
@@ -81,4 +82,25 @@ export function toInput(form, car = null) {
     colorName: form.colorName,
     catalogUrl: String(form.catalogUrl).trim(),
   };
+}
+
+// Ausgefüllte Angaben als [Bezeichnung, Text] für die Übersicht.
+export function carFacts(f) {
+  const has = v => v !== '' && v != null;
+  const money = v => (has(v) ? eur(toCents(v)) : '');
+  return [
+    ['Baujahr', has(f.year) ? String(f.year) : ''],
+    ['Kennzeichen', f.plate],
+    ['Leistung', has(f.power) ? `${num(parseDecimal(f.power))} ${f.powerUnit}` : ''],
+    ['Hubraum', has(f.engineCcm) ? `${num(parseDecimal(f.engineCcm))} ccm` : ''],
+    ['Kraftstoff', f.fuel],
+    ['Getriebe', f.transmission],
+    ['Gekauft am', f.purchaseDate ? fdate(f.purchaseDate) : ''],
+    ['Kaufpreis', money(f.purchasePrice)],
+    ['Tacho zeigt', f.odoUnit === 'mi' ? 'Meilen' : 'Kilometer'],
+    ['Tachostand beim Kauf', has(f.mileage) ? `${num(parseDecimal(f.mileage))} ${f.odoUnit === 'mi' ? 'mi' : 'km'}` : ''],
+    ['Kfz-Steuer pro Jahr', money(f.tax)],
+    ['Versicherung pro Jahr', money(f.insurance)],
+    ['Wartungen ohne Eintrag', UNREC[f.unrecordedDefault] ?? ''],
+  ].filter(([, v]) => v);
 }

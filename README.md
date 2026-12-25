@@ -209,7 +209,7 @@ Wartungsarten löschen.
 
 ### Eigene Daten exportieren
 
-In der Garage oder unter „Einstellungen“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
+Unter „Einstellungen“, „Handy-App und Daten“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von
 Bildern und Belegen nur die Angaben dazu, und ohne Passwort-Hash). Enthalten sind die eigenen Fahrzeuge, nicht die
 mit einem geteilten. Einen Import dieser Datei gibt es nicht; zum Zurückholen dient die Sicherung.
 

@@ -5,6 +5,9 @@
   import { fdate } from '../../lib/format.js';
   import { session } from '../../lib/session.svelte.js';
 
+  // onproblem: Discord hat abgelehnt oder ist nicht erreichbar.
+  let { onproblem } = $props();
+
   let state = $state(null);
   let f = $state(null);
   let preview = $state(null);
@@ -15,6 +18,7 @@
   function show(s) {
     state = s;
     f = reminderForm(s);
+    if (s.error || s.warning) onproblem?.();
   }
 
   async function run(work) {

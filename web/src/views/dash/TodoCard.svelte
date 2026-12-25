@@ -6,11 +6,11 @@
   let { car, todos, error, today } = $props();
 </script>
 
-<section class="card">
+<section class="card" class:one={todos && !todos.length && !error}>
   <header>
     <div>
       <h2>Vorgemerkt</h2>
-      <div class="small muted">Was ansteht, aber noch nicht gemacht ist</div>
+      {#if todos && !todos.length}<div class="small muted">Nichts vorgemerkt</div>{/if}
     </div>
     <button type="button" class="btn small" onclick={() => quick.open({ kind: 'todo', carId: car.id })}>+ Vormerken</button>
   </header>
@@ -35,8 +35,6 @@
         </div>
       {/each}
     </div>
-  {:else}
-    <p class="muted small">Nichts vorgemerkt. Hier landen Arbeiten wie „Bremsen vorn beim nächsten Mal“ oder „Rost an der Schwelle beobachten“.</p>
   {/if}
 </section>
 

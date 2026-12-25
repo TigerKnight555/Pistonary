@@ -8,7 +8,6 @@
   import Hero from './dash/Hero.svelte';
   import NextCard from './dash/NextCard.svelte';
   import TodoCard from './dash/TodoCard.svelte';
-  import StatusCard from './dash/StatusCard.svelte';
   import CostCard from './dash/CostCard.svelte';
   import RecentCard from './dash/RecentCard.svelte';
   import TireCard from './dash/TireCard.svelte';
@@ -65,7 +64,6 @@
         {#key car.id}<ShopCard {car} overview={overview.data} todos={todos.data} />{/key}
       </div>
       <div class="col">
-        <StatusCard {car} overview={overview.data} error={overview.error} />
         <CostCard {car} costs={costs.data} error={costs.error} bind:months />
         <RecentCard {car} refuelings={refuelings.data} error={refuelings.error} />
       </div>

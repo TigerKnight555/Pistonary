@@ -7,7 +7,6 @@
   import { eur } from '../lib/format.js';
   import { PERIODS, perDistanceText } from '../lib/dashboard.js';
   import PageHead from '../components/PageHead.svelte';
-  import CarSelect from '../components/CarSelect.svelte';
   import CostBreakdown from '../components/CostBreakdown.svelte';
   import YearTable from './kosten/YearTable.svelte';
   import EntryList from './kosten/EntryList.svelte';
@@ -48,7 +47,7 @@
   }
 </script>
 
-<PageHead title="Kosten" sub={car ? `${car.manufacturer} ${car.model}` : ''} />
+<PageHead title="Kosten" {sel} />
 
 {#if sel.error}<div class="errline">{sel.error}</div>{/if}
 
@@ -60,18 +59,13 @@
     <div style="margin-top:12px"><button class="btn primary" type="button" onclick={() => go('/cars/new')}>Fahrzeug hinzufügen</button></div>
   </div>
 {:else}
-  <CarSelect cars={sel.cars} value={car.id} onpick={sel.pick} />
-  <p class="small muted" style="margin:0">
-    Regelmäßige Arbeiten gehören unter <a href="#/wartung/{car.id}">Wartung</a>, Reparaturen, Umbauten und Schäden zu den Ereignissen, alles Übrige (Zubehör, Parken, Maut) zu den sonstigen Kosten.
-  </p>
-
   <section class="card">
     <header>
       <div>
         <div class="label">Gesamtkosten · {PERIODS[months]}</div>
         <h2 class="num">{costs.data ? eur(costs.data.totalCents) : '–'}</h2>
         {#if costs.data}
-          <div class="small muted">Ø {eur(costs.data.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance} (Sprit, Wartung und Ereignisse von der ersten bis zur letzten Tankung)` : ''}</div>
+          <div class="small muted">Ø {eur(costs.data.perMonthCents)} pro Monat{perDistance ? ` · ${perDistance}` : ''}</div>
         {/if}
       </div>
     </header>
