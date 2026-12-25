@@ -1,12 +1,13 @@
 <script>
   import { onDestroy, untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { eur, fdate } from '../../lib/format.js';
-  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, visitChoices, splitTargets, assignType, OILS } from '../../lib/maint.js';
+  import { eur, fdate, num, parseDecimal, summary, toCents } from '../../lib/format.js';
+  import { visitForm, toVisitInput, validateVisit, totalCents, emptyPosition, emptyPart, partToForm, lastParts, visitHints, visitChoices, splitTargets, assignType, withLastOil, performer, OILS } from '../../lib/maint.js';
   import { readingHint, toReadings } from '../../lib/refuel.js';
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
   import OdoField from '../../components/OdoField.svelte';
+  import Summary from '../../components/Summary.svelte';
   import VisitPosition from './VisitPosition.svelte';
   import Thumbs from '../../components/Thumbs.svelte';
   import { shrinkImage } from '../../lib/image.js';
@@ -22,15 +23,19 @@
   const unit = untrack(() => car.odoUnit);
   const today = new Date().toLocaleDateString('sv-SE');
   let showMore = $state(false);
+  // Beim Erfassen vorausgefüllt; ohne bekannten Tachostand gleich die Felder zeigen.
+  let details = $state(untrack(() => !!visit || !overview.currentMileageKm));
   let f = $state(untrack(() => ({ odo: unit, ...visitForm({
     visit, preTypeId, unit, entries: overview.types, currentKm: overview.currentMileageKm,
-    lastVisit: overview.visits[0], today, todo,
+    lastVisit: overview.visits[0], visits: overview.visits, today, todo,
   }) })));
   let error = $state('');
   let partsNote = $state('');
   let busy = $state(false);
   let open = $state(true);
 
+  const mileageText = $derived(parseDecimal(f.mileage) == null ? 'ohne Tachostand' : `${num(parseDecimal(f.mileage), 0)} ${f.odo === 'mi' ? 'mi' : 'km'}`);
+  const labor = $derived(f.performedBy === 'shop' && toCents(f.labor) ? `Arbeitslohn ${eur(toCents(f.labor))}` : '');
   const shops = $derived([...new Set(overview.visits.map(v => v.shop).filter(Boolean))]);
   const catalog = resource(() => `/api/cars/${car.id}/catalog`);
   const used = $derived(usedParts(overview.visits));
@@ -58,7 +63,7 @@
   function addType(type) {
     const known = type.key !== 'other' && f.positions.find(p => p.typeId === type.id);
     if (known) known.on = true;
-    else f.positions.push(emptyPosition(type));
+    else f.positions.push(withLastOil(emptyPosition(type), overview.visits));
   }
   // Abgewählt bleiben die Angaben bis zum Schließen erhalten; „Sonstiges“ kann mehrfach vorkommen.
   function removeType(pos) {
@@ -194,10 +199,26 @@
 <Dialog {open} title={visit ? 'Wartung bearbeiten' : 'Wartung erfassen'} onsubmit={save} onclose={closed} locked={busy}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}</p>
   {#if todo}<p class="small" style="margin:0">Erledigt die Vormerkung „{todo.title}“.</p>{/if}
-  <div class="fgrid">
-    <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-    <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={f.oldMileageKm} />
-  </div>
+  <Summary bind:open={details} text={summary(f.date, today, mileageText, performer(f), labor)} label="Datum, Tachostand und Werkstatt ändern">
+    <div class="fgrid">
+      <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+      <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={f.oldMileageKm} />
+    </div>
+    <div class="seg" role="group" aria-label="Durchgeführt von" style="align-self:flex-start">
+      <button type="button" aria-pressed={f.performedBy === 'self'} onclick={() => (f.performedBy = 'self')}>Selbst gemacht</button>
+      <button type="button" aria-pressed={f.performedBy === 'shop'} onclick={() => (f.performedBy = 'shop')}>Werkstatt</button>
+    </div>
+    {#if f.performedBy === 'shop'}
+      <div class="fgrid">
+        <label class="f">
+          <span>Werkstatt</span>
+          <input type="text" list="shops" bind:value={f.shop}>
+          <datalist id="shops">{#each shops as s}<option value={s}></option>{/each}</datalist>
+        </label>
+        <label class="f"><span>Arbeitslohn (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.labor}></label>
+      </div>
+    {/if}
+  </Summary>
   {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
   {#each hints as hint}<p class="small muted" role="status" style="margin:0">{hint}</p>{/each}
 
@@ -222,21 +243,6 @@
       <button type="button" class="chip pick none" aria-expanded={showMore} onclick={() => (showMore = !showMore)}>{showMore ? 'Weniger' : 'Weitere …'}</button>
     </div>
   </div>
-
-  <div class="seg" role="group" aria-label="Durchgeführt von" style="align-self:flex-start">
-    <button type="button" aria-pressed={f.performedBy === 'self'} onclick={() => (f.performedBy = 'self')}>Selbst gemacht</button>
-    <button type="button" aria-pressed={f.performedBy === 'shop'} onclick={() => (f.performedBy = 'shop')}>Werkstatt</button>
-  </div>
-  {#if f.performedBy === 'shop'}
-    <div class="fgrid">
-      <label class="f">
-        <span>Werkstatt</span>
-        <input type="text" list="shops" bind:value={f.shop}>
-        <datalist id="shops">{#each shops as s}<option value={s}></option>{/each}</datalist>
-      </label>
-      <label class="f"><span>Arbeitslohn (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.labor}></label>
-    </div>
-  {/if}
 
   <details class="sec" open={untrack(() => f.parts.length > 0)}>
     <summary>Teile &amp; Material{f.parts.length ? ` (${f.parts.length})` : fromCatalog.length ? ' (Vorschlag aus deinem Katalog)' : ''}</summary>
@@ -304,9 +310,6 @@
   .picks { display: flex; flex-wrap: wrap; gap: 8px; }
   .pick { cursor: pointer; font-family: inherit; min-height: 34px; }
   .pick:not(.soon, .overdue, .none) { color: var(--text); }
-  .sec { border-top: 1px solid var(--line); padding-top: 10px; }
-  .sec summary { cursor: pointer; font-weight: 600; min-height: 28px; }
-  .sec[open] summary { margin-bottom: 8px; }
   .part { display: grid; grid-template-columns: 2fr 1fr 90px auto; gap: 6px; align-items: center; }
   .part input { min-width: 0; }
 </style>

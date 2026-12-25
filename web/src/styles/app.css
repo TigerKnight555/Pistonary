@@ -102,6 +102,11 @@ input[type=color]{display:block;width:100%;height:42px;padding:3px;background:va
 input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
 .carsel{max-width:320px}
+.sec{border-top:1px solid var(--line);padding-top:10px}
+.sec summary{cursor:pointer;font-weight:600;min-height:28px}
+.sec[open] summary{margin-bottom:8px}
+.sec .stack{display:flex;flex-direction:column;gap:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:.86rem;font-weight:600;color:var(--muted)}
 label.f > span.req::after{content:" *";color:var(--bad)}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}

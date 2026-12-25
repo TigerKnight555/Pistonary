@@ -1,9 +1,15 @@
 <script>
+  import { untrack } from 'svelte';
   import { SEASONS, TIRE_KEYS, effectiveTireSet } from '../../lib/maint.js';
   import { TIRE_SEASONS } from '../../lib/garage.js';
+  import { num } from '../../lib/format.js';
+  import Summary from '../../components/Summary.svelte';
 
   // targets: genauere Arten für eine frühere Sammelart.
   let { pos = $bindable(), unit, sets = [], suggestedId = null, targets = [], onassign, onremove } = $props();
+
+  const oilText = $derived([pos.oilSpec, pos.oilLiters && `${num(Number(pos.oilLiters), 1)} L`, pos.oilNorm].filter(Boolean).join(' · '));
+  let oilOpen = $state(untrack(() => !oilText));
 
   const set = $derived(sets.find(s => s.id === effectiveTireSet(pos, suggestedId)));
 
@@ -55,9 +61,13 @@
       </label>
     {/if}
     {#if pos.typeKey === 'oil_change'}
-      <label class="f"><span>Ölsorte</span><input type="text" list="oils" bind:value={pos.oilSpec}></label>
-      <label class="f"><span>Menge (L)</span><input type="number" min="0" step="0.1" bind:value={pos.oilLiters}></label>
-      <label class="f"><span>Freigabe</span><input type="text" placeholder="z. B. VW 504 00" bind:value={pos.oilNorm}></label>
+      {#if oilOpen}
+        <label class="f"><span>Ölsorte</span><input type="text" list="oils" bind:value={pos.oilSpec}></label>
+        <label class="f"><span>Menge (L)</span><input type="number" min="0" step="0.1" inputmode="decimal" bind:value={pos.oilLiters}></label>
+        <label class="f"><span>Freigabe</span><input type="text" placeholder="z. B. VW 504 00" bind:value={pos.oilNorm}></label>
+      {:else}
+        <div style="grid-column:1/-1"><Summary bind:open={oilOpen} text={oilText} label="Öl ändern" /></div>
+      {/if}
     {/if}
     {#if pos.open}
       <label class="f"><span>Nächstes Mal am (statt Intervall)</span><input type="date" bind:value={pos.dueDate}></label>
