@@ -207,6 +207,12 @@ Eine Freigabe wirkt sofort, ohne Zustimmung der anderen Person, und zeigt ihr de
 **Zurück auf v2.8.0:** Vorher alle Freigaben beenden. Solange die ältere Version läuft, weder Konten noch
 Wartungsarten löschen.
 
+### Fahrzeugmappe
+
+Auf der Fahrzeugseite fasst „Fahrzeugmappe“ Fahrzeugdaten, Wartungen, Reparaturen, Umbauten, Reifen und Ausstattung
+zusammen, zum Drucken oder als PDF. Kennzeichen und FIN, Fälligkeiten, Kosten und Notizen lassen sich an- und
+abwählen. Belegfotos sind nicht enthalten.
+
 ### Eigene Daten exportieren
 
 Unter „Einstellungen“, „Handy-App und Daten“ lädt „Meine Daten exportieren“ die eigenen Daten samt Einstellungen als JSON herunter (ohne Bilddaten, von

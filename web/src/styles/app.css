@@ -267,3 +267,18 @@ body:has(.main form.editing, .main form :is(input:not([type=checkbox]),select,te
   input[type=date],input[type=time],input[type=search]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%}
   input::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.45em}
 }
+
+/* Drucken (Fahrzeugmappe): nur der Inhalt, immer hell. !important schlägt die von theme.js gesetzten Farben. */
+@page{margin:14mm}
+@media print{
+  :root{
+    --bg:#fff!important; --surface:#fff!important; --surface-2:#f5f6f4!important; --line:#c9cec8!important; --text:#000!important; --muted:#4a524e!important;
+    color-scheme:light!important;
+  }
+  .nav,.fab,.noprint{display:none!important}
+  .shell{display:block;min-height:0}
+  .main{padding:0!important}
+  .wrap{max-width:none}
+  .card{border:0;padding:0;box-shadow:none}
+  body{font-size:10.5pt;background:#fff}
+}
