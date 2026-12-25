@@ -6,8 +6,8 @@
   let { years, error, unit } = $props();
 
   const COSTS = [
-    ['Kraftstoff', 'fuelCents'], ['Wartung', 'maintenanceCents'], ['Ereignisse', 'eventsCents'],
-    ['Sonstige', 'expensesCents'], ['Fixkosten', 'fixedCents'],
+    ['Kraftstoff', y => y.fuelCents], ['Wartung', y => y.maintenanceCents],
+    ['Andere Kosten', y => y.eventsCents + y.expensesCents], ['Fixkosten', y => y.fixedCents],
   ];
   const km = y => (y.distanceKm == null ? '–' : dist(y.distanceKm, unit));
   // L/100 km; bei Meilen-Tacho je 100 mi.
@@ -38,7 +38,7 @@
               <td class="n">{km(y)}</td>
               <td class="n">{num(y.liters, 1)}</td>
               <td class="n">{cons(y)}</td>
-              {#each COSTS as [label, key] (label)}<td class="n">{eur(y[key])}</td>{/each}
+              {#each COSTS as [label, cents] (label)}<td class="n">{eur(cents(y))}</td>{/each}
               <td class="n"><strong>{eur(y.totalCents)}</strong></td>
             </tr>
           {/each}
@@ -50,7 +50,7 @@
         <details class="year wid">
           <summary><strong>{y.year}</strong><span class="row"><span class="chip num">{eur(y.totalCents)}</span><span class="chev" aria-hidden="true">▾</span></span></summary>
           <dl class="kv">
-            {#each COSTS as [label, key] (label)}<dt>{label}</dt><dd>{eur(y[key])}</dd>{/each}
+            {#each COSTS as [label, cents] (label)}<dt>{label}</dt><dd>{eur(cents(y))}</dd>{/each}
             <dt>Strecke</dt><dd>{km(y)}</dd>
             <dt>Liter</dt><dd>{num(y.liters, 1)}</dd>
             <dt>Ø L/100 {unit}</dt><dd>{cons(y)}</dd>

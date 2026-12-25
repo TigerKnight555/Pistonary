@@ -320,8 +320,9 @@ Release-Tags dürfen nie verschoben oder neu erstellt werden.
 
 ### Erinnerungen, Kalender, Handy
 
-**Discord:** In Discord unter Kanal bearbeiten → Integrationen → Webhooks eine Adresse erzeugen und unter
-„Einstellungen“ eintragen. Gemeldet werden fällige Wartungen samt HU, Vormerkungen mit Termin und
+**E-Mail oder Discord:** Hat ein Admin den E-Mail-Versand eingerichtet („System“), gehen Erinnerungen auf Wunsch an
+die Adresse des Kontos. Für Discord dort unter Kanal bearbeiten → Integrationen → Webhooks eine Adresse erzeugen und
+unter „Einstellungen“ eintragen. Gemeldet werden fällige Wartungen samt HU, Vormerkungen mit Termin und
 Reifenwarnungen, je Eintrag einmal bei „bald fällig“ und einmal bei „überfällig“. Nach dem Einrichten kommt eine
 Übersicht. Geprüft wird täglich zur gewählten Uhrzeit in der Zeitzone des Servers (das Docker-Image setzt
 `TZ=Europe/Berlin`); war der Server aus, wird einmal nachgeholt. Kennt Discord den Webhook nicht mehr, schaltet sich die

@@ -65,7 +65,7 @@
   </header>
   {#if state?.lastError && !f && !error}<div class="errline">Letzter Versand fehlgeschlagen: {state.lastError}</div>{/if}
   {#if f}
-    <form novalidate onsubmit={save}>
+    <form class="editing" novalidate onsubmit={save}>
       <p class="small muted" style="margin:0">Pistonary verschickt über ein vorhandenes Postfach. Die Angaben stehen in der Hilfe deines Anbieters unter SMTP. Nimm am besten ein eigenes Postfach: Die Zugangsdaten liegen auf dem Server und in den Sicherungen.</p>
       <label class="f"><span class="req">Mailserver</span><input type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="z. B. smtp.example.org" bind:value={f.host}></label>
       <div class="pair">

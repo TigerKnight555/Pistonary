@@ -5,6 +5,7 @@
   import { dist } from '../lib/maint.js';
   import { store } from '../lib/storage.js';
   import { carSelection } from '../lib/carSelection.svelte.js';
+  import { resource } from '../lib/resource.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
   import PageHead from '../components/PageHead.svelte';
   import MaintList from './maint/MaintList.svelte';
@@ -67,6 +68,11 @@
     void quick.version;
     if (sel.carId != null) load(sel.carId);
   });
+
+  // Was sonst noch ansteht; fehlt es, bleibt die Wartungsliste trotzdem stehen.
+  const of = path => resource(() => (sel.carId == null ? null : `/api/cars/${sel.carId}/${path}`));
+  const todos = of('todos');
+  const tires = of('tires');
 
   function setView(v) {
     view = v;
@@ -132,7 +138,7 @@
     {#if !error}<p class="muted">Wird geladen …</p>{/if}
   {:else if view === 'cards'}
     {#key car.id}
-      <MaintList entries={overview.types} {unit} onnew={newVisit} onhistory={history} ontypes={() => (dlg = { kind: 'types' })} />
+      <MaintList {car} todos={todos.data ?? []} tires={tires.data?.sets ?? []} entries={overview.types} {unit} onnew={newVisit} onhistory={history} ontypes={() => (dlg = { kind: 'types' })} />
     {/key}
   {:else}
     {#key car.id}

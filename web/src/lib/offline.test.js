@@ -229,6 +229,8 @@ test('Rückgängig-Stapel und Formulare', () => {
   assert.equal(validateReminder({ webhookUrl: '', time: '08:00' }, { configured: true }), '');
   assert.match(validateReminder({ webhookUrl: ' ', time: '08:00' }, {}), /Webhook/);
   assert.match(validateReminder({ webhookUrl: 'x', time: '' }, {}), /Uhrzeit/);
+  assert.equal(validateReminder({ channel: 'email', webhookUrl: '', time: '08:00', resetCode: true }, {}), '');
+  assert.match(validateReminder({ channel: 'discord', webhookUrl: '', time: '08:00' }, { configured: true, channel: 'email' }), /Webhook/);
   const on = { webhookUrl: '', time: '08:00', resetCode: true, password: '' };
   assert.match(validateReminder(on, { configured: true, resetCode: false }), /Passwort/);
   assert.equal(validateReminder(on, { configured: true, resetCode: true }), '');

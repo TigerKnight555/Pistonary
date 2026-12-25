@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eur, num, parseDecimal, toCents, ps2kw, kw2ps, kmToOdo, odoToKm, powerText, fuelColor, mileageLabelMi, switchOdo, odoHint } from './format.js';
 import { toRefuelInput } from './refuel.js';
-import { toEventInput, eventForm } from './costs.js';
+import { toEventInput, costForm } from './costs.js';
 import { visitForm, toVisitInput } from './maint.js';
 
 test('eur formatiert Cent-Beträge deutsch', () => {
@@ -87,7 +87,7 @@ test('Gewählte Einheit gilt vor der des Fahrzeugs, bei allen drei Formularen', 
   assert.equal(toRefuelInput({ ...refuel, odo: 'mi' }, 'km').mileageKm, 1609.344);
   assert.equal(toRefuelInput({ ...refuel, odo: 'km' }, 'mi').mileageKm, 1000);
   assert.equal(toRefuelInput(refuel, 'mi').mileageKm, 1609.344);
-  const event = { ...eventForm(null, 'km', '2026-01-01'), mileage: '1000', odo: 'mi' };
+  const event = { ...costForm(null, 'km', '2026-01-01'), mileage: '1000', odo: 'mi' };
   assert.equal(toEventInput(event, 'km').mileageKm, 1609.344);
   const visit = { ...visitForm({ visit: null, entries: [], unit: 'km', today: '2026-01-01' }), mileage: '1000', odo: 'mi' };
   assert.equal(toVisitInput(visit, 'km').mileageKm, 1609.344);

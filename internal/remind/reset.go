@@ -14,7 +14,7 @@ import (
 // eingeschaltet hat (auth.CodeSender).
 func (s *Service) SendCode(ctx context.Context, u auth.User, issue func() string) (sent bool, err error) {
 	c, found, err := s.load(ctx, u.ID)
-	if err != nil || !found || !c.ResetCode || c.Error != "" {
+	if err != nil || !found || c.Channel != viaDiscord || !c.ResetCode || c.Error != "" {
 		return false, err
 	}
 	code := issue()
@@ -26,7 +26,7 @@ func (s *Service) SendCode(ctx context.Context, u auth.User, issue func() string
 	return err == nil, err
 }
 
-// TellAdmins meldet den anderen Admins mit Discord, dass jemand Hilfe braucht.
+// TellAdmins meldet den anderen Admins mit Erinnerungen, dass jemand Hilfe braucht.
 func (s *Service) TellAdmins(ctx context.Context, u auth.User) error {
 	configs, err := s.active(ctx)
 	if err != nil {
@@ -37,7 +37,7 @@ func (s *Service) TellAdmins(ctx context.Context, u auth.User) error {
 		if !c.Admin || c.UserID == u.ID {
 			continue
 		}
-		if err := s.sender.send(ctx, c.Webhook, "**Pistonary: Passwort vergessen**\n"+escape(clip(u.Name, 100))+" ("+escape(u.Email)+
+		if err := s.deliver(ctx, c, "**Pistonary: Passwort vergessen**\n"+escape(clip(u.Name, 100))+" ("+escape(u.Email)+
 			") braucht ein neues Passwort. Setzen kannst du es unter System, Benutzer. Frag vorher nach, ob die Anfrage echt ist."); err != nil {
 			log.Printf("Anfrage nicht an Benutzer %d gemeldet", c.UserID)
 			errs = append(errs, err)

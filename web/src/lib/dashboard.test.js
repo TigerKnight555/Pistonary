@@ -87,5 +87,5 @@ test('costParts lässt leere Anteile weg', () => {
   const parts = costParts({ months: 2, fuelCents: 3000, maintenanceCents: 0, eventsCents: 0, expensesCents: 0, fixedCents: 1000, totalCents: 4000 });
   assert.deepEqual(parts.map(p => [p.cents, p.share, p.perMonthCents]), [[3000, 75, 1500], [1000, 25, 500]]);
   const all = costParts({ months: 1, fuelCents: 1, maintenanceCents: 1, eventsCents: 1, expensesCents: 1, fixedCents: 0, totalCents: 4 });
-  assert.deepEqual(all.map(p => p.label), ['Kraftstoff', 'Wartung', 'Ereignisse', 'Sonstige Kosten']);
+  assert.deepEqual(all.map(p => p.label), ['Kraftstoff', 'Wartung', 'Andere Kosten']);
 });

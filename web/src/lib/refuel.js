@@ -86,7 +86,7 @@ const distText = (km, odoUnit) => `${num(odoUnit === 'mi' ? km / MI : km, 0)} ${
 const KINDS = {
   refueling: ['bei der', 'Tankung'],
   visit: ['beim', 'Werkstatttermin'],
-  event: ['beim', 'Ereignis'],
+  event: ['beim', 'Eintrag'],
 };
 
 // Vergleich mit dem Stand davor (prev) und danach (next).
