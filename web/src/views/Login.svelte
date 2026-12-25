@@ -13,10 +13,11 @@
   let error = $state('');
   let busy = $state(false);
   let allowSignup = $state(false);
+  let mail = $state(false); // Codes kommen per E-Mail
 
   onMount(async () => {
     try {
-      allowSignup = (await api.get('/api/auth/config')).allowSignup;
+      ({ allowSignup, mail = false } = await api.get('/api/auth/config'));
     } catch {
       allowSignup = false;
     }
@@ -70,8 +71,13 @@
     {#if tab === 'code'}
       <p class="small" style="margin:0" role="status">Gibt es dieses Konto, geht es so weiter:</p>
       <ul class="small muted" style="margin:0;padding-left:18px">
-        <li>Hast du den Code über Discord eingeschaltet, kommt er gleich dort an.</li>
-        <li>Sonst sieht ein Admin deine Anfrage und gibt dir ein vorläufiges Passwort. Damit meldest du dich ganz normal an.</li>
+        {#if mail}
+          <li>Du bekommst gleich einen Code per E-Mail. Schau auch im Spam-Ordner nach.</li>
+          <li>Kommt nichts an, bitte einen Admin um ein vorläufiges Passwort. Damit meldest du dich ganz normal an.</li>
+        {:else}
+          <li>Hast du den Code über Discord eingeschaltet, kommt er gleich dort an.</li>
+          <li>Sonst sieht ein Admin deine Anfrage und gibt dir ein vorläufiges Passwort. Damit meldest du dich ganz normal an.</li>
+        {/if}
       </ul>
     {/if}
     <form class="fgrid" style="grid-template-columns:1fr" novalidate onsubmit={submit}>

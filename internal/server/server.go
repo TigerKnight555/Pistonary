@@ -19,6 +19,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/garage"
 	"github.com/TigerKnight555/Pistonary/internal/httpx"
 	"github.com/TigerKnight555/Pistonary/internal/logbook"
+	"github.com/TigerKnight555/Pistonary/internal/mail"
 	"github.com/TigerKnight555/Pistonary/internal/maint"
 	"github.com/TigerKnight555/Pistonary/internal/remind"
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
@@ -40,6 +41,7 @@ type Deps struct {
 	VIN      vin.Client          // Nullwert = NHTSA; Tests setzen einen eigenen Server
 	// Reminders sind die Discord-Erinnerungen; nil = eigener Dienst ohne Zeitplan.
 	Reminders *remind.Service
+	Mail      *mail.Service        // nil = eigener Dienst; Tests setzen ein eigenes Zertifikat
 	Undo      *undo.Store          // nil = eigener Speicher; Tests beenden damit die Frist
 	OnRoute   func(pattern string) // meldet jede Route (Test der Zugriffsrechte)
 }
@@ -114,7 +116,14 @@ func New(d Deps) http.Handler {
 		reminders = remind.New(d.DB.DB, remind.Options{})
 	}
 	reminders.Confirm = authH.Confirm
-	authH.SendCode = reminders.SendCode
+	mails := d.Mail
+	if mails == nil {
+		mails = mail.New(d.DB.DB, nil)
+	}
+	mails.Confirm = authH.Confirm
+	mails.Routes(mux, authH.RequireAdmin)
+	authH.MailReady = mails.Ready
+	authH.CodeSenders = []auth.CodeSender{mails.SendCode, reminders.SendCode}
 	authH.TellAdmins = reminders.TellAdmins
 	reminders.Routes(mux, authH.Require)
 	feed.New(d.DB.DB).Routes(mux, authH.Require)

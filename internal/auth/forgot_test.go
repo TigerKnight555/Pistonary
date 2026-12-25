@@ -47,10 +47,10 @@ func TestResetCodeAfterChange(t *testing.T) {
 	}
 	h := &Handler{Store: s}
 	var code string
-	h.SendCode = func(_ context.Context, id int64, issue func() string) (bool, error) {
+	h.CodeSenders = []CodeSender{func(_ context.Context, _ User, issue func() string) (bool, error) {
 		code = issue()
 		return true, nil
-	}
+	}}
 	if err := h.forgot(ctx, u.Email); err != nil || code == "" {
 		t.Fatal(code, err)
 	}

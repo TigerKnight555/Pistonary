@@ -1,8 +1,7 @@
 package auth
 
-// Passwort vergessen. Ohne Mailserver gibt es zwei Wege: einen Einmal-Code über
-// einen Kanal, den der Benutzer vorher selbst freigegeben hat (SendCode), sonst
-// eine Anfrage an die Admins. Die Antwort verrät nie, ob es das Konto gibt.
+// Passwort vergessen: ein Einmal-Code über alle eingerichteten Wege (CodeSenders:
+// E-Mail, eigener Discord-Kanal), sonst eine Anfrage an die Admins. Die Antwort verrät nie, ob es das Konto gibt.
 
 import (
 	"context"
@@ -33,6 +32,10 @@ const (
 )
 
 var errBadCode = apperr.Invalid("Der Code ist falsch oder abgelaufen. Bitte einen neuen anfordern.")
+
+// CodeSender schickt dem Benutzer den Code, den issue liefert ("" = eben erst
+// verschickt). sent = false ohne Fehler: Der Weg ist nicht eingerichtet.
+type CodeSender func(ctx context.Context, u User, issue func() string) (sent bool, err error)
 
 // resetCode liegt nur im Speicher; ein Neustart macht alle Codes ungültig.
 type resetCode struct {
@@ -140,7 +143,7 @@ func (h *Handler) handleForgot(w http.ResponseWriter, r *http.Request) {
 	}
 	// Im Hintergrund: Weder Antwort noch Dauer verraten, ob es das Konto gibt.
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if err := h.forgot(ctx, email); err != nil {
 			log.Printf("Passwort vergessen: %v", err)
@@ -160,15 +163,23 @@ func (h *Handler) forgot(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	if h.SendCode != nil {
-		sent, err := h.SendCode(ctx, u.ID, func() string { return h.codes.issue(u.ID, hash, h.Store.now()) })
-		if sent {
-			return nil
-		}
+	// Alle Wege bekommen denselben Code: Eine veraltete E-Mail-Adresse fällt beim
+	// Versand nicht auf.
+	issue := sync.OnceValue(func() string { return h.codes.issue(u.ID, hash, h.Store.now()) })
+	delivered, failed := false, false
+	for _, send := range h.CodeSenders {
+		sent, err := send(ctx, u, issue)
+		delivered = delivered || sent
 		if err != nil {
-			h.codes.drop(u.ID) // nicht angekommen: gleich noch einmal möglich
+			failed = true
 			log.Printf("Code für Benutzer %d nicht gesendet: %v", u.ID, err)
 		}
+	}
+	if delivered {
+		return nil
+	}
+	if failed {
+		h.codes.drop(u.ID) // nicht angekommen: gleich noch einmal möglich
 	}
 	fresh, err := h.Store.requestReset(ctx, u.ID)
 	if err != nil || !fresh || h.TellAdmins == nil {
