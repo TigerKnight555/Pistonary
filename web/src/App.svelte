@@ -15,6 +15,7 @@
   import Login from './views/Login.svelte';
   import Garage from './views/Garage.svelte';
   import CarPage from './views/CarPage.svelte';
+  import Mappe from './views/Mappe.svelte';
   import Tankbuch from './views/Tankbuch.svelte';
   import Wartung from './views/Wartung.svelte';
   import Kosten from './views/Kosten.svelte';
@@ -116,7 +117,9 @@
   <PasswordChange onDone={u => (session.user = u)} onLogout={logout} />
 {:else}
   <Layout {user} onLogout={logout}>
-    {#if carMatch}
+    {#if carMatch?.[2] === 'mappe' && carMatch[1] !== 'new'}
+      {#key carMatch[1]}<Mappe id={carMatch[1]} />{/key}
+    {:else if carMatch}
       {#key carMatch[1]}<CarPage id={carMatch[1]} tab={carMatch[2]} />{/key}
     {:else if route.path === '/tankbuch' || route.path.startsWith('/tankbuch/')}
       <Tankbuch />

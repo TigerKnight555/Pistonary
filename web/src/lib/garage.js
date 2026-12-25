@@ -101,9 +101,9 @@ export function chartPoints(valuations, width, height, pad = 12) {
 }
 
 // Rückfrage vor dem Verlassen der Fahrzeugseite, '' = nichts zu verlieren.
-// Ein Tabwechsel beim selben Fahrzeug behält die Eingaben.
+// Ein Tabwechsel beim selben Fahrzeug behält die Eingaben; die Mappe ist eine eigene Seite.
 export function leaveCarText(id, next, { details = false, fin = false } = {}) {
-  const same = next?.match(/^\/cars\/(new|\d+)(?:\/[a-z]+)?$/)?.[1] === String(id);
+  const same = next?.match(/^\/cars\/(new|\d+)(?:\/[a-z]+)?$/)?.[1] === String(id) && !next.endsWith('/mappe');
   const where = [details && '„Details“', fin && '„Fahrzeugdaten (FIN)“'].filter(Boolean).join(' und ');
   return where && !same ? `Die ungespeicherten Änderungen unter ${where} verwerfen?` : '';
 }
