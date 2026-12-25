@@ -1,45 +1,33 @@
 <script>
-  // Liste der Ereignisse (kind 'event') oder sonstigen Kosten ('expense').
+  // Alles außer Tanken, Wartung und Fixkosten (mergeEntries).
   import Filter from '../../components/Filter.svelte';
   import Pager from '../../components/Pager.svelte';
   import { eur, fdate } from '../../lib/format.js';
   import { dist } from '../../lib/maint.js';
-  import { EVENT_TYPES, categories, filterEvents, filterExpenses, sortEntries, sumCents, validFilter } from '../../lib/costs.js';
+  import { filterEntries, groups, sortEntries, sumCents, validFilter } from '../../lib/costs.js';
 
-  let { kind, items, error, unit, onnew, onedit } = $props();
-
-  const isEvent = $derived(kind === 'event');
-  const title = $derived(isEvent ? 'Ereignisse' : 'Sonstige Kosten');
+  let { items, error, unit, onnew, onedit } = $props();
 
   let query = $state('');
-  let filter = $state('all'); // 'all' oder 'v:<Typ bzw. Kategorie>'
+  let filter = $state('all'); // 'all' oder 'v:<Kategorie>'
   let sortKey = $state('date');
   let sortDir = $state(-1);
   let page = $state(0);
   let pageSize = $state(10);
 
-  const options = $derived(
-    isEvent
-      ? Object.entries(EVENT_TYPES)
-      : [...categories(items ?? []), ...((items ?? []).some(e => !e.category) ? [''] : [])].map(c => [c, c || 'Ohne Kategorie']),
-  );
+  const options = $derived(groups(items ?? []).map(g => [g, g]));
   const value = $derived(filter === 'all' ? null : filter.slice(2));
   // Die gewählte Kategorie kann durch Ändern oder Löschen verschwinden.
   $effect.pre(() => {
     if (items) filter = validFilter(filter, options);
   });
-  const rows = $derived(
-    sortEntries(isEvent ? filterEvents(items ?? [], query, value) : filterExpenses(items ?? [], query, value), sortKey, sortDir),
-  );
+  const rows = $derived(sortEntries(filterEntries(items ?? [], query, value), sortKey, sortDir));
   const pages = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
   const pg = $derived(Math.min(page, pages - 1));
   const slice = $derived(rows.slice(pg * pageSize, pg * pageSize + pageSize));
   const filtering = $derived(!!query.trim() || filter !== 'all');
 
-  const name = e => (isEvent ? e.title : e.description);
-  const group = e => (isEvent ? (EVENT_TYPES[e.type] ?? e.type) : e.category);
-  const cents = e => (isEvent ? e.costCents : e.amountCents);
-  const money = e => (cents(e) == null ? '–' : eur(cents(e)));
+  const money = e => (e.cents == null ? '–' : eur(e.cents));
 
   function sortBy(k) {
     if (sortKey === k) sortDir = -sortDir;
@@ -55,21 +43,21 @@
 <section class="card">
   <header>
     <div>
-      <div class="label">Summe {title}{filtering ? ' (Auswahl)' : ''}</div>
+      <div class="label">Andere Kosten{filtering ? ' (Auswahl)' : ''}</div>
       <h3 class="num">{items ? eur(sumCents(rows)) : '–'}</h3>
     </div>
-    <button type="button" class="btn primary" onclick={onnew}>{isEvent ? '+ Ereignis' : '+ Sonstige Kosten'}</button>
+    <button type="button" class="btn primary" onclick={onnew}>+ Kosten</button>
   </header>
   {#if error}<div class="errline">{error}</div>{/if}
   {#if !items}
     {#if !error}<p class="muted">Wird geladen …</p>{/if}
   {:else if !items.length}
-    <div class="empty">{isEvent ? 'Noch keine Ereignisse erfasst.' : 'Noch keine sonstigen Kosten erfasst.'}</div>
+    <div class="empty">Noch nichts erfasst. Hierher gehören Zubehör, Parken, Umbauten oder Schäden. Reparaturen stehen unter Wartung.</div>
   {:else}
     <Filter active={(query.trim() ? 1 : 0) + (filter !== 'all' ? 1 : 0)} onreset={() => { query = ''; filter = 'all'; page = 0; }}>
       <label class="f"><span>Suche</span><input type="search" bind:value={query} oninput={() => (page = 0)}></label>
       <label class="f">
-        <span>{isEvent ? 'Typ' : 'Kategorie'}</span>
+        <span>Kategorie</span>
         <select bind:value={filter} onchange={() => (page = 0)}>
           <option value="all">Alle</option>
           {#each options as [v, l] (v)}<option value="v:{v}">{l}</option>{/each}
@@ -94,19 +82,19 @@
           <thead>
             <tr>
               <th><button type="button" onclick={() => sortBy('date')}>Datum{arrow('date')}</button></th>
-              <th>{isEvent ? 'Titel' : 'Beschreibung'}</th>
-              <th>{isEvent ? 'Typ' : 'Kategorie'}</th>
-              {#if isEvent}<th class="n">Tachostand</th>{/if}
-              <th class="n"><button type="button" onclick={() => sortBy('amount')}>{isEvent ? 'Kosten' : 'Betrag'}{arrow('amount')}</button></th>
+              <th>Titel</th>
+              <th>Kategorie</th>
+              <th class="n">Tachostand</th>
+              <th class="n"><button type="button" onclick={() => sortBy('amount')}>Kosten{arrow('amount')}</button></th>
             </tr>
           </thead>
           <tbody>
-            {#each slice as e (e.id)}
-              <tr onclick={() => onedit(e)}>
-                <td><button type="button" class="link" onclick={ev => { ev.stopPropagation(); onedit(e); }}>{fdate(e.date)}</button></td>
-                <td>{name(e)}{#if isEvent && e.description}<div class="small muted">{e.description}</div>{/if}</td>
-                <td>{#if group(e)}<span class="chip">{group(e)}</span>{:else}–{/if}</td>
-                {#if isEvent}<td class="n">{e.mileageKm == null ? '–' : dist(e.mileageKm, unit)}</td>{/if}
+            {#each slice as e (e.kind + e.id)}
+              <tr onclick={() => onedit(e.item)}>
+                <td><button type="button" class="link" onclick={ev => { ev.stopPropagation(); onedit(e.item); }}>{fdate(e.date)}</button></td>
+                <td>{e.title}{#if e.description}<div class="small muted">{e.description}</div>{/if}</td>
+                <td><span class="chip">{e.group}</span></td>
+                <td class="n">{e.mileageKm == null ? '–' : dist(e.mileageKm, unit)}</td>
                 <td class="n">{money(e)}</td>
               </tr>
             {/each}
@@ -114,11 +102,11 @@
         </table>
       </div>
       <div class="only-narrow swl">
-        {#each slice as e (e.id)}
-          <button type="button" class="rcard" onclick={() => onedit(e)}>
-            <span class="top"><strong>{name(e)}</strong><span class="chip num">{money(e)}</span></span>
+        {#each slice as e (e.kind + e.id)}
+          <button type="button" class="rcard" onclick={() => onedit(e.item)}>
+            <span class="top"><strong>{e.title}</strong><span class="chip num">{money(e)}</span></span>
             <span class="small muted num">
-              {fdate(e.date)}{group(e) ? ` · ${group(e)}` : ''}{isEvent && e.mileageKm != null ? ` · ${dist(e.mileageKm, unit)}` : ''}
+              {fdate(e.date)} · {e.group}{e.mileageKm != null ? ` · ${dist(e.mileageKm, unit)}` : ''}
             </span>
           </button>
         {/each}

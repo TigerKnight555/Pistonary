@@ -2,13 +2,14 @@
   import { go } from '../../lib/router.svelte.js';
   import { quick } from '../../lib/quick.svelte.js';
   import { fdate } from '../../lib/format.js';
-  import { dist, remainText, statusText } from '../../lib/maint.js';
+  import { dist, maintSections, remainText, statusText } from '../../lib/maint.js';
   import { brief, upcoming } from '../../lib/dashboard.js';
 
   let { car, overview, error, today } = $props();
 
   const unit = $derived(car.odoUnit === 'mi' ? 'mi' : 'km');
   const list = $derived(overview ? upcoming(overview.types, Infinity) : []);
+  const open = $derived(overview ? maintSections(overview.types).open.length : 0); // gewählt, aber nie eingetragen
   let all = $state(false);
   const shown = $derived(all ? list : brief(list));
 </script>
@@ -37,7 +38,7 @@
           <span>
             <strong>{e.type.label}</strong><br>
             <span class="small muted">
-              {e.assumed === 'due' ? e.note : remainText(e, unit)}{e.forecastDate > today ? ` · ca. ${fdate(e.forecastDate)}` : ''}{e.type.key === 'tire_change' && e.note ? ` · ${e.note.split(',')[0]}` : ''}
+              {e.assumed === 'due' ? e.note : remainText(e, unit)}{e.forecastDate > today ? ` · ${e.forecastDate === e.dueDate ? 'am' : 'ca.'} ${fdate(e.forecastDate)}` : ''}{e.type.key === 'tire_change' && e.note ? ` · ${e.note.split(',')[0]}` : ''}
             </span>
           </span>
           {#if e.status !== 'ok'}<button
@@ -52,8 +53,11 @@
     {/if}
   {:else}
     <div class="empty">
-      Noch keine Wartung mit Intervall erfasst.
+      {overview.types.some(e => e.tracked) ? 'Zu den ausgewählten Wartungsarten steht nichts an.' : 'Keine Wartungsarten ausgewählt.'}
       <button type="button" class="btn" onclick={() => go(`/wartung/${car.id}`)}>Zur Wartung</button>
     </div>
+  {/if}
+  {#if open}
+    <button type="button" class="linkbtn" style="display:block" onclick={() => go(`/wartung/${car.id}`)}>{open === 1 ? '1 Art' : `${open} Arten`} noch ohne Eintrag</button>
   {/if}
 </section>

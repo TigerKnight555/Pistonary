@@ -14,6 +14,8 @@ const entry = (over = {}) => ({
 test('span und remainText', () => {
   assert.equal(span(1), '1 Tag');
   assert.equal(span(400), '1 Jahr 1 Mon.');
+  assert.deepEqual([359, 360, 364, 365, 724, 725, 729, 730].map(span),
+    ['11 Monaten', '1 Jahr', '1 Jahr', '1 Jahr', '1 Jahr 11 Mon.', '2 Jahren', '2 Jahren', '2 Jahren']);
   assert.equal(remainText(entry({ remainingDays: 95, remainingKm: 2400 }), 'km'), 'in 3 Monaten oder noch 2.400 km');
   assert.equal(remainText(entry({ remainingDays: -14 }), 'km'), 'seit 14 Tagen überfällig');
   assert.equal(remainText(entry({ remainingDays: 0, remainingKm: -100 }), 'km'), 'heute fällig oder 100 km drüber');
@@ -112,7 +114,7 @@ test('Bremsen: Sammelart zuordnen, Auswahl zum Antippen', () => {
   assert.deepEqual(toVisitInput(f, 'km').items.map(i => [i.typeId, i.costCents]), [[2, 500]]);
   assert.equal(f.positions.filter(p => p.typeId === 2).length, 1);
   const c = visitChoices(entries, f.positions);
-  assert.deepEqual([c.main.map(e => e.type.id), c.more.map(e => e.type.id)], [[4], [3, 9]]);
+  assert.deepEqual([c.main.map(e => e.type.id), c.more.map(e => e.type.id)], [[4, 9], [3]]);
 });
 
 test('Öl vom letzten Ölwechsel', () => {

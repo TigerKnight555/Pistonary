@@ -16,6 +16,7 @@ import (
 	"github.com/TigerKnight555/Pistonary/internal/auth"
 	"github.com/TigerKnight555/Pistonary/internal/backup"
 	"github.com/TigerKnight555/Pistonary/internal/config"
+	"github.com/TigerKnight555/Pistonary/internal/mail"
 	"github.com/TigerKnight555/Pistonary/internal/remind"
 	"github.com/TigerKnight555/Pistonary/internal/selfupdate"
 	"github.com/TigerKnight555/Pistonary/internal/server"
@@ -129,6 +130,8 @@ func run() error {
 
 	reminders := remind.New(db.DB, remind.Options{})
 	reminders.Backup = backups.Health
+	mails := mail.New(db.DB, nil)
+	reminders.Mail = mails
 	reminding := make(chan struct{})
 	go func() {
 		defer close(reminding)
@@ -142,7 +145,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater, Backup: backups, Reminders: reminders}),
+		Handler:           server.New(server.Deps{DB: db, Config: cfg, Frontend: web.Dist(), Version: version, Updater: updater, Backup: backups, Reminders: reminders, Mail: mails}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

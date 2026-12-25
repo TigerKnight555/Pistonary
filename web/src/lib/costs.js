@@ -1,4 +1,5 @@
-// Reine Logik der Kostenseite: Ereignisse, sonstige Kosten, Jahresübersicht.
+// Reine Logik der Kostenseite. "Andere Kosten" sind zwei Tabellen mit einer Oberfläche:
+// Ausgaben (kind 'expense': Zubehör, Parken …) und Ereignisse (kind 'event': Umbau, Unfall …).
 import { parseDecimal, toCents, kmToOdo, odoToKm, fdate } from './format.js';
 
 export const EVENT_TYPES = {
@@ -7,15 +8,39 @@ export const EVENT_TYPES = {
   spark_plugs: 'Zündkerzen', filter_change: 'Filterwechsel', accident: 'Unfall / Schaden', other: 'Sonstiges',
 };
 
+// Reparaturen und regelmäßige Arbeiten gehören zur Wartung; ihre Typen gibt es nur noch
+// für vorhandene Einträge.
+export const kindOptions = item => [
+  ...(item?.kind === 'event' ? [] : [['expense', 'Ausgabe (Zubehör, Parken, Maut …)']]),
+  ...(item?.kind === 'expense' ? [] : Object.entries(EVENT_TYPES)
+    .filter(([k]) => ['modification', 'accident', 'other'].includes(k) || k === item?.type)),
+];
+
+// Beide Tabellen als eine Liste.
+export const mergeEntries = (events, expenses) => [
+  ...events.map(e => ({
+    kind: 'event', id: e.id, date: e.date, title: e.title, group: EVENT_TYPES[e.type] ?? e.type, cents: e.costCents,
+    mileageKm: e.mileageKm, description: e.description, notes: e.notes, item: { ...e, kind: 'event' },
+  })),
+  ...expenses.map(e => ({
+    kind: 'expense', id: e.id, date: e.date, title: e.description, group: e.category || 'Ausgabe', cents: e.amountCents,
+    mileageKm: null, description: '', notes: e.notes, item: { ...e, kind: 'expense' },
+  })),
+];
+
+export const groups = list => [...new Set(list.map(e => e.group))].sort((a, b) => a.localeCompare(b, 'de'));
+
 const centsToForm = c => (c == null ? '' : c / 100);
 
-export const eventForm = (e, unit, today) => ({
-  title: e?.title ?? '',
-  type: e?.type ?? 'repair',
+// Ein Formular für beide; type 'expense' = Ausgabe, sonst Ereignistyp.
+export const costForm = (e, unit, today) => ({
+  type: !e || e.kind === 'expense' ? 'expense' : e.type,
+  title: (e?.kind === 'expense' ? e.description : e?.title) ?? '',
   date: e?.date ?? today,
+  cost: centsToForm(e?.kind === 'expense' ? e.amountCents : e?.costCents),
+  category: e?.category ?? '',
   mileage: kmToOdo(e?.mileageKm ?? null, unit) ?? '',
-  cost: centsToForm(e?.costCents),
-  description: e?.description ?? '',
+  description: (e?.kind === 'event' && e.description) || '',
   notes: e?.notes ?? '',
 });
 
@@ -33,19 +58,11 @@ export function toEventInput(f, unit, oldKm = null) {
   };
 }
 
-export const expenseForm = (e, today) => ({
-  date: e?.date ?? today,
-  description: e?.description ?? '',
-  category: e?.category ?? '',
-  amount: centsToForm(e?.amountCents),
-  notes: e?.notes ?? '',
-});
-
 export const toExpenseInput = f => ({
   date: f.date,
-  description: f.description.trim(),
+  description: f.title.trim(),
   category: f.category.trim(),
-  amountCents: toCents(f.amount),
+  amountCents: toCents(f.cost),
   notes: f.notes.trim(),
 });
 
@@ -57,7 +74,7 @@ export function validateEvent(input) {
 
 export function validateExpense(input) {
   if (!input.date) return 'Bitte ein Datum angeben.';
-  if (!input.description) return 'Bitte eine Beschreibung angeben.';
+  if (!input.description) return 'Bitte einen Titel angeben.';
   if (input.amountCents == null) return 'Bitte einen Betrag angeben.';
   return '';
 }
@@ -70,18 +87,14 @@ const matches = (query, texts) => {
   return !q || texts.join(' ').toLowerCase().includes(q);
 };
 
-export const filterEvents = (events, query, type) =>
-  events.filter(e => (!type || e.type === type)
-    && matches(query, [fdate(e.date), e.title, EVENT_TYPES[e.type] ?? e.type, e.description, e.notes]));
-
-// category: null = alle, '' = ohne Kategorie.
-export const filterExpenses = (expenses, query, category) =>
-  expenses.filter(e => (category == null || e.category === category)
-    && matches(query, [fdate(e.date), e.description, e.category, e.notes]));
+// group: null = alle.
+export const filterEntries = (list, query, group) =>
+  list.filter(e => (group == null || e.group === group)
+    && matches(query, [fdate(e.date), e.title, e.group, e.description, e.notes]));
 
 // Sortiert nach Datum oder Betrag (dir 1 = aufsteigend); bei Gleichstand neueste zuerst.
 export function sortEntries(list, key, dir) {
-  const of = key === 'amount' ? e => e.amountCents ?? e.costCents ?? 0 : e => e.date;
+  const of = key === 'amount' ? e => e.cents ?? 0 : e => e.date;
   return [...list].sort((a, b) => {
     const x = of(a);
     const y = of(b);
@@ -89,7 +102,7 @@ export function sortEntries(list, key, dir) {
   });
 }
 
-export const sumCents = list => list.reduce((sum, e) => sum + (e.amountCents ?? e.costCents ?? 0), 0);
+export const sumCents = list => list.reduce((sum, e) => sum + (e.cents ?? 0), 0);
 
 // Nur ein Jahr ohne jede Zahl: nichts zu zeigen.
 export const hasYearData = years => years.some(y => y.totalCents > 0 || y.liters > 0 || y.distanceKm != null);

@@ -98,7 +98,7 @@
   </section>
 </Group>
 
-<Group title="Erinnerungen" hint="Ab wann etwas bald fällig ist, Discord" bind:open={remind}>
+<Group title="Erinnerungen" hint="Ab wann etwas bald fällig ist, E-Mail oder Discord" bind:open={remind}>
   <section class="card">
     <header><h2>Wartungs-Erinnerung</h2></header>
     <p class="small muted">Ab wann eine Wartung oder Vormerkung als „bald fällig“ gilt.</p>

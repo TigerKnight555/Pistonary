@@ -227,7 +227,7 @@ func (in *VisitInput) normalize(types map[int64]Type) error {
 			}
 		}
 		if standard(KeyOther) && it.Title == "" {
-			return apperr.Invalid("Bitte für „Sonstiges“ eine Bezeichnung angeben.")
+			return apperr.Invalid("Bitte für „Reparatur / Sonstiges“ eine Bezeichnung angeben.")
 		}
 		if !standard(KeyOther) {
 			it.Title = ""

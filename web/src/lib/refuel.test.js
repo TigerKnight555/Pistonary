@@ -62,7 +62,7 @@ test('toReadings: nur Einträge mit Tachostand', () => {
 });
 
 test('readingHint: Nachbarn aus allen Quellen', () => {
-  assert.match(hintFor('2026-02-15', 1500), /Kleiner als beim Ereignis am 01\.02\.2026 \(2\.000 km\)/);
+  assert.match(hintFor('2026-02-15', 1500), /Kleiner als beim Eintrag am 01\.02\.2026 \(2\.000 km\)/);
   assert.match(hintFor('2026-02-15', 3500), /Größer als beim späteren Werkstatttermin am 01\.03\.2026/);
   assert.match(hintFor('2025-12-01', 1200), /Größer als bei der späteren Tankung am 01\.01\.2026/);
   assert.equal(hintFor('2026-02-15', 2500), '');
