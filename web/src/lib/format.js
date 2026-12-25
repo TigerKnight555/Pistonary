@@ -63,4 +63,8 @@ const FUEL_COLORS = { Benzin: 'var(--brand-2)', Diesel: 'var(--muted)', Elektro:
 export const fuelColor = f => FUEL_COLORS[f] ?? 'var(--text)';
 
 // ISO-Datum (JJJJ-MM-TT) -> TT.MM.JJJJ
+// Zeile aus vorausgefüllten Angaben, Leeres entfällt: „Heute · Super E10“.
+export const summary = (date, today, ...rest) =>
+  [date === today ? 'Heute' : date ? fdate(date) : 'Ohne Datum', ...rest].map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
+
 export const fdate = iso => (iso && iso.length >= 10 ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '–');

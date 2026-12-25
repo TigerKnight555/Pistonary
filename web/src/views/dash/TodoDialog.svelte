@@ -45,17 +45,20 @@
 <Dialog {open} title={todo ? 'Vorgemerkte Arbeit' : 'Arbeit vormerken'} onsubmit={save} {onclose}>
   <p class="small muted" style="margin:0">{car.manufacturer} {car.model}. Für Dinge, die anstehen, aber noch nicht gemacht sind.</p>
   <label class="f"><span class="req">Was steht an?</span><input type="text" maxlength="200" placeholder="z. B. Bremsen vorn prüfen" bind:value={f.title}></label>
-  <div class="fgrid">
-    <label class="f">
-      <span>Wartungsart (optional)</span>
-      <select bind:value={f.typeId}>
-        <option value="">Keine Zuordnung</option>
-        {#each types.filter(t => !legacyType(t) || t.id === todo?.typeId) as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
-      </select>
-    </label>
-    <label class="f"><span>Spätestens bis (optional)</span><input type="date" bind:value={f.until}></label>
-  </div>
-  <label class="f"><span>Notiz</span><textarea maxlength="2000" bind:value={f.notes}></textarea></label>
+  <label class="f"><span>Spätestens bis (optional)</span><input type="date" bind:value={f.until}></label>
+  <details class="sec" open={untrack(() => !!f.typeId || !!f.notes)}>
+    <summary>Wartungsart, Notiz</summary>
+    <div class="stack">
+      <label class="f">
+        <span>Wartungsart (optional)</span>
+        <select bind:value={f.typeId}>
+          <option value="">Keine Zuordnung</option>
+          {#each types.filter(t => !legacyType(t) || t.id === todo?.typeId) as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+        </select>
+      </label>
+      <label class="f"><span>Notiz</span><textarea maxlength="2000" bind:value={f.notes}></textarea></label>
+    </div>
+  </details>
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
     {#if todo}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}

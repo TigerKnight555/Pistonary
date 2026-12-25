@@ -9,6 +9,8 @@
   import { resource } from '../../lib/resource.svelte.js';
   import Dialog from '../../components/Dialog.svelte';
   import OdoField from '../../components/OdoField.svelte';
+  import Summary from '../../components/Summary.svelte';
+  import { summary } from '../../lib/format.js';
 
   // item = bestehender Eintrag oder null (neu). others = vorhandene Ausgaben (Kategorie-Vorschläge).
   let { kind, car, item, others = [], onsaved, onclose } = $props();
@@ -19,6 +21,7 @@
   let f = $state(untrack(() => (isEvent ? { ...eventForm(item, unit, today), odo: unit } : expenseForm(item, today))));
   let error = $state('');
   let busy = $state(false);
+  let details = $state(untrack(() => !!item));
   let open = $state(true);
   const suggestions = $derived(categories(others));
 
@@ -71,32 +74,43 @@
   </p>
   {#if isEvent}
     <label class="f"><span class="req">Titel</span><input type="text" maxlength="200" placeholder="z. B. Auspuff geschweißt" bind:value={f.title}></label>
-    <div class="fgrid">
-      <label class="f">
-        <span class="req">Typ</span>
-        <select bind:value={f.type}>
-          {#each Object.entries(EVENT_TYPES) as [k, l] (k)}<option value={k}>{l}</option>{/each}
-        </select>
-      </label>
-      <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-      <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={item?.mileageKm ?? null} />
-      <label class="f"><span>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
-    </div>
-    {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
-    <label class="f"><span>Beschreibung</span><textarea maxlength="2000" bind:value={f.description}></textarea></label>
+    <label class="f"><span>Kosten (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.cost}></label>
+    <Summary bind:open={details} text={summary(f.date, today, EVENT_TYPES[f.type])} label="Datum und Typ ändern">
+      <div class="fgrid">
+        <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+        <label class="f">
+          <span class="req">Typ</span>
+          <select bind:value={f.type}>
+            {#each Object.entries(EVENT_TYPES) as [k, l] (k)}<option value={k}>{l}</option>{/each}
+          </select>
+        </label>
+      </div>
+    </Summary>
   {:else}
-    <div class="fgrid">
-      <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
-      <label class="f"><span class="req">Betrag (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.amount}></label>
-    </div>
+    <label class="f"><span class="req">Betrag (€)</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={f.amount}></label>
     <label class="f"><span class="req">Beschreibung</span><input type="text" maxlength="200" placeholder="z. B. Fußmatten" bind:value={f.description}></label>
-    <label class="f">
-      <span>Kategorie</span>
-      <input type="text" maxlength="100" list="expense-categories" bind:value={f.category}>
-      <datalist id="expense-categories">{#each suggestions as c}<option value={c}></option>{/each}</datalist>
-    </label>
+    <Summary bind:open={details} text={summary(f.date, today, f.category || 'Ohne Kategorie')} label="Datum und Kategorie ändern">
+      <div class="fgrid">
+        <label class="f"><span class="req">Datum</span><input type="date" bind:value={f.date}></label>
+        <label class="f">
+          <span>Kategorie</span>
+          <input type="text" maxlength="100" list="expense-categories" bind:value={f.category}>
+          <datalist id="expense-categories">{#each suggestions as c}<option value={c}></option>{/each}</datalist>
+        </label>
+      </div>
+    </Summary>
   {/if}
-  <label class="f"><span>Notiz</span><textarea maxlength="2000" bind:value={f.notes}></textarea></label>
+  {#if hint}<div class="warnline" role="status">{hint}</div>{/if}
+  <details class="sec" open={untrack(() => !!f.notes || (isEvent && (!!f.description || f.mileage !== '')))}>
+    <summary>{isEvent ? 'Tachostand, Beschreibung, Notiz' : 'Notiz'}</summary>
+    <div class="stack">
+      {#if isEvent}
+        <OdoField bind:value={f.mileage} bind:odo={f.odo} {unit} oldKm={item?.mileageKm ?? null} />
+        <label class="f"><span>Beschreibung</span><textarea maxlength="2000" bind:value={f.description}></textarea></label>
+      {/if}
+      <label class="f"><span>Notiz</span><textarea maxlength="2000" bind:value={f.notes}></textarea></label>
+    </div>
+  </details>
   <div class="errline" role="alert">{error}</div>
   {#snippet actions()}
     {#if item}<button type="button" class="btn danger left" onclick={remove} disabled={busy}>Löschen</button>{/if}

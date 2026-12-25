@@ -92,3 +92,10 @@ test('Gewählte Einheit gilt vor der des Fahrzeugs, bei allen drei Formularen', 
   const visit = { ...visitForm({ visit: null, entries: [], unit: 'km', today: '2026-01-01' }), mileage: '1000', odo: 'mi' };
   assert.equal(toVisitInput(visit, 'km').mileageKm, 1609.344);
 });
+
+test('Zeile aus vorausgefüllten Angaben', async () => {
+  const { summary } = await import('./format.js');
+  assert.equal(summary('2026-12-25', '2026-12-25', 'Super E10', ' '), 'Heute · Super E10');
+  assert.equal(summary('2026-12-01', '2026-12-25', null), '01.12.2026');
+  assert.equal(summary('', '2026-12-25'), 'Ohne Datum');
+});
