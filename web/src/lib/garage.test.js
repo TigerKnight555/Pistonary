@@ -106,3 +106,8 @@ test('Rückfrage beim Verlassen nur mit ungespeicherten Änderungen', () => {
   assert.notEqual(leaveCarText('3', '/cars/31', details), '');
   assert.notEqual(leaveCarText('new', '/cars/3', details), '');
 });
+
+test('leaveCarText fragt vor der Fahrzeugmappe nach', () => {
+  assert.equal(leaveCarText('3', '/cars/3/reifen', { details: true }), '');
+  assert.match(leaveCarText('3', '/cars/3/mappe', { details: true }), /verwerfen/);
+});

@@ -41,6 +41,7 @@
   title={isNew ? 'Fahrzeug anlegen' : car.data ? `${car.data.manufacturer} ${car.data.model}` : 'Fahrzeug'}
   sub={[car.data?.plate, shareLabel(car.data)].filter(Boolean).join(' · ')}
 >
+  {#if !isNew}<button class="btn" type="button" onclick={() => go(`/cars/${id}/mappe`)}>Fahrzeugmappe</button>{/if}
   <button class="btn" type="button" onclick={() => go('/garage')}>Zurück</button>
 </PageHead>
 
