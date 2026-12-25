@@ -3,12 +3,14 @@
   import { quick } from '../../lib/quick.svelte.js';
   import { fdate } from '../../lib/format.js';
   import { dist, remainText, statusText } from '../../lib/maint.js';
-  import { upcoming } from '../../lib/dashboard.js';
+  import { brief, upcoming } from '../../lib/dashboard.js';
 
   let { car, overview, error, today } = $props();
 
   const unit = $derived(car.odoUnit === 'mi' ? 'mi' : 'km');
-  const list = $derived(overview ? upcoming(overview.types) : []);
+  const list = $derived(overview ? upcoming(overview.types, Infinity) : []);
+  let all = $state(false);
+  const shown = $derived(all ? list : brief(list));
 </script>
 
 <section class="card">
@@ -29,22 +31,25 @@
     {#if !error}<p class="muted">Wird geladen …</p>{/if}
   {:else if list.length}
     <div class="next">
-      {#each list as e (e.type.id)}
-        <div>
-          <span class="chip {e.status}"><span class="dot"></span>{statusText(e)}</span>
+      {#each shown as e (e.type.id)}
+        <div class:calm={e.status === 'ok'}>
+          {#if e.status === 'ok'}<span class="dot"></span>{:else}<span class="chip {e.status}"><span class="dot"></span>{statusText(e)}</span>{/if}
           <span>
             <strong>{e.type.label}</strong><br>
             <span class="small muted">
               {e.assumed === 'due' ? e.note : remainText(e, unit)}{e.forecastDate > today ? ` · ca. ${fdate(e.forecastDate)}` : ''}{e.type.key === 'tire_change' && e.note ? ` · ${e.note.split(',')[0]}` : ''}
             </span>
           </span>
-          <button
-            type="button" class="btn small {e.status === 'ok' ? '' : 'primary'}" aria-label="{e.type.label} erledigt"
+          {#if e.status !== 'ok'}<button
+            type="button" class="btn small primary" aria-label="{e.type.label} erledigt"
             onclick={() => quick.open({ kind: 'visit', carId: car.id, preTypeId: e.type.id })}
-          >Erledigt</button>
+          >Erledigt</button>{/if}
         </div>
       {/each}
     </div>
+    {#if list.length > brief(list).length}
+      <button type="button" class="linkbtn" onclick={() => (all = !all)}>{all ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button>
+    {/if}
   {:else}
     <div class="empty">
       Noch keine Wartung mit Intervall erfasst.

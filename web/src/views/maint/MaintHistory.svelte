@@ -1,4 +1,6 @@
 <script>
+  import Filter from '../../components/Filter.svelte';
+  import Pager from '../../components/Pager.svelte';
   import { eur, fdate } from '../../lib/format.js';
   import { dist, filterVisits, itemLabel, performer } from '../../lib/maint.js';
 
@@ -22,7 +24,7 @@
 
 <section class="card">
   <header><h2>Verlauf</h2><span class="small muted">{visits.length} insgesamt</span></header>
-  <div class="fgrid" style="margin-bottom:12px">
+  <Filter active={(query.trim() ? 1 : 0) + (typeId ? 1 : 0)} onreset={() => { query = ''; typeId = null; page = 0; }}>
     <label class="f"><span>Suche</span><input type="search" placeholder="Wartung, Werkstatt, Teil, Notiz" bind:value={query} oninput={() => (page = 0)}></label>
     <label class="f">
       <span>Art</span>
@@ -31,7 +33,7 @@
         {#each types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
     </label>
-  </div>
+  </Filter>
 
   {#if !rows.length}
     <div class="empty">{visits.length ? 'Kein Eintrag passt zum Filter.' : 'Noch keine Wartung erfasst.'}</div>
@@ -62,16 +64,7 @@
       {/each}
       <div class="hint">Antippen zum Bearbeiten</div>
     </div>
-    <div class="pager">
-      <span class="muted">{pg * pageSize + 1}–{Math.min(rows.length, pg * pageSize + pageSize)} von {rows.length}</span>
-      <div class="row">
-        <select aria-label="Einträge pro Seite" style="width:auto" bind:value={pageSize} onchange={() => (page = 0)}>
-          {#each [10, 25, 50] as n}<option value={n}>{n}</option>{/each}
-        </select>
-        <button type="button" class="btn" disabled={pg <= 0} onclick={() => (page = pg - 1)}>Zurück</button>
-        <button type="button" class="btn" disabled={pg >= pages - 1} onclick={() => (page = pg + 1)}>Weiter</button>
-      </div>
-    </div>
+    <Pager count={rows.length} bind:page bind:pageSize />
   {/if}
 </section>
 

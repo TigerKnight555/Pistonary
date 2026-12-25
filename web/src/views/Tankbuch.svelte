@@ -4,9 +4,10 @@
   import { carSelection } from '../lib/carSelection.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { quick } from '../lib/quick.svelte.js';
-  import CarSelect from '../components/CarSelect.svelte';
   import { num, eur, fdate, mileageLabelMi, MI } from '../lib/format.js';
   import PageHead from '../components/PageHead.svelte';
+  import Filter from '../components/Filter.svelte';
+  import Pager from '../components/Pager.svelte';
   import FuelChart from '../components/FuelChart.svelte';
   import RefuelDialog from './RefuelDialog.svelte';
   import CsvImportDialog from './CsvImportDialog.svelte';
@@ -154,7 +155,6 @@
   const pages = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
   const pg = $derived(Math.min(page, pages - 1));
   const slice = $derived(rows.slice(pg * pageSize, pg * pageSize + pageSize));
-  const filtering = $derived(!!(fFrom || fTo || fType));
 
   function sortBy(k) {
     if (sortKey === k) sortDir = -sortDir;
@@ -175,12 +175,13 @@
   const kmPerDay = $derived(stats ? (unit === 'mi' ? stats.kmPerDay / MI : stats.kmPerDay) : null);
 </script>
 
-<PageHead title="Tankbuch" sub={car ? `${car.manufacturer} ${car.model}` : ''}>
-  {#if car}
-    <button class="btn primary" type="button" onclick={() => (dlg = { r: null })}>Tankung erfassen</button>
-    <button class="btn" type="button" onclick={() => (dlg = 'csv')}>CSV importieren</button>
-    <a class="btn" href="/api/cars/{car.id}/refuelings.csv" download>CSV exportieren</a>
-  {/if}
+{#snippet menu()}
+  <button type="button" onclick={() => (dlg = 'csv')}>CSV importieren</button>
+  <a href="/api/cars/{car.id}/refuelings.csv" download>CSV exportieren</a>
+{/snippet}
+
+<PageHead title="Tankbuch" {sel} menu={car ? menu : null}>
+  {#if car}<button class="btn primary" type="button" onclick={() => (dlg = { r: null })}>Tankung erfassen</button>{/if}
 </PageHead>
 
 {#if sel.error || listError || statsError}<div class="errline">{sel.error || listError || statsError}</div>{/if}
@@ -194,8 +195,6 @@
   </div>
 {:else}
   <div class="tb">
-    <CarSelect cars={sel.cars} value={car.id} onpick={sel.pick} />
-
     {#if notice}<div class="row"><span class="chip ok">{notice}</span></div>{/if}
 
     <div class="row">
@@ -283,7 +282,7 @@
 
     <section class="card">
       <header><h2>Tankungen</h2><span class="small muted">{refuelings.length} insgesamt</span></header>
-      <div class="fgrid" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end">
+      <Filter active={[fFrom, fTo, fType].filter(Boolean).length} onreset={resetFilter}>
         <label class="f"><span>Von</span><input type="date" bind:value={fFrom} onchange={() => (page = 0)}></label>
         <label class="f"><span>Bis</span><input type="date" bind:value={fTo} onchange={() => (page = 0)}></label>
         <label class="f">
@@ -292,8 +291,7 @@
             <option value="">Alle</option><option value="full">Volltankung</option><option value="part">Teiltankung</option>
           </select>
         </label>
-        {#if filtering}<button type="button" class="btn ghost" onclick={resetFilter}>Filter zurücksetzen</button>{/if}
-      </div>
+      </Filter>
 
       {#if !rows.length}
         <div class="empty">{refuelings.length ? 'Keine Tankung passt zum Filter.' : 'Noch keine Tankung erfasst.'}</div>
@@ -340,16 +338,7 @@
           {/each}
           <div class="hint">Antippen zum Bearbeiten</div>
         </div>
-        <div class="pager">
-          <span class="muted">{pg * pageSize + 1}–{Math.min(rows.length, pg * pageSize + pageSize)} von {rows.length}</span>
-          <div class="row">
-            <select aria-label="Einträge pro Seite" style="width:auto" bind:value={pageSize} onchange={() => (page = 0)}>
-              {#each [10, 25, 50] as n}<option value={n}>{n}</option>{/each}
-            </select>
-            <button type="button" class="btn" disabled={pg <= 0} onclick={() => (page = pg - 1)}>Zurück</button>
-            <button type="button" class="btn" disabled={pg >= pages - 1} onclick={() => (page = pg + 1)}>Weiter</button>
-          </div>
-        </div>
+        <Pager count={rows.length} bind:page bind:pageSize />
       {/if}
     </section>
   </div>

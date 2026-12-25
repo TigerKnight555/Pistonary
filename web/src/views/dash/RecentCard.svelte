@@ -7,7 +7,7 @@
   let { car, refuelings, error } = $props();
 
   const unit = $derived(car.odoUnit === 'mi' ? 'mi' : 'km');
-  const last = $derived((refuelings ?? []).slice(-5).reverse());
+  const last = $derived((refuelings ?? []).slice(-3).reverse());
 </script>
 
 <section class="card">

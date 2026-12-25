@@ -49,10 +49,16 @@ export function cardInterval(entry, unit) {
   return `Intervall: ${intervalText(iv.km, iv.months, unit)}${iv.custom ? ' (individuell)' : ''}`;
 }
 
-export function statusCounts(entries) {
-  const c = { overdue: 0, soon: 0, ok: 0, none: 0 };
-  for (const e of entries) c[e.status]++;
-  return c;
+// Abschnitte der Wartungsseite: steht an (Überfälliges zuerst), in Ordnung, noch nie erfasst.
+export function maintSections(entries) {
+  const tracked = entries.filter(e => e.tracked);
+  const isDue = e => e.status === 'overdue' || e.status === 'soon';
+  const isOpen = e => e.status === 'none' && !e.count;
+  return {
+    due: tracked.filter(isDue).sort((a, b) => URGENCY[a.status] - URGENCY[b.status]),
+    fine: tracked.filter(e => !isDue(e) && !isOpen(e)),
+    open: tracked.filter(isOpen),
+  };
 }
 
 // [[Gruppe, Einträge]] in der Reihenfolge der API

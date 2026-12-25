@@ -18,17 +18,10 @@ export function upcoming(entries, limit = 6) {
     .slice(0, limit);
 }
 
-const TITLES = {
-  overdue: 'Wartung überfällig', soon: 'Wartung bald fällig', ok: 'Alle Wartungen OK', none: 'Wartungen nicht erfasst',
-};
-
-// Zählung der überwachten Arten.
-export function statusSummary(entries) {
-  const tracked = entries.filter(e => e.tracked);
-  const counts = { overdue: 0, soon: 0, ok: 0, none: 0 };
-  for (const e of tracked) counts[e.status]++;
-  const worst = tracked.reduce((w, e) => (RANK[e.status] > RANK[w] ? e.status : w), 'none');
-  return { tracked, counts, worst, title: tracked.length ? TITLES[worst] : 'Keine Wartungsarten ausgewählt' };
+// Kurzfassung: alles Fällige, aufgefüllt bis mindestens min Einträge.
+export function brief(list, min = 3) {
+  const due = list.filter(e => e.status !== 'ok');
+  return [...due, ...list.filter(e => e.status === 'ok').slice(0, Math.max(0, min - due.length))];
 }
 
 export const addDays = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
